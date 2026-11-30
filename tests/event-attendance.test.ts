@@ -1,0 +1,66 @@
+import { test } from "node:test";
+import { strict as assert } from "node:assert";
+import { calendarRange, evaluationWeeks, groupSignups, isPaidStatus, storeEventsByDay, summarizeWeeks, toIsoDate, verdicts, weekMonth, type SignupRow } from "../lib/event-attendance.ts";
+
+const row = (o: Partial<SignupRow>): SignupRow => ({ source: "gym", eventName: "Gym Battle", eventDate: "2026-11-04", phone: "0811111111", name: "a", paid: true, ...o });
+
+test("reads sheet dates and paid wording", () => {
+  assert.equal(toIsoDate("วันเสาร์ที่ 2 พฤษภาคม 2569"), "2026-05-02");
+  assert.equal(toIsoDate("2026-11-30"), "2026-11-30");
+  assert.equal(toIsoDate("On-demand · นัดเล่น"), "");
+  assert.equal(isPaidStatus("✅ ชำระแล้ว (Auto)"), true);
+  assert.equal(isPaidStatus("paid"), true);
+  assert.equal(isPaidStatus("pending"), false);
+  assert.equal(isPaidStatus("⏳ รอตรวจสอบ (ภาพมีปัญหา)"), false);
+});
+
+test("calendar weeks: Monday grid, cross-month week belongs to its Thursday", () => {
+  const r = calendarRange("2026-11");
+  assert.equal(r.from, "2026-10-26");
+  assert.equal(r.to, "2026-12-06");
+  assert.equal(weekMonth("2026-10-26"), "2026-10");
+  assert.equal(weekMonth("2026-11-30"), "2026-12");
+  assert.deepEqual(evaluationWeeks("2026-11"), ["2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23"]);
+});
+
+test("one person per event per day, paid beats pending, unpaid shown apart", () => {
+  const events = groupSignups([
+    row({ phone: "081-111-1111", paid: false }),
+    row({ phone: "0811111111", paid: true }),
+    row({ phone: "0822222222", paid: false }),
+    row({ source: "lorcana", eventName: "Lorcana Core Constructed", phone: "0811111111" }),
+    row({ source: "gbl", eventName: "Riftbound Vendetta Summoner Skirmish II", eventDate: "2026-11-05" }),
+    row({ eventDate: "2026-12-20" })
+  ], "2026-10-26", "2026-12-06");
+  assert.deepEqual(events.map((e) => [e.date, e.game, e.paid, e.pending]), [
+    ["2026-11-04", "pokemon", 1, 1],
+    ["2026-11-04", "lorcana", 1, 0],
+    ["2026-11-05", "riftbound", 1, 0]
+  ]);
+});
+
+test("StoreHub event bills per day per game, returns subtract, cancelled skipped", () => {
+  const products = [{ id: "p", name: "Pokemon Event", category: "Event" }, { id: "b", name: "Booster", category: "card" }];
+  const tx = [
+    { storeId: "6aaa02f0a568500007542756", transactionTime: "2026-11-04T12:00:00Z", items: [{ productId: "p", quantity: 3 }, { productId: "b", quantity: 9 }] },
+    { storeId: "6aaa02f0a568500007542756", transactionTime: "2026-11-04T13:00:00Z", transactionType: "Return", items: [{ productId: "p", quantity: 1 }] },
+    { storeId: "6aaa02f0a568500007542756", transactionTime: "2026-11-04T13:00:00Z", isCancelled: true, items: [{ productId: "p", quantity: 5 }] }
+  ];
+  assert.deepEqual(storeEventsByDay(tx, products, "2026-11-01", "2026-11-30"), { "2026-11-04": { pokemon: 2 } });
+});
+
+test("verdict: average over finished weeks, pass when enough weeks hit target", () => {
+  const { mondays } = calendarRange("2026-11");
+  const ev = (date: string, paid: number) => ({ date, game: "pokemon" as const, title: "Gym Battle", paid, pending: 0 });
+  const events = [ev("2026-11-04", 45), ev("2026-11-11", 41), ev("2026-11-18", 20), ev("2026-11-25", 40)];
+  const weeks = summarizeWeeks(mondays, events, {}, "2026-11-30");
+  const v = verdicts("2026-11", weeks, { pokemon: 40 }, 3).find((x) => x.game === "pokemon")!;
+  assert.equal(v.weeksCounted, 4);
+  assert.equal(v.average, 36.5);
+  assert.equal(v.weeksPassed, 3);
+  assert.equal(v.status, "passed");
+  const mid = summarizeWeeks(mondays, events.slice(0, 2), {}, "2026-11-19");
+  assert.equal(verdicts("2026-11", mid, { pokemon: 40 }, 3)[0].status, "open");
+  const late = summarizeWeeks(mondays, [ev("2026-11-04", 45)], {}, "2026-11-30");
+  assert.equal(verdicts("2026-11", late, { pokemon: 40 }, 3)[0].status, "failed");
+});

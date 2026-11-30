@@ -121,3 +121,11 @@ export async function searchTeamProducts(query: string) {
   if (q.length < 2) return [];
   return (await products()).filter(p => p.id && p.name?.toLocaleLowerCase().includes(q)).slice(0, 40).map(p => ({ id: p.id!, name: p.name! }));
 }
+
+/** บิล + สินค้า StoreHub ช่วงวันที่ (เวลาไทย) — ใช้กับปฏิทินคนเข้ากิจกรรม ผ่านคิว rate limit เดียวกัน */
+export async function loadStoreHubEventData(fromDate: string, toDate: string) {
+  const start = Date.parse(`${fromDate}T00:00:00+07:00`);
+  const end = Math.min(Date.parse(`${toDate}T00:00:00+07:00`) + 86400000, Date.now());
+  const [catalog, tx] = await Promise.all([products(), end > start ? transactions(start, end) : Promise.resolve([] as Transaction[])]);
+  return { products: catalog, transactions: tx };
+}

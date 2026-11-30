@@ -35,6 +35,7 @@ export const adminSections: SiteSection[] = [
     hint: "เปิดดูทุกวัน",
     links: [
       { href: "/admin/team-targets", label: "เป้าทีมและกองทุน", detail: "ตั้งเป้ารายเดือนและดูความคืบหน้าทีม", ownerOnly: true },
+      { href: "/admin/event-attendance", label: "คนเข้ากิจกรรม", detail: "ปฏิทินรายวัน · รวมรายสัปดาห์ · เฉลี่ย · ผ่านเป้าหรือยัง", keywords: "อีเวนต์ event ยิม gym ผู้เล่น คนเข้า", ownerOnly: true },
       { href: "/admin/ops", label: "ดูงานรายคน", detail: "ใครทำอะไรไปแล้ว งานค้าง ปัญหาที่ต้องตาม แยกสาขา", keywords: "สรุปทั้งร้าน ops" },
       { href: "/admin/task-review", label: "ตรวจงานที่มอบหมาย", detail: "แยกสาขา · ทีม · พนักงาน → แฟ้มรายเดือน · คอมเมนต์ + ให้คะแนน", keywords: "แฟ้มงาน ตรวจ คะแนน" },
       { href: "/manager-review", label: "ตรวจงานที่ส่งมา", detail: "งานที่พนักงานกดส่งตรวจ พร้อมรูป/หลักฐาน", keywords: "รีวิว review" },
