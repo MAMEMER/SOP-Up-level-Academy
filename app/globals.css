@@ -9980,3 +9980,30 @@ a.peer-review__tr:hover,
 /* Annual leave controls */
 .leave-admin input, .leave-admin button { min-height: 44px; font-size: 16px; }
 .leave-admin article { padding: 1rem 0; border-bottom: 1px solid var(--line, #ddd); }
+
+/* ตารางกะในมือถือ: บอกวัน+เดือนในทุกวัน, ชื่อเดือนติดหัวจอ, แยกคนตามสาขาเป็นหัวข้อ */
+.staff-calendar__dow, .staff-calendar__mon, .staff-calendar__group-full { display: none; }
+.staff-calendar__group { display: grid; gap: 2px; }
+.staff-calendar__group-name {
+  display: flex; align-items: center; gap: 2px; margin: 2px 0 0;
+  font-size: 10px; font-weight: 800; letter-spacing: 0.02em;
+}
+@media (max-width: 600px) {
+  .staff-schedule__bar {
+    position: sticky; top: 0; z-index: 20; margin: 0 -24px; padding: 8px 24px;
+    background: rgba(255, 253, 245, 0.94); backdrop-filter: blur(10px);
+    border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  }
+  .staff-schedule__note { display: none; }
+  .staff-calendar__date { align-items: baseline; gap: 5px; }
+  .staff-calendar__dow, .staff-calendar__mon { display: inline; font-size: 15px; font-weight: 700; color: var(--color-ink-soft); }
+  .staff-calendar__day.is-weekend .staff-calendar__dow { color: var(--color-orange-deep); }
+  .staff-calendar__date span { font-size: 18px; }
+  .staff-calendar__day { gap: 6px; }
+  .staff-calendar__group { gap: 3px; padding-top: 6px; border-top: 1px solid rgba(0, 0, 0, 0.06); }
+  .staff-calendar__group-name { font-size: 13px; gap: 4px; }
+  .staff-calendar__group-tag { display: none; }
+  .staff-calendar__group-full { display: inline; }
+  .staff-calendar__team li { font-size: 14px !important; color: var(--color-ink); }
+  .staff-calendar__team li small { font-size: 14px !important; color: var(--color-ink-soft); }
+}

@@ -320,6 +320,16 @@ const THAI_MONTHS = [
 ] as const;
 
 /** "สิงหาคม 2026" */
+const THAI_MONTHS_SHORT = [
+  "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."
+] as const;
+
+/** "2026-12" → "ธ.ค." */
+export function shortMonthLabel(month: string): string {
+  const mon = Number(month.split("-")[1]);
+  return THAI_MONTHS_SHORT[(mon || 1) - 1];
+}
+
 export function monthLabel(month: string): string {
   const [year, mon] = month.split("-").map(Number);
   return `${THAI_MONTHS[(mon || 1) - 1]} ${year}`;
