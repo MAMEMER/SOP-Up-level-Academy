@@ -80,14 +80,15 @@ function RosterPanel({ date, order, people, error, store, storeOk, onClose, onMa
             <section key={title} className="ea-roster__group">
               <p className="ea-roster__title">
                 <GameMark game={game} /> <strong>{title}</strong>
-                <span className="ea-muted">จ่ายแล้ว {paid}{list.length > paid ? ` · รอตรวจ ${list.length - paid}` : ""}{storeOk ? ` · บิลร้าน ${store[game] || 0}` : ""}</span>
+                <span className="ea-muted">จ่ายแล้ว {paid}{list.some((p) => !p.paid && !p.played) ? ` · รอตรวจ ${list.filter((p) => !p.paid && !p.played).length}` : ""}{list.some((p) => !p.paid && p.played) ? ` · มาเล่นแต่ไม่อยู่ในระบบ ${list.filter((p) => !p.paid && p.played).length}` : ""}{storeOk ? ` · ขายหน้าร้าน ${store[game] || 0}` : ""}</span>
               </p>
               <ol className="ea-roster__list">
                 {list.map((p, i) => (
                   <li key={`${p.name}-${p.phoneTail}-${i}`} className={p.paid ? "" : "is-pending"}>
                     <span className="ea-roster__name">{p.name}{p.fullName && <span className="ea-muted"> · {p.fullName}</span>}</span>
                     {p.phoneTail && <span className="ea-roster__phone">…{p.phoneTail}</span>}
-                    <span className={`ea-roster__status${p.paid ? " is-paid" : ""}`}>{p.status}</span>
+                    <span className={`ea-roster__status${p.paid ? " is-paid" : ""}${!p.paid && p.played ? " is-off" : ""}`}>{p.status}</span>
+                    {p.played === false && <span className="ea-roster__played">ไม่มีชื่อในโต๊ะ</span>}
                     <PayActions person={p} onMarkPaid={onMarkPaid} />
                   </li>
                 ))}
@@ -169,7 +170,7 @@ export function EventAttendanceCalendar() {
       <Link href="/admin" className="back-link">← หน้าเจ้าของ</Link>
       <p className="eyebrow">กิจกรรม</p>
       <h1 className="ea-title">คนเข้ากิจกรรม</h1>
-      <p className="ea-sub">นับคนที่จ่ายแล้วจากระบบสมัครหน้าเว็บ · ตัวแดง "บิลร้าน" = จำนวนบิลกิจกรรมใน StoreHub ที่ไม่ตรงกับคนจ่ายในเว็บ</p>
+      <p className="ea-sub">ตัวเลขหลัก = คนที่อยู่ในระบบเว็บและจ่ายแล้ว (สมัครเองหน้าเว็บ หรือแอดมินกดรับเงินหน้าโต๊ะ) · ตัวแดงเอาไว้เทียบ: "มาเล่น" = คนในโต๊ะ pairing, "ขายหน้าร้าน" = ค่าเข้าที่ขายในเครื่อง StoreHub — ถ้าทุกคนเข้าระบบเว็บ ตัวเลขจะเท่ากันหมด</p>
 
       <div className="ea-monthbar">
         <button type="button" className="ea-iconbtn" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="เดือนก่อน"><ChevronLeft size={20} /></button>
@@ -219,9 +220,17 @@ export function EventAttendanceCalendar() {
                     const store = shown.storeByDay[d] || {};
                     const webByGame: Partial<Record<Game, number>> = {};
                     for (const e of list) webByGame[e.game] = (webByGame[e.game] || 0) + e.paid;
-                    const mismatches = shown.store.ok ? GAMES.filter((g) => d <= shown.today && (store[g] || 0) !== (webByGame[g] || 0)) : [];
-                    const empty = list.length === 0 && mismatches.length === 0;
-                    const clickable = list.length > 0;
+                    const played = shown.playedByDay[d] || {};
+                    // เกมที่โต๊ะ pairing หรือ StoreHub ไม่ตรงกับยอดในระบบเว็บ
+                    const checks = d > shown.today ? [] : GAMES.flatMap((g) => {
+                      const official = webByGame[g] || 0;
+                      const p = played[g];
+                      const st = shown.store.ok ? store[g] || 0 : official;
+                      const playDiff = p ? p.played !== official || p.notInSystem > 0 : false;
+                      return playDiff || st !== official ? [{ g, official, p, st, playDiff, storeDiff: st !== official }] : [];
+                    });
+                    const empty = list.length === 0 && checks.length === 0;
+                    const clickable = list.length > 0 || Object.keys(played).length > 0;
                     return (
                       <div
                         key={d}
@@ -243,12 +252,13 @@ export function EventAttendanceCalendar() {
                             {e.pending > 0 && <span className="ea-pending">+{e.pending} รอตรวจ</span>}
                           </p>
                         ))}
-                        {mismatches.length > 0 && (
-                          <p className="ea-mismatch" title="บิล StoreHub วันนี้ไม่ตรงกับคนจ่ายในเว็บ">
-                            <span>บิลร้าน</span>
-                            {mismatches.map((g) => <span key={g} className="ea-mismatch__chip"><GameMark game={g} />{store[g] || 0}</span>)}
+                        {checks.map((c) => (
+                          <p key={c.g} className="ea-check">
+                            <GameMark game={c.g} />
+                            {c.p && <span className={c.playDiff ? "is-off" : ""}>มาเล่น {c.p.played}{c.p.notInSystem > 0 && <> (ไม่อยู่ในระบบ {c.p.notInSystem})</>}</span>}
+                            {shown.store.ok && <span className={c.storeDiff ? "is-off" : ""}>ขายหน้าร้าน {c.st}</span>}
                           </p>
-                        )}
+                        ))}
                       </div>
                     );
                   })}
@@ -274,14 +284,23 @@ export function EventAttendanceCalendar() {
                       const v = shown.verdicts.find((x) => x.game === g)!;
                       const n = w.web[g] || 0;
                       const s = w.store[g] || 0;
+                      const pl = w.played[g];
                       const hit = v.target > 0 && n >= v.target;
+                      const showCheck = (pl != null && pl !== n) || (shown.store.ok && s !== n);
                       return (
-                        <p key={g} className={`ea-sum__row${v.target > 0 && !other ? (hit ? " is-hit" : w.inProgress ? "" : " is-miss") : ""}`}>
+                        <div key={g} className="ea-sum__game">
+                        <p className={`ea-sum__row${v.target > 0 && !other ? (hit ? " is-hit" : w.inProgress ? "" : " is-miss") : ""}`}>
                           <GameMark game={g} />
                           <span className="ea-sum__n"><strong>{n}</strong>{v.target > 0 && <> / {v.target}</>}</span>
                           {v.target > 0 && !other && (hit ? <Check size={16} aria-label="ถึงเป้า" /> : w.inProgress ? null : <X size={16} aria-label="ไม่ถึงเป้า" />)}
-                          {shown.store.ok && s !== n && <span className="ea-sum__store" title="บิลกิจกรรมใน StoreHub สัปดาห์นี้ (ไม่ตรงกับเว็บ)">บิลร้าน {s}</span>}
                         </p>
+                        {showCheck && (
+                          <p className="ea-sum__check">
+                            {pl != null && <span className={pl !== n ? "is-off" : ""}>มาเล่น {pl}</span>}
+                            {shown.store.ok && <span className={s !== n ? "is-off" : ""}>ขายหน้าร้าน {s}</span>}
+                          </p>
+                        )}
+                        </div>
                       );
                     })}
                   </div>
@@ -290,7 +309,7 @@ export function EventAttendanceCalendar() {
             })}
           </div>
           <p className="ea-note">
-            สัปดาห์ = จันทร์–อาทิตย์ · สัปดาห์ที่คร่อมเดือนนับให้เดือนที่มีวันพฤหัสของสัปดาห์นั้น · "+รอตรวจ" = สมัครแล้วแต่สลิปยังไม่ผ่าน ยังไม่นับ ·
+            สัปดาห์ = จันทร์–อาทิตย์ · "ไม่อยู่ในระบบ" = มีชื่อในโต๊ะ pairing แต่ไม่มีชื่อจ่ายแล้วในเว็บ (กดวันนั้นเพื่อดูว่าใคร) · สัปดาห์ที่คร่อมเดือนนับให้เดือนที่มีวันพฤหัสของสัปดาห์นั้น · "+รอตรวจ" = สมัครแล้วแต่สลิปยังไม่ผ่าน ยังไม่นับ ·
             ผ่านเกณฑ์ = สัปดาห์ที่ถึงเป้าครบตามจำนวนที่ตั้งไว้ใน <Link href="/admin/team-targets">เป้าทีมและกองทุน</Link>
           </p>
         </>

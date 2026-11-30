@@ -10054,6 +10054,11 @@ a.peer-review__tr:hover,
 .ea-event strong { font-size:1rem; }
 .ea-pending { flex-basis:100%; padding-left:22px; color:var(--ea-amber); font-size:.78rem; }
 .ea-mismatch { color:var(--ea-red); font-size:.78rem; gap:.15rem .45rem; }
+.ea-check { display:flex; flex-wrap:wrap; align-items:center; gap:.1rem .45rem; margin:.15rem 0; font-size:.78rem; color:var(--ea-soft); }
+.ea-check .is-off, .ea-sum__check .is-off { color:var(--ea-red); font-weight:600; }
+.ea-sum__check { margin:-.1rem 0 .35rem 2.4rem; font-size:.78rem; color:var(--ea-soft); display:flex; flex-wrap:wrap; gap:.1rem .6rem; }
+.ea-roster__status.is-off { background:var(--ea-red-soft); color:var(--ea-red); }
+.ea-roster__played { font-size:.75rem; color:var(--ea-faint); }
 .ea-mismatch__chip { display:inline-flex; align-items:center; gap:.15rem; }
 .ea-mismatch .ea-logo { width:24px; height:12px; }
 .ea-sum { padding:.4rem .75rem; background:#FDEADC; border-left:2px solid #F2C9A5; min-width:0; }
