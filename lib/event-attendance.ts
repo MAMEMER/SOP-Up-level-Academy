@@ -1,11 +1,16 @@
 // ปฏิทินคนเข้ากิจกรรม (/admin/event-attendance) — logic ล้วน ไม่แตะ network.
-// นับจาก "ระบบสมัครหน้าเว็บ" เป็นหลัก (คนที่จ่ายแล้ว, เบอร์ซ้ำในงานเดียวกันนับครั้งเดียว)
-// ส่วน StoreHub แสดงคู่กันไว้เทียบว่าตรงกันไหม — ไม่ใช้ตัดสินผ่าน/ไม่ผ่าน.
+// หลักการ (แชมป์ 30 พ.ย. 69): ลูกค้าทุกคนต้องเข้าระบบเว็บ — สมัครเองหน้าเว็บ หรือแอดมินกดรับเงิน
+// หน้าโต๊ะ pairing ให้. ยอดทางการ = คนจ่ายแล้วในระบบเว็บ (ชีตสมัคร + รับเงินหน้าโต๊ะ, เบอร์ซ้ำนับครั้งเดียว).
+// โต๊ะ pairing (มาเล่นจริง) กับ StoreHub (ขายหน้าร้าน) แสดงคู่กันไว้จับคนที่หลุดระบบ — ไม่ใช้ตัดสินผ่าน/ไม่ผ่าน.
 import { GAMES, gameFor, weekKey, type Game, type Product, type Transaction } from "./team-targets.ts";
 
 export type SignupRow = { source: string; eventName: string; eventDate: string; phone: string; name: string; paid: boolean; fullName?: string; status?: string; slipUrl?: string; ref?: string };
 /** รายชื่อคนในวันนั้น (หน้าเจ้าของ) — เบอร์โชว์แค่ 4 ตัวท้าย */
-export type RosterPerson = { title: string; game: Game; name: string; fullName: string; phoneTail: string; paid: boolean; status: string; slipUrl: string; ref: string };
+export type RosterPerson = { title: string; game: Game; name: string; fullName: string; phoneTail: string; paid: boolean; status: string; slipUrl: string; ref: string; /** null = วันนั้นเกมนี้ไม่มีโต๊ะ pairing */ played: boolean | null };
+export type PairingBoard = { id: string; name: string; date: string; players: Array<{ name: string; phone: string }> };
+/** เงินที่แอดมินกดรับหน้าโต๊ะ pairing (เงินสด / QR หน้าโต๊ะ) */
+export type DeskPay = { board: string; phone: string; method: "cash" | "qr" };
+export type DayPlayed = Partial<Record<Game, { played: number; notInSystem: number }>>;
 /** หนึ่งงานในหนึ่งวัน เช่น Gym Battle 22 พ.ย. */
 export type DayEvent = { date: string; game: Game; title: string; paid: number; pending: number };
 export type DayStore = Partial<Record<Game, number>>;
@@ -15,6 +20,8 @@ export type WeekSummary = {
   month: string;
   web: Partial<Record<Game, number>>;
   store: Partial<Record<Game, number>>;
+  /** คนในโต๊ะ pairing (มาเล่นจริง) */
+  played: Partial<Record<Game, number>>;
   /** สัปดาห์ที่ยังไม่จบ (มีวันในอนาคต) */
   inProgress: boolean;
   future: boolean;
@@ -95,15 +102,97 @@ export function gameForSignup(source: string, eventName: string): Game | "other"
 /** คำอธิบายสถานะจากชีต เป็นภาษาคน */
 export function statusLabel(paid: boolean, raw: string): string {
   const s = raw.trim();
-  if (paid) return "จ่ายแล้ว";
+  if (paid) return /^จ่ายหน้าโต๊ะ/.test(s) ? s : "จ่ายแล้ว";
   if (/^pending$/i.test(s) || !s) return "รอตรวจสลิป";
   if (/^review$/i.test(s)) return "รอแอดมินตรวจ";
   return s.replace(/^[^\p{L}\p{N}]+/u, "");
 }
 
+const phoneKey = (phone: string) => phone.replace(/\D/g, "").slice(-9);
+const nameKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
+const BOARD_ID = /^([a-z]+)-(\d{4}-\d{2}-\d{2})/;
+
+/** ชื่องานของบอร์ด ให้ตรงกับชื่อในชีตสมัคร (บอร์ดตั้งชื่อเองได้ เช่น "POkemon Gym 20/11/26") */
+export function boardTitle(id: string, name: string): string {
+  const src = id.match(BOARD_ID)?.[1] || "";
+  if (src === "gym") return "Gym Battle";
+  if (src === "tactic") return "Tactic Deck Battle";
+  if (src === "riftbound") return "Riftbound Tournament";
+  return name.split("·")[0].trim() || src;
+}
+export function boardGame(id: string, name: string): Game | "other" {
+  const src = id.match(BOARD_ID)?.[1] || "";
+  return gameForSignup(src, boardTitle(id, name));
+}
+export const boardDate = (b: { id: string; date?: string }) => b.date || b.id.match(BOARD_ID)?.[2] || "";
+
+/** เงินรับหน้าโต๊ะ → แถวในระบบเว็บ (จ่ายแล้ว) ชื่อเอาจากโต๊ะ */
+export function deskRows(desk: DeskPay[], boards: PairingBoard[]): SignupRow[] {
+  const byId = new Map(boards.map((b) => [b.id, b]));
+  return desk.flatMap((d) => {
+    const board = byId.get(d.board);
+    const date = board ? boardDate(board) : d.board.match(BOARD_ID)?.[2] || "";
+    if (!date) return [];
+    const player = board?.players.find((p) => phoneKey(p.phone) && phoneKey(p.phone) === phoneKey(d.phone));
+    return [{
+      source: "desk",
+      eventName: boardTitle(d.board, board?.name || ""),
+      eventDate: date,
+      phone: d.phone,
+      name: player?.name || "",
+      paid: true,
+      status: d.method === "cash" ? "จ่ายหน้าโต๊ะ (เงินสด)" : "จ่ายหน้าโต๊ะ (QR)"
+    }];
+  });
+}
+
+/** คนในโต๊ะ pairing ต่อวันต่อเกม (บอร์ดซ้ำ เช่นบอร์ดรวม + บอร์ดแยกสาขา = คนเดียวกันนับครั้งเดียว) */
+function boardPlayers(boards: PairingBoard[], from: string, to: string) {
+  const out = new Map<string, Map<string, { name: string; phone: string; title: string }>>();
+  for (const b of boards) {
+    const date = boardDate(b);
+    const game = boardGame(b.id, b.name);
+    if (!date || date < from || date > to || game === "other") continue;
+    const key = `${date}|${game}`;
+    const people = out.get(key) || new Map();
+    for (const p of b.players) {
+      const who = phoneKey(p.phone) || `name:${nameKey(p.name)}`;
+      if (who === "name:") continue;
+      if (!people.has(who)) people.set(who, { name: p.name.trim(), phone: p.phone, title: boardTitle(b.id, b.name) });
+    }
+    out.set(key, people);
+  }
+  return out;
+}
+
+/** มาเล่นกี่คน และกี่คนที่ไม่มีชื่อจ่ายแล้วในระบบเว็บ (จับด้วยเบอร์ หรือชื่อถ้าไม่มีเบอร์) */
+export function playedByDay(boards: PairingBoard[], rows: SignupRow[], from: string, to: string): Record<string, DayPlayed> {
+  const paidPhones = new Set<string>();
+  const paidNames = new Set<string>();
+  for (const r of rows) {
+    if (!r.paid) continue;
+    const game = gameForSignup(r.source, r.eventName);
+    if (phoneKey(r.phone)) paidPhones.add(`${r.eventDate}|${game}|${phoneKey(r.phone)}`);
+    for (const n of [r.name, r.fullName || ""]) if (n.trim()) paidNames.add(`${r.eventDate}|${game}|${nameKey(n)}`);
+  }
+  const out: Record<string, DayPlayed> = {};
+  for (const [key, people] of boardPlayers(boards, from, to)) {
+    const [date, game] = key.split("|") as [string, Game];
+    let notInSystem = 0;
+    for (const p of people.values()) {
+      const ok = (phoneKey(p.phone) && paidPhones.has(`${key}|${phoneKey(p.phone)}`)) || paidNames.has(`${key}|${nameKey(p.name)}`);
+      if (!ok) notInSystem++;
+    }
+    (out[date] ||= {})[game] = { played: people.size, notInSystem };
+  }
+  return out;
+}
+
 /** รายชื่อของวันเดียว แยกงาน · คนซ้ำ (เบอร์เดียวกัน) เหลือแถวเดียว จ่ายแล้วชนะ */
-export function dayRoster(rows: SignupRow[], date: string): RosterPerson[] {
-  const people = new Map<string, RosterPerson>();
+export function dayRoster(rows: SignupRow[], date: string, boards: PairingBoard[] = []): RosterPerson[] {
+  type W = RosterPerson & { phoneKey: string };
+  const people = new Map<string, W>();
+  const tables = boardPlayers(boards, date, date);
   for (const row of rows) {
     if (row.eventDate !== date) continue;
     const game = gameForSignup(row.source, row.eventName);
@@ -123,10 +212,25 @@ export function dayRoster(rows: SignupRow[], date: string): RosterPerson[] {
       paid: row.paid,
       status: statusLabel(row.paid, row.status || ""),
       slipUrl: /^https:\/\//.test(row.slipUrl || "") ? row.slipUrl! : "",
-      ref: row.ref || ""
+      ref: row.ref || "",
+      played: null,
+      phoneKey: digits.slice(-9)
     });
   }
-  return [...people.values()].sort((a, b) => GAMES.indexOf(a.game) - GAMES.indexOf(b.game) || a.title.localeCompare(b.title) || Number(b.paid) - Number(a.paid) || a.name.localeCompare(b.name, "th"));
+  // จับคู่กับโต๊ะ pairing: ใครมาเล่น · ใครมาเล่นแต่ไม่อยู่ในระบบจ่าย
+  const list = [...people.values()];
+  for (const [key, table] of tables) {
+    const game = key.split("|")[1] as Game;
+    const mine = list.filter((p) => p.game === game);
+    const seen = new Set<W>();
+    for (const t of table.values()) {
+      const match = mine.find((p) => (phoneKey(t.phone) && p.phoneKey === phoneKey(t.phone)) || nameKey(p.name) === nameKey(t.name) || (p.fullName && nameKey(p.fullName) === nameKey(t.name)));
+      if (match) { match.played = true; seen.add(match); continue; }
+      list.push({ title: t.title, game, name: t.name || "ไม่ระบุชื่อ", fullName: "", phoneTail: t.phone.replace(/\D/g, "").slice(-4), paid: false, status: "มาเล่น แต่ไม่อยู่ในระบบเว็บ", slipUrl: "", ref: "", played: true, phoneKey: phoneKey(t.phone) });
+    }
+    for (const p of mine) if (!seen.has(p)) p.played = false;
+  }
+  return list.map(({ phoneKey: _k, ...p }): RosterPerson => p).sort((a, b) => GAMES.indexOf(a.game) - GAMES.indexOf(b.game) || a.title.localeCompare(b.title) || Number(b.paid) - Number(a.paid) || a.name.localeCompare(b.name, "th"));
 }
 
 /** รวมคนสมัครเป็นรายงานต่อวัน. เบอร์เดียวกันในงานเดียวกันวันเดียวกัน = 1 คน (จ่ายแล้วชนะรอตรวจ) */
@@ -168,6 +272,8 @@ export function storeEventsByDay(transactions: Transaction[], products: Product[
       const p = productMap.get(item.productId);
       const name = item.name || p?.name || "";
       if ((p?.category || "").trim().toLowerCase() !== "event" && !/pre\s*release/i.test(name)) continue;
+      // ของแจก 0 บาท (เช่น "Pokemom 30 ปี") ไม่ใช่ค่าเข้าเล่น
+      if (!(Number(item.total) > 0) && sign > 0) continue;
       const game = gameFor(name);
       if (game === "other") continue;
       const day = (out[date] ||= {});
@@ -177,15 +283,18 @@ export function storeEventsByDay(transactions: Transaction[], products: Product[
   return out;
 }
 
-export function summarizeWeeks(mondays: string[], events: DayEvent[], store: Record<string, DayStore>, today: string): WeekSummary[] {
+export function summarizeWeeks(mondays: string[], events: DayEvent[], store: Record<string, DayStore>, today: string, played: Record<string, DayPlayed> = {}): WeekSummary[] {
   return mondays.map((monday) => {
     const sunday = addDays(monday, 6);
     const web: WeekSummary["web"] = {};
     const storeSum: WeekSummary["store"] = {};
+    const playedSum: WeekSummary["played"] = {};
     for (const e of events) if (e.date >= monday && e.date <= sunday) web[e.game] = (web[e.game] || 0) + e.paid;
-    for (let d = monday; d <= sunday; d = addDays(d, 1))
+    for (let d = monday; d <= sunday; d = addDays(d, 1)) {
       for (const [g, n] of Object.entries(store[d] || {})) storeSum[g as Game] = (storeSum[g as Game] || 0) + (n || 0);
-    return { monday, month: weekMonth(monday), web, store: storeSum, inProgress: monday <= today && today < sunday, future: monday > today };
+      for (const [g, n] of Object.entries(played[d] || {})) playedSum[g as Game] = (playedSum[g as Game] || 0) + (n?.played || 0);
+    }
+    return { monday, month: weekMonth(monday), web, store: storeSum, played: playedSum, inProgress: monday <= today && today < sunday, future: monday > today };
   });
 }
 

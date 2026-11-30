@@ -39,12 +39,12 @@ test("one person per event per day, paid beats pending, unpaid shown apart", () 
   ]);
 });
 
-test("StoreHub event bills per day per game, returns subtract, cancelled skipped", () => {
-  const products = [{ id: "p", name: "Pokemon Event", category: "Event" }, { id: "b", name: "Booster", category: "card" }];
+test("StoreHub event bills per day per game, returns subtract, cancelled and 0-baht giveaways skipped", () => {
+  const products = [{ id: "p", name: "Pokemon Event", category: "Event" }, { id: "b", name: "Booster", category: "card" }, { id: "f", name: "Pokemom 30 ปี", category: "Event" }];
   const tx = [
-    { storeId: "6aaa02f0a568500007542756", transactionTime: "2026-11-04T12:00:00Z", items: [{ productId: "p", quantity: 3 }, { productId: "b", quantity: 9 }] },
-    { storeId: "6aaa02f0a568500007542756", transactionTime: "2026-11-04T13:00:00Z", transactionType: "Return", items: [{ productId: "p", quantity: 1 }] },
-    { storeId: "6aaa02f0a568500007542756", transactionTime: "2026-11-04T13:00:00Z", isCancelled: true, items: [{ productId: "p", quantity: 5 }] }
+    { storeId: "6aaa02f0a568500007542756", transactionTime: "2026-11-04T12:00:00Z", items: [{ productId: "p", quantity: 3, total: 660 }, { productId: "b", quantity: 9, total: 900 }, { productId: "f", quantity: 17, total: 0 }] },
+    { storeId: "6aaa02f0a568500007542756", transactionTime: "2026-11-04T13:00:00Z", transactionType: "Return", items: [{ productId: "p", quantity: 1, total: 220 }] },
+    { storeId: "6aaa02f0a568500007542756", transactionTime: "2026-11-04T13:00:00Z", isCancelled: true, items: [{ productId: "p", quantity: 5, total: 1100 }] }
   ];
   assert.deepEqual(storeEventsByDay(tx, products, "2026-11-01", "2026-11-30"), { "2026-11-04": { pokemon: 2 } });
 });
@@ -79,4 +79,32 @@ test("day roster: one row per person per event, paid wins, readable status", asy
     ["Gym Battle", "มิว", "", "3333", "รอแอดมินตรวจ"],
     ["Lorcana Core Constructed", "เอ", "", "0000", "รอตรวจสอบ (ภาพมีปัญหา)"]
   ]);
+});
+
+test("desk payments count as in-system; pairing shows who played and who slipped past the web", async () => {
+  const { deskRows, playedByDay, groupSignups, dayRoster } = await import("../lib/event-attendance.ts");
+  const boards = [
+    { id: "gym-2026-11-20-senafest", name: "Gym Battle · 20 พ.ย. senafest", date: "2026-11-20", players: [
+      { name: "บอส", phone: "0811111111" }, { name: "แชมป์", phone: "0822222222" }, { name: "หลุด", phone: "0833333333" }, { name: "ไม่มีเบอร์", phone: "" }
+    ] },
+    // บอร์ดรวมซ้ำกับบอร์ดแยกสาขา — คนเดิมต้องไม่นับซ้ำ
+    { id: "gym-2026-11-20", name: "Gym Battle · 20 พ.ย.", date: "2026-11-20", players: [{ name: "บอส", phone: "081-111-1111" }] },
+    { id: "plakorosenafest-2026-11-20-senafest", name: "Plakoro friendly match", date: "2026-11-20", players: [{ name: "x", phone: "0899999999" }] }
+  ];
+  const web = [
+    row({ eventDate: "2026-11-20", name: "บอส", phone: "0811111111", paid: true }),
+    row({ eventDate: "2026-11-20", name: "ลืมมา", phone: "0844444444", paid: true }),
+    row({ eventDate: "2026-11-20", name: "ไม่มีเบอร์", phone: "", paid: true })
+  ];
+  const desk = deskRows([{ board: "gym-2026-11-20-senafest", phone: "0822222222", method: "cash" }], boards);
+  assert.deepEqual(desk.map((r) => [r.eventName, r.eventDate, r.name, r.paid, r.status]), [["Gym Battle", "2026-11-20", "แชมป์", true, "จ่ายหน้าโต๊ะ (เงินสด)"]]);
+  const rows = [...web, ...desk];
+  assert.equal(groupSignups(rows, "2026-11-01", "2026-11-30")[0].paid, 4);
+  assert.deepEqual(playedByDay(boards, rows, "2026-11-01", "2026-11-30"), { "2026-11-20": { pokemon: { played: 4, notInSystem: 1 } } });
+  const roster = dayRoster(rows, "2026-11-20", boards);
+  const by = Object.fromEntries(roster.map((p) => [p.name, [p.paid, p.played, p.status]]));
+  assert.deepEqual(by["แชมป์"], [true, true, "จ่ายหน้าโต๊ะ (เงินสด)"]);
+  assert.deepEqual(by["ลืมมา"], [true, false, "จ่ายแล้ว"]);
+  assert.deepEqual(by["หลุด"], [false, true, "มาเล่น แต่ไม่อยู่ในระบบเว็บ"]);
+  assert.deepEqual(by["ไม่มีเบอร์"], [true, true, "จ่ายแล้ว"]);
 });

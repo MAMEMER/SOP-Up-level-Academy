@@ -6,6 +6,10 @@ import type { Game } from "./team-targets.ts";
 import {
   calendarRange,
   dayRoster,
+  deskRows,
+  playedByDay,
+  type DeskPay,
+  type PairingBoard,
   type DayStore,
   groupSignups,
   isPaidStatus,
@@ -102,18 +106,53 @@ async function webSignups(): Promise<{ rows: SignupRow[]; sources: SourceStatus[
   return value;
 }
 
+// ---------- โต๊ะ pairing + เงินรับหน้าโต๊ะ (Firestore โปรเจกต์เดียวกัน) ----------
+async function pairingData(from: string, to: string): Promise<{ ok: boolean; boards: PairingBoard[]; desk: DeskPay[]; message?: string }> {
+  try {
+    const db = adminDb();
+    const [boardSnap, deskSnap, tagSnap] = await Promise.all([
+      db.collection("pairing-live").where("eventDate", ">=", from).where("eventDate", "<=", to).select("name", "eventDate", "full.players").get(),
+      db.collection("pairing_desk_pay").get(),
+      db.collection("satang_tags").where("refType", "==", "desk").where("status", "==", "paid").get()
+    ]);
+    const boards: PairingBoard[] = boardSnap.docs.map((d) => {
+      const x = d.data() as { name?: string; eventDate?: string; full?: { players?: Array<{ name?: string; phone?: string; isDropped?: boolean }> } };
+      const players = Array.isArray(x.full?.players) ? x.full!.players! : [];
+      return { id: d.id, name: String(x.name || ""), date: String(x.eventDate || ""), players: players.map((p) => ({ name: String(p?.name || ""), phone: String(p?.phone || "") })) };
+    });
+    const inRange = (board: string) => { const m = board.match(/(\d{4}-\d{2}-\d{2})/); return Boolean(m && m[1] >= from && m[1] <= to); };
+    const desk: DeskPay[] = [];
+    for (const d of deskSnap.docs) {
+      const x = d.data() as { board?: string; phone?: string; on?: boolean };
+      // on:false = แอดมินกดยกเลิกการรับเงินแล้ว
+      if (x.on === false || !x.board || !x.phone || !inRange(x.board)) continue;
+      desk.push({ board: x.board, phone: String(x.phone), method: "cash" });
+    }
+    for (const d of tagSnap.docs) {
+      const [board, phone] = String((d.data() as { refId?: string }).refId || "").split("|");
+      if (board && phone && inRange(board)) desk.push({ board, phone, method: "qr" });
+    }
+    return { ok: true, boards, desk };
+  } catch (e) {
+    return { ok: false, boards: [], desk: [], message: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 export async function loadEventAttendance(month: string, today: string) {
   const { from, to, mondays } = calendarRange(month);
   type StoreResult = { ok: boolean; byDay: Record<string, DayStore>; message?: string };
-  const [web, targetDoc, store] = await Promise.all([
+  const [web, targetDoc, store, pairing] = await Promise.all([
     webSignups(),
     adminDb().collection("sop_team_targets").doc(month).get(),
     hasStoreHubCreds()
       ? loadStoreHubEventData(from, to).then((d): StoreResult => ({ ok: true, byDay: storeEventsByDay(d.transactions, d.products, from, to) })).catch((e: unknown): StoreResult => ({ ok: false, byDay: {}, message: e instanceof Error ? e.message : String(e) }))
-      : Promise.resolve<StoreResult>({ ok: false, byDay: {}, message: "ยังไม่ได้ตั้งค่า StoreHub" })
+      : Promise.resolve<StoreResult>({ ok: false, byDay: {}, message: "ยังไม่ได้ตั้งค่า StoreHub" }),
+    pairingData(from, to)
   ]);
-  const events = groupSignups(web.rows, from, to);
-  const weeks = summarizeWeeks(mondays, events, store.byDay, today);
+  const rows = [...web.rows, ...deskRows(pairing.desk, pairing.boards)];
+  const events = groupSignups(rows, from, to);
+  const playedDays = playedByDay(pairing.boards, rows, from, to);
+  const weeks = summarizeWeeks(mondays, events, store.byDay, today, playedDays);
   const t = targetDoc.exists ? (targetDoc.data() as { eventTargets?: Partial<Record<Game, number>>; passWeeks?: number }) : null;
   const passWeeks = Number(t?.passWeeks) || 3;
   return {
@@ -123,6 +162,8 @@ export async function loadEventAttendance(month: string, today: string) {
     today,
     events,
     storeByDay: store.byDay,
+    playedByDay: playedDays,
+    pairing: { ok: pairing.ok, message: pairing.message },
     weeks,
     hasTargets: Boolean(t?.eventTargets),
     verdicts: verdicts(month, weeks, t?.eventTargets || {}, passWeeks),
@@ -134,8 +175,9 @@ export async function loadEventAttendance(month: string, today: string) {
 export type EventAttendanceReport = Awaited<ReturnType<typeof loadEventAttendance>>;
 
 export async function loadDayRoster(date: string) {
-  const web = await webSignups();
-  return { date, people: dayRoster(web.rows, date), sources: web.sources };
+  const [web, pairing] = await Promise.all([webSignups(), pairingData(date, date)]);
+  const rows = [...web.rows, ...deskRows(pairing.desk, pairing.boards)];
+  return { date, people: dayRoster(rows, date, pairing.boards), sources: web.sources };
 }
 
 /** กด "จ่ายแล้ว" แทนแอดมิน — คำสั่งเดียวกับหน้า uplevelguild.com/gbl-admin (action admin-mark-paid) */
