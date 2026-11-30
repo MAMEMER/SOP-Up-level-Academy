@@ -9,7 +9,7 @@ export type SignupRow = { source: string; eventName: string; eventDate: string; 
 export type RosterPerson = { title: string; game: Game; name: string; fullName: string; phoneTail: string; paid: boolean; status: string; slipUrl: string; ref: string; /** null = วันนั้นเกมนี้ไม่มีโต๊ะ pairing */ played: boolean | null };
 export type PairingBoard = { id: string; name: string; date: string; players: Array<{ name: string; phone: string }> };
 /** เงินที่แอดมินกดรับหน้าโต๊ะ pairing (เงินสด / QR หน้าโต๊ะ) */
-export type DeskPay = { board: string; phone: string; method: "cash" | "qr" };
+export type DeskPay = { board: string; phone: string; method: "cash" | "qr" | "staff-free" | "checked"; date?: string };
 export type DayPlayed = Partial<Record<Game, { played: number; notInSystem: number }>>;
 /** หนึ่งงานในหนึ่งวัน เช่น Gym Battle 22 พ.ย. */
 export type DayEvent = { date: string; game: Game; title: string; paid: number; pending: number };
@@ -110,7 +110,7 @@ export function statusLabel(paid: boolean, raw: string): string {
 
 const phoneKey = (phone: string) => phone.replace(/\D/g, "").slice(-9);
 const nameKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
-const BOARD_ID = /^([a-z]+)-(\d{4}-\d{2}-\d{2})/;
+const BOARD_ID = /^([a-z][a-z0-9]*)-(\d{4}-\d{2}-\d{2})/;
 
 /** ชื่องานของบอร์ด ให้ตรงกับชื่อในชีตสมัคร (บอร์ดตั้งชื่อเองได้ เช่น "POkemon Gym 20/11/26") */
 export function boardTitle(id: string, name: string): string {
@@ -126,12 +126,19 @@ export function boardGame(id: string, name: string): Game | "other" {
 }
 export const boardDate = (b: { id: string; date?: string }) => b.date || b.id.match(BOARD_ID)?.[2] || "";
 
+const DESK_LABEL: Record<DeskPay["method"], string> = {
+  cash: "จ่ายหน้าโต๊ะ (เงินสด)",
+  qr: "จ่ายหน้าโต๊ะ (QR)",
+  "staff-free": "จ่ายหน้าโต๊ะ (ทีมงานเล่นฟรี ได้โปรโมอย่างเดียว)",
+  checked: "จ่ายหน้าโต๊ะ (แอดมินเช็คสลิปออนไลน์)"
+};
+
 /** เงินรับหน้าโต๊ะ → แถวในระบบเว็บ (จ่ายแล้ว) ชื่อเอาจากโต๊ะ */
 export function deskRows(desk: DeskPay[], boards: PairingBoard[]): SignupRow[] {
   const byId = new Map(boards.map((b) => [b.id, b]));
   return desk.flatMap((d) => {
     const board = byId.get(d.board);
-    const date = board ? boardDate(board) : d.board.match(BOARD_ID)?.[2] || "";
+    const date = (board ? boardDate(board) : "") || d.date || d.board.match(BOARD_ID)?.[2] || "";
     if (!date) return [];
     const player = board?.players.find((p) => phoneKey(p.phone) && phoneKey(p.phone) === phoneKey(d.phone));
     return [{
@@ -141,7 +148,7 @@ export function deskRows(desk: DeskPay[], boards: PairingBoard[]): SignupRow[] {
       phone: d.phone,
       name: player?.name || "",
       paid: true,
-      status: d.method === "cash" ? "จ่ายหน้าโต๊ะ (เงินสด)" : "จ่ายหน้าโต๊ะ (QR)"
+      status: DESK_LABEL[d.method]
     }];
   });
 }

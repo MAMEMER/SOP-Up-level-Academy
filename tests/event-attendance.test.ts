@@ -108,3 +108,16 @@ test("desk payments count as in-system; pairing shows who played and who slipped
   assert.deepEqual(by["หลุด"], [false, true, "มาเล่น แต่ไม่อยู่ในระบบเว็บ"]);
   assert.deepEqual(by["ไม่มีเบอร์"], [true, true, "จ่ายแล้ว"]);
 });
+
+test("desk: staff free play and admin-checked slips count, on any board", async () => {
+  const { deskRows } = await import("../lib/event-attendance.ts");
+  const rows = deskRows([
+    { board: "riftbound-2026-12-03-senafest", phone: "0811111111", method: "staff-free" },
+    { board: "lorcana-night", phone: "0822222222", method: "checked", date: "2026-12-04" }
+  ], []);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].eventDate, "2026-12-03");
+  assert.match(rows[0].status || "", /ทีมงานเล่นฟรี/);
+  assert.equal(rows[1].eventDate, "2026-12-04");
+  assert.ok(rows.every((r) => r.paid));
+});
