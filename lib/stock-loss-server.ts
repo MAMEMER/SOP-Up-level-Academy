@@ -2,7 +2,7 @@ import "server-only";
 import { adminDb, hasAdminCredentials } from "./firebase-admin.ts";
 import { hasStoreHubCreds, storeHubGet } from "./storehub-api.ts";
 import { branchConfig } from "./store-config.ts";
-import { computeStockLoss, isSnackOrDrink, type SaleLine, type StockCount, type StockLossResult } from "./stock-loss-calc.ts";
+import { computeStockLoss, isSnackOrDrink, RECOUNT_WINDOW, type SaleLine, type StockCount, type StockLossResult } from "./stock-loss-calc.ts";
 
 // โหลดข้อมูลให้หน้า /admin/stock-loss
 //  - ผลนับ Stock Take: Firestore `sop_stocktakes` (StoreHub ไม่มี API ของ stocktake — สคริปต์
@@ -34,7 +34,7 @@ async function loadCounts(from: number, to: number, branchKey: string): Promise<
   const db = adminDb();
   const snap = await db
     .collection(STOCKTAKE_COLLECTION)
-    .where("startAt", ">=", from - EDGE_MS)
+    .where("startAt", ">=", from - RECOUNT_WINDOW)
     .where("startAt", "<=", to + EDGE_MS)
     .get();
   const counts: StockCount[] = [];
@@ -114,6 +114,6 @@ export async function getStockLossReport(from: number, to: number, branchKey = "
   if (!hasStoreHubCreds()) throw new Error("ยังไม่ได้ตั้ง StoreHub API");
   const storeId = branchConfig(branchKey).storeHubStoreId;
   if (!storeId) throw new Error("สาขานี้ไม่มี StoreHub store id");
-  const [{ counts, syncedAt }, { sales, labels }] = await Promise.all([loadCounts(from, to, branchKey), loadSales(from - EDGE_MS, to + EDGE_MS, storeId)]);
+  const [{ counts, syncedAt }, { sales, labels }] = await Promise.all([loadCounts(from, to, branchKey), loadSales(from - RECOUNT_WINDOW, to + EDGE_MS, storeId)]);
   return { ...computeStockLoss(counts, sales, labels, from, to), from, to, syncedAt };
 }
