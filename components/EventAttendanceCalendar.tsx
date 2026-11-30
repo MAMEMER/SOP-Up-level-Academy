@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Check, ChevronLeft, ChevronRight, RefreshCw, X } from "lucide-react";
+import type React from "react";
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, ExternalLink, Loader2, RefreshCw, X } from "lucide-react";
 import type { EventAttendanceReport } from "../lib/event-attendance-server.ts";
-import { addDays, type DayEvent } from "../lib/event-attendance.ts";
+import { addDays, type DayEvent, type RosterPerson } from "../lib/event-attendance.ts";
 import { GAMES, type Game } from "../lib/team-targets.ts";
 
 const GAME_NAMES: Record<Game, string> = { pokemon: "Pokémon", lorcana: "Lorcana", riftbound: "Riftbound", monsnatch: "Monsnatch" };
@@ -29,6 +30,76 @@ function GameMark({ game }: { game: Game }) {
   return src ? <img className="ea-logo" src={src} alt="" width={32} height={16} /> : <span className={`ea-dot ea-dot--${game}`} aria-hidden="true" />;
 }
 
+function PayActions({ person, onMarkPaid }: { person: RosterPerson; onMarkPaid: (ref: string) => Promise<void> }) {
+  const [step, setStep] = useState<"idle" | "confirm" | "saving">("idle");
+  const [err, setErr] = useState("");
+  if (person.paid) return null;
+  return (
+    <span className="ea-roster__actions">
+      {person.slipUrl && <a className="ea-smallbtn" href={person.slipUrl} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} /> ดูสลิป</a>}
+      {person.ref && step !== "confirm" && (
+        <button type="button" className="ea-smallbtn ea-smallbtn--ok" disabled={step === "saving"} onClick={() => { setErr(""); setStep("confirm"); }}>
+          {step === "saving" ? <Loader2 size={14} className="ea-spin" /> : <Check size={14} />} {step === "saving" ? "กำลังบันทึก…" : "จ่ายแล้ว"}
+        </button>
+      )}
+      {person.ref && step === "confirm" && (
+        <>
+          <button type="button" className="ea-smallbtn ea-smallbtn--ok is-strong" onClick={async () => {
+            setStep("saving");
+            try { await onMarkPaid(person.ref); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); setStep("idle"); }
+          }}><Check size={14} /> ยืนยันว่าเงินเข้าแล้ว</button>
+          <button type="button" className="ea-smallbtn" onClick={() => setStep("idle")}>ยกเลิก</button>
+        </>
+      )}
+      {!person.ref && <span className="ea-muted ea-roster__hint">ตรวจในชีต Lorcana</span>}
+      {err && <span className="ea-roster__err">{err}</span>}
+    </span>
+  );
+}
+
+function RosterPanel({ date, order, people, error, store, storeOk, onClose, onMarkPaid }: {
+  date: string; order: number; people: RosterPerson[] | null; error: string;
+  store: Partial<Record<Game, number>>; storeOk: boolean; onClose: () => void; onMarkPaid: (ref: string) => Promise<void>;
+}) {
+  const groups = new Map<string, RosterPerson[]>();
+  for (const p of people || []) groups.set(p.title, [...(groups.get(p.title) || []), p]);
+  return (
+    <div className="ea-roster" style={{ "--o": order } as React.CSSProperties} role="region" aria-label={`รายชื่อ ${shortDate(date)}`}>
+      <div className="ea-roster__head">
+        <h3>รายชื่อวันที่ {shortDate(date)}</h3>
+        <button type="button" className="ea-iconbtn" onClick={onClose} aria-label="ปิดรายชื่อ"><X size={18} /></button>
+      </div>
+      {error && <p className="ea-alert"><AlertTriangle size={16} /> {error}</p>}
+      {!people && !error && <p className="ea-muted">กำลังโหลดรายชื่อ…</p>}
+      {people && people.length === 0 && <p className="ea-muted">ไม่มีคนสมัครผ่านเว็บวันนี้</p>}
+      <div className="ea-roster__groups">
+        {[...groups.entries()].map(([title, list]) => {
+          const paid = list.filter((p) => p.paid).length;
+          const game = list[0].game;
+          return (
+            <section key={title} className="ea-roster__group">
+              <p className="ea-roster__title">
+                <GameMark game={game} /> <strong>{title}</strong>
+                <span className="ea-muted">จ่ายแล้ว {paid}{list.length > paid ? ` · รอตรวจ ${list.length - paid}` : ""}{storeOk ? ` · บิลร้าน ${store[game] || 0}` : ""}</span>
+              </p>
+              <ol className="ea-roster__list">
+                {list.map((p, i) => (
+                  <li key={`${p.name}-${p.phoneTail}-${i}`} className={p.paid ? "" : "is-pending"}>
+                    <span className="ea-roster__name">{p.name}{p.fullName && <span className="ea-muted"> · {p.fullName}</span>}</span>
+                    {p.phoneTail && <span className="ea-roster__phone">…{p.phoneTail}</span>}
+                    <span className={`ea-roster__status${p.paid ? " is-paid" : ""}`}>{p.status}</span>
+                    <PayActions person={p} onMarkPaid={onMarkPaid} />
+                  </li>
+                ))}
+              </ol>
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 const STATUS_TEXT = { passed: "ผ่านแล้ว", failed: "ไม่ผ่าน", open: "ยังไม่ผ่าน", no_target: "ยังไม่ตั้งเป้า" } as const;
 
 export function EventAttendanceCalendar() {
@@ -36,6 +107,30 @@ export function EventAttendanceCalendar() {
   const [report, setReport] = useState<EventAttendanceReport | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [openDay, setOpenDay] = useState<string | null>(null);
+  const [roster, setRoster] = useState<{ date: string; people: RosterPerson[] } | null>(null);
+  const [rosterError, setRosterError] = useState("");
+
+  const toggleDay = useCallback(async (date: string) => {
+    if (openDay === date) { setOpenDay(null); return; }
+    setOpenDay(date);
+    setRosterError("");
+    if (roster?.date === date) return;
+    setRoster(null);
+    await fetchRoster(date);
+  }, [openDay, roster]);
+
+  const fetchRoster = useCallback(async (date: string) => {
+    try {
+      const res = await fetch(`/api/event-attendance?date=${date}`, { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || data.error || "โหลดไม่ได้");
+      setRoster({ date, people: data.people });
+    } catch (e) {
+      setRosterError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+
 
   const load = useCallback(async (m: string) => {
     setLoading(true);
@@ -51,7 +146,15 @@ export function EventAttendanceCalendar() {
       setLoading(false);
     }
   }, []);
-  useEffect(() => { void load(month); }, [month, load]);
+  useEffect(() => { void load(month); setOpenDay(null); }, [month, load]);
+
+  const markPaid = useCallback(async (ref: string) => {
+    const res = await fetch("/api/event-attendance", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "mark-paid", ref }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || data.error || "บันทึกไม่สำเร็จ");
+    if (openDay) await fetchRoster(openDay);
+    void load(month);
+  }, [openDay, fetchRoster, load, month]);
 
   const shown = report && report.month === month ? report : null;
   const games = shown
@@ -66,7 +169,7 @@ export function EventAttendanceCalendar() {
       <Link href="/admin" className="back-link">← หน้าเจ้าของ</Link>
       <p className="eyebrow">กิจกรรม</p>
       <h1 className="ea-title">คนเข้ากิจกรรม</h1>
-      <p className="ea-sub">นับคนที่จ่ายแล้วจากระบบสมัครหน้าเว็บ · ตัวเลขแดง "ร้าน" = บิล StoreHub ไม่ตรงกับเว็บ</p>
+      <p className="ea-sub">นับคนที่จ่ายแล้วจากระบบสมัครหน้าเว็บ · ตัวแดง "บิลร้าน" = จำนวนบิลกิจกรรมใน StoreHub ที่ไม่ตรงกับคนจ่ายในเว็บ</p>
 
       <div className="ea-monthbar">
         <button type="button" className="ea-iconbtn" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="เดือนก่อน"><ChevronLeft size={20} /></button>
@@ -118,8 +221,19 @@ export function EventAttendanceCalendar() {
                     for (const e of list) webByGame[e.game] = (webByGame[e.game] || 0) + e.paid;
                     const mismatches = shown.store.ok ? GAMES.filter((g) => d <= shown.today && (store[g] || 0) !== (webByGame[g] || 0)) : [];
                     const empty = list.length === 0 && mismatches.length === 0;
+                    const clickable = list.length > 0;
                     return (
-                      <div key={d} role="cell" className={`ea-day${d.slice(0, 7) !== month ? " is-out" : ""}${d === shown.today ? " is-today" : ""}${empty ? " is-empty" : ""}`}>
+                      <div
+                        key={d}
+                        role="cell"
+                        style={{ "--o": days.indexOf(d) * 2 } as React.CSSProperties}
+                        className={`ea-day${d.slice(0, 7) !== month ? " is-out" : ""}${d === shown.today ? " is-today" : ""}${empty ? " is-empty" : ""}${clickable ? " is-clickable" : ""}${openDay === d ? " is-open" : ""}`}
+                        tabIndex={clickable ? 0 : undefined}
+                        aria-expanded={clickable ? openDay === d : undefined}
+                        aria-label={clickable ? `ดูรายชื่อ ${shortDate(d)}` : undefined}
+                        onClick={clickable ? () => void toggleDay(d) : undefined}
+                        onKeyDown={clickable ? (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); void toggleDay(d); } } : undefined}
+                      >
                         <p className="ea-day__date"><span className="ea-day__wd">{WEEKDAYS[days.indexOf(d)]}</span> {shortDate(d)}</p>
                         {list.map((e) => (
                           <p key={e.title} className="ea-event" title={e.title}>
@@ -131,13 +245,25 @@ export function EventAttendanceCalendar() {
                         ))}
                         {mismatches.length > 0 && (
                           <p className="ea-mismatch" title="บิล StoreHub วันนี้ไม่ตรงกับคนจ่ายในเว็บ">
-                            <span>ร้าน</span>
+                            <span>บิลร้าน</span>
                             {mismatches.map((g) => <span key={g} className="ea-mismatch__chip"><GameMark game={g} />{store[g] || 0}</span>)}
                           </p>
                         )}
                       </div>
                     );
                   })}
+                  {openDay && days.includes(openDay) && (
+                    <RosterPanel
+                      date={openDay}
+                      order={days.indexOf(openDay) * 2 + 1}
+                      people={roster?.date === openDay ? roster.people : null}
+                      error={rosterError}
+                      store={shown.storeByDay[openDay] || {}}
+                      storeOk={shown.store.ok}
+                      onClose={() => setOpenDay(null)}
+                      onMarkPaid={markPaid}
+                    />
+                  )}
                   <div role="cell" className={`ea-sum${other ? " is-other" : ""}`}>
                     <p className="ea-sum__label">
                       {shortDate(w.monday)} – {shortDate(addDays(w.monday, 6))}
@@ -154,7 +280,7 @@ export function EventAttendanceCalendar() {
                           <GameMark game={g} />
                           <span className="ea-sum__n"><strong>{n}</strong>{v.target > 0 && <> / {v.target}</>}</span>
                           {v.target > 0 && !other && (hit ? <Check size={16} aria-label="ถึงเป้า" /> : w.inProgress ? null : <X size={16} aria-label="ไม่ถึงเป้า" />)}
-                          {shown.store.ok && s !== n && <span className="ea-sum__store">ร้าน {s}</span>}
+                          {shown.store.ok && s !== n && <span className="ea-sum__store" title="บิลกิจกรรมใน StoreHub สัปดาห์นี้ (ไม่ตรงกับเว็บ)">บิลร้าน {s}</span>}
                         </p>
                       );
                     })}

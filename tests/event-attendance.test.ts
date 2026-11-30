@@ -64,3 +64,19 @@ test("verdict: average over finished weeks, pass when enough weeks hit target", 
   const late = summarizeWeeks(mondays, [ev("2026-11-04", 45)], {}, "2026-11-30");
   assert.equal(verdicts("2026-11", late, { pokemon: 40 }, 3)[0].status, "failed");
 });
+
+test("day roster: one row per person per event, paid wins, readable status", async () => {
+  const { dayRoster } = await import("../lib/event-attendance.ts");
+  const people = dayRoster([
+    row({ name: "บอส", fullName: "สมชาย ใจดี", phone: "0811111111", paid: false, status: "pending" }),
+    row({ name: "บอส", fullName: "สมชาย ใจดี", phone: "081-111-1111", paid: true, status: "paid" }),
+    row({ name: "มิว", phone: "0822223333", paid: false, status: "review" }),
+    row({ source: "lorcana", eventName: "Lorcana Core Constructed", name: "เอ", phone: "0899990000", paid: false, status: "⏳ รอตรวจสอบ (ภาพมีปัญหา)" }),
+    row({ eventDate: "2026-11-05", name: "ไม่ใช่วันนี้" })
+  ], "2026-11-04");
+  assert.deepEqual(people.map((p) => [p.title, p.name, p.fullName, p.phoneTail, p.status]), [
+    ["Gym Battle", "บอส", "สมชาย ใจดี", "1111", "จ่ายแล้ว"],
+    ["Gym Battle", "มิว", "", "3333", "รอแอดมินตรวจ"],
+    ["Lorcana Core Constructed", "เอ", "", "0000", "รอตรวจสอบ (ภาพมีปัญหา)"]
+  ]);
+});

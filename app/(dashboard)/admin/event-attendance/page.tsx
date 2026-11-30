@@ -7,6 +7,6 @@ export const dynamic = "force-dynamic";
 
 export default async function EventAttendancePage() {
   const user = await requireUser();
-  if (!isOwner(user.actualEmail) || user.isImpersonating) redirect("/admin");
+  if (user.isImpersonating || !(isOwner(user.actualEmail) || user.role === "admin")) redirect("/admin");
   return <main className="page"><EventAttendanceCalendar /></main>;
 }

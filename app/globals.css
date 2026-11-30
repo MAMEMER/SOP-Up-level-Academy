@@ -10041,7 +10041,7 @@ a.peer-review__tr:hover,
 .ea-cal { display:grid; border-top:1px solid var(--ea-line); }
 .ea-head, .ea-week { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)) minmax(180px,1.6fr); }
 .ea-head span { padding:.5rem .4rem; font-size:.85rem; color:var(--ea-soft); font-weight:600; }
-.ea-head span:last-child { padding-left:.75rem; }
+.ea-head span:last-child { padding-left:.75rem; background:#FDEADC; border-left:2px solid #F2C9A5; color:var(--color-orange-deep,#B85614); }
 .ea-week { border-top:1px solid var(--ea-line); }
 .ea-day { min-height:96px; padding:.4rem; border-right:1px solid var(--ea-line); min-width:0; }
 .ea-day.is-out { background:rgba(244,241,234,.55); }
@@ -10056,18 +10056,48 @@ a.peer-review__tr:hover,
 .ea-mismatch { color:var(--ea-red); font-size:.78rem; gap:.15rem .45rem; }
 .ea-mismatch__chip { display:inline-flex; align-items:center; gap:.15rem; }
 .ea-mismatch .ea-logo { width:24px; height:12px; }
-.ea-sum { padding:.4rem .75rem; background:#FBF8F2; min-width:0; }
+.ea-sum { padding:.4rem .75rem; background:#FDEADC; border-left:2px solid #F2C9A5; min-width:0; }
 .ea-sum.is-other { opacity:.6; }
 .ea-sum__label { margin:0 0 .3rem; font-size:.82rem; color:var(--ea-soft); display:flex; flex-wrap:wrap; gap:.3rem; align-items:center; }
-.ea-tag { font-size:.75rem; padding:0 .45rem; border-radius:999px; background:#F0EADF; }
+.ea-tag { font-size:.75rem; padding:0 .45rem; border-radius:999px; background:#fff; }
 .ea-sum__row { display:flex; align-items:center; gap:.35rem; margin:.2rem 0; font-size:.9rem; white-space:nowrap; }
 .ea-sum__n strong { font-size:1.05rem; }
 .ea-sum__row.is-hit { color:var(--ea-ok); }
 .ea-sum__row.is-miss { color:var(--ea-red); }
 .ea-sum__store { margin-left:auto; font-size:.75rem; color:var(--ea-red); }
 
+.ea-day.is-clickable { cursor:pointer; transition:background-color .15s; }
+.ea-day.is-clickable:hover { background:#FFF7EF; }
+.ea-day.is-clickable:focus-visible { outline:2px solid var(--color-orange-deep,#B85614); outline-offset:-2px; }
+.ea-day.is-open { background:#FFF1E3; }
+.ea-week > .ea-sum { grid-column:8; grid-row:1; }
+.ea-roster { grid-column:1 / -1; grid-row:2; border-top:1px solid var(--ea-line); padding:.75rem .5rem 1rem; background:#fff; }
+.ea-roster__head { display:flex; align-items:center; justify-content:space-between; gap:.5rem; }
+.ea-roster__head h3 { margin:0; font-size:1.1rem; }
+.ea-roster__groups { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:.5rem 2rem; }
+.ea-roster__title { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; margin:.6rem 0 .3rem; }
+.ea-roster__title .ea-muted { font-size:.85rem; }
+.ea-roster__list { margin:0; padding-left:1.6rem; }
+.ea-roster__list li { padding:.3rem 0; border-bottom:1px solid #F1ECE2; display:flex; flex-wrap:wrap; align-items:baseline; gap:.2rem .6rem; }
+.ea-roster__list li.is-pending .ea-roster__name { color:var(--ea-soft); }
+.ea-roster__name { flex:1 1 10rem; min-width:0; overflow-wrap:anywhere; }
+.ea-roster__phone { color:var(--ea-faint); font-size:.85rem; font-variant-numeric:tabular-nums; }
+.ea-roster__status { font-size:.78rem; padding:0 .5rem; border-radius:999px; background:var(--ea-amber-soft); color:var(--ea-amber); }
+.ea-roster__actions { flex-basis:100%; display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; padding:.15rem 0 .1rem; }
+.ea-smallbtn { display:inline-flex; align-items:center; gap:.3rem; min-height:36px; padding:0 .75rem; border-radius:10px; border:1px solid var(--ea-line); background:#fff; color:inherit; font:inherit; font-size:.85rem; text-decoration:none; cursor:pointer; }
+.ea-smallbtn--ok { color:var(--ea-ok); border-color:#BFE3D2; }
+.ea-smallbtn--ok.is-strong { background:var(--ea-ok); color:#fff; border-color:var(--ea-ok); }
+.ea-smallbtn:disabled { opacity:.6; cursor:default; }
+.ea-roster__hint { font-size:.8rem; }
+.ea-roster__err { color:var(--ea-red); font-size:.8rem; }
+.ea-roster__status.is-paid { background:var(--ea-ok-soft); color:var(--ea-ok); }
+
 @media (max-width:860px) {
   .ea-head { display:none; }
+  .ea-day, .ea-roster { order:var(--o); }
+  .ea-week > .ea-sum { grid-column:auto; grid-row:auto; }
+  .ea-roster { padding:.6rem .25rem .8rem; }
+  .ea-smallbtn { min-height:44px; }
   .ea-week { display:flex; flex-direction:column; padding:.5rem 0; }
   .ea-week.is-future { display:none; }
   .ea-sum { order:-1; border-radius:12px; padding:.6rem .8rem; margin-bottom:.35rem; }

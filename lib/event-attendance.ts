@@ -3,7 +3,9 @@
 // ส่วน StoreHub แสดงคู่กันไว้เทียบว่าตรงกันไหม — ไม่ใช้ตัดสินผ่าน/ไม่ผ่าน.
 import { GAMES, gameFor, weekKey, type Game, type Product, type Transaction } from "./team-targets.ts";
 
-export type SignupRow = { source: string; eventName: string; eventDate: string; phone: string; name: string; paid: boolean };
+export type SignupRow = { source: string; eventName: string; eventDate: string; phone: string; name: string; paid: boolean; fullName?: string; status?: string; slipUrl?: string; ref?: string };
+/** รายชื่อคนในวันนั้น (หน้าเจ้าของ) — เบอร์โชว์แค่ 4 ตัวท้าย */
+export type RosterPerson = { title: string; game: Game; name: string; fullName: string; phoneTail: string; paid: boolean; status: string; slipUrl: string; ref: string };
 /** หนึ่งงานในหนึ่งวัน เช่น Gym Battle 22 พ.ย. */
 export type DayEvent = { date: string; game: Game; title: string; paid: number; pending: number };
 export type DayStore = Partial<Record<Game, number>>;
@@ -88,6 +90,43 @@ export function gameForSignup(source: string, eventName: string): Game | "other"
   if (source === "lorcana") return "lorcana";
   if (source === "riftbound") return "riftbound";
   return gameFor(eventName);
+}
+
+/** คำอธิบายสถานะจากชีต เป็นภาษาคน */
+export function statusLabel(paid: boolean, raw: string): string {
+  const s = raw.trim();
+  if (paid) return "จ่ายแล้ว";
+  if (/^pending$/i.test(s) || !s) return "รอตรวจสลิป";
+  if (/^review$/i.test(s)) return "รอแอดมินตรวจ";
+  return s.replace(/^[^\p{L}\p{N}]+/u, "");
+}
+
+/** รายชื่อของวันเดียว แยกงาน · คนซ้ำ (เบอร์เดียวกัน) เหลือแถวเดียว จ่ายแล้วชนะ */
+export function dayRoster(rows: SignupRow[], date: string): RosterPerson[] {
+  const people = new Map<string, RosterPerson>();
+  for (const row of rows) {
+    if (row.eventDate !== date) continue;
+    const game = gameForSignup(row.source, row.eventName);
+    if (game === "other") continue;
+    const title = row.eventName.trim() || row.source;
+    const digits = row.phone.replace(/\D/g, "");
+    const who = digits.slice(-9) || `name:${row.name.trim().toLowerCase()}`;
+    const key = `${title}|${who}`;
+    const prev = people.get(key);
+    if (prev?.paid && !row.paid) continue;
+    people.set(key, {
+      title,
+      game,
+      name: row.name.trim() || row.fullName?.trim() || "ไม่ระบุชื่อ",
+      fullName: row.fullName?.trim() && row.fullName.trim() !== row.name.trim() ? row.fullName.trim() : "",
+      phoneTail: digits.slice(-4),
+      paid: row.paid,
+      status: statusLabel(row.paid, row.status || ""),
+      slipUrl: /^https:\/\//.test(row.slipUrl || "") ? row.slipUrl! : "",
+      ref: row.ref || ""
+    });
+  }
+  return [...people.values()].sort((a, b) => GAMES.indexOf(a.game) - GAMES.indexOf(b.game) || a.title.localeCompare(b.title) || Number(b.paid) - Number(a.paid) || a.name.localeCompare(b.name, "th"));
 }
 
 /** รวมคนสมัครเป็นรายงานต่อวัน. เบอร์เดียวกันในงานเดียวกันวันเดียวกัน = 1 คน (จ่ายแล้วชนะรอตรวจ) */
