@@ -123,10 +123,13 @@ async function pairingData(from: string, to: string): Promise<{ ok: boolean; boa
     const inRange = (board: string) => { const m = board.match(/(\d{4}-\d{2}-\d{2})/); return Boolean(m && m[1] >= from && m[1] <= to); };
     const desk: DeskPay[] = [];
     for (const d of deskSnap.docs) {
-      const x = d.data() as { board?: string; phone?: string; on?: boolean };
+      const x = d.data() as { board?: string; phone?: string; on?: boolean; method?: string; eventDate?: string };
       // on:false = แอดมินกดยกเลิกการรับเงินแล้ว
-      if (x.on === false || !x.board || !x.phone || !inRange(x.board)) continue;
-      desk.push({ board: x.board, phone: String(x.phone), method: "cash" });
+      if (x.on === false || !x.board || !x.phone) continue;
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(String(x.eventDate || "")) ? String(x.eventDate) : "";
+      if (date ? date < from || date > to : !inRange(x.board)) continue;
+      const method = x.method === "staff-free" || x.method === "checked" ? x.method : "cash";
+      desk.push({ board: x.board, phone: String(x.phone), method, date: date || undefined });
     }
     for (const d of tagSnap.docs) {
       const [board, phone] = String((d.data() as { refId?: string }).refId || "").split("|");
