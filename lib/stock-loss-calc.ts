@@ -53,8 +53,12 @@ export type StockLossResult = {
 };
 
 const UNRECORDED_MIN = 3;
-/** นับขาดแล้วนับเจอภายในกี่ ms ถึงถือว่าเป็นการนับพลาด ไม่ใช่ของหาย */
-const RECOUNT_WINDOW = 3 * 24 * 60 * 60 * 1000;
+/**
+ * ยอดนับขาดแล้วกลับมานับเจอ (หรือนับเกินโดยไม่มีรับเข้า แล้วภายหลังยอดหายไปเท่ากัน)
+ * ภายในช่วงนี้ = นับพลาด ไม่ใช่ของหาย. เคยตั้ง 3 วัน แต่ พ.ย. 2026 รอบนับ 8–9 พ.ย. กรอก 0
+ * แล้วนับเจอคืน 12–17 พ.ย. และหมึกย่างนับเกิน 6 ตั้งแต่ 8 พ.ย. กว่าจะนับจริงก็ 26 พ.ย.
+ */
+export const RECOUNT_WINDOW = 21 * 24 * 60 * 60 * 1000;
 
 export function isSnackOrDrink(sku: string, name: string): boolean {
   return /^(drink|snack|snak)/i.test(sku.trim()) && !name.includes("มาม่า");
@@ -115,6 +119,27 @@ export function computeStockLoss(
     let unrecorded = 0;
     let lost = 0;
     const losses: { at: number; qty: number }[] = [];
+    /** ยอดที่โผล่มาโดยไม่มีรับเข้าในระบบ — ถ้าภายหลังหายไป ถือว่าเป็นยอดนับเกิน ไม่ใช่ของหาย */
+    const phantoms: { at: number; qty: number }[] = [];
+    // รอบนับก่อนช่วง (ย้อนได้ถึง RECOUNT_WINDOW) ใช้แค่จดยอดนับเกินไว้หักกลบ — ไม่นับเป็นของหาย/รับเข้าของช่วงนี้
+    for (let j = 1; j < all.length; j++) {
+      const a = all[j - 1];
+      const b = all[j];
+      if (b.at > from || a.at < from - RECOUNT_WINDOW) continue;
+      const s = soldBetween(a.at, b.at);
+      const recv = b.expected - a.counted + s;
+      const isReceipt = recv >= 3 && Math.abs(b.counted - b.expected) <= 2;
+      const d = isReceipt ? a.counted + recv - s - b.counted : a.counted - s - b.counted;
+      if (d <= -UNRECORDED_MIN) phantoms.push({ at: b.at, qty: -d });
+      else if (d > 0) {
+        let short = d;
+        for (let k = phantoms.length - 1; k >= 0 && short > 0; k--) {
+          const take = Math.min(short, phantoms[k].qty);
+          phantoms[k].qty -= take;
+          short -= take;
+        }
+      }
+    }
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1];
       const b = pts[i];
@@ -137,9 +162,23 @@ export function computeStockLoss(
         }
         received += gain;
         unrecorded += gain;
+        if (gain > 0) phantoms.push({ at: b.at, qty: gain });
         continue;
       }
-      if (d > 0) losses.push({ at: b.at, qty: d });
+      if (d > 0) {
+        let short = d;
+        for (let k = phantoms.length - 1; k >= 0 && short > 0; k--) {
+          if (b.at - phantoms[k].at > RECOUNT_WINDOW) break;
+          const take = Math.min(short, phantoms[k].qty);
+          phantoms[k].qty -= take;
+          if (phantoms[k].at > from) {
+            received -= take;
+            unrecorded -= take;
+          }
+          short -= take;
+        }
+        if (short > 0) losses.push({ at: b.at, qty: short });
+      }
       else lost += d; // นับเกินเล็กน้อย (ขายก่อน/หลังนับคร่อมเวลา) หักกลบ
     }
     lost = Math.max(0, lost + losses.reduce((sum, l) => sum + l.qty, 0));

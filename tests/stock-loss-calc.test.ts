@@ -47,3 +47,29 @@ test("only snacks/drinks, never instant noodles", () => {
   assert.equal(isSnackOrDrink("snack11", "มาม่าหมูสับ สีเหลือง"), false);
   assert.equal(isSnackOrDrink("PKM-001", "Booster"), false);
 });
+
+test("a round keyed as 0 and found again a week later is not a loss (Nov 2026 Lay nori)", () => {
+  const D = 24;
+  const r = computeStockLoss([c(0, 12, 12), c(2 * D, 12, 0), c(3 * D, 0, 0), c(11 * D, 0, 12), c(12 * D, 12, 12)], [], {}, 0, 13 * D * H);
+  assert.equal(r.totalQty, 0);
+  assert.equal(r.rows[0].unrecorded, 0);
+});
+
+test("an overcount that later disappears is not a loss (Nov 2026 Lay squid)", () => {
+  const D = 24;
+  // 7 sold → really 5 left, counted 11, staff kept keying 10, a real count finds 4 after one more sale
+  const r = computeStockLoss([c(0, 7, 7), c(D, 5, 11), c(3 * D, 10, 10), c(18 * D, 10, 4)], [sale(10, 2), sale(2 * D, 1)], {}, 0, 19 * D * H);
+  assert.equal(r.totalQty, 0);
+});
+
+test("a real shortfall with no earlier phantom stock is still a loss", () => {
+  const D = 24;
+  const r = computeStockLoss([c(0, 10, 10), c(5 * D, 10, 4), c(6 * D, 4, 4)], [], {}, 0, 7 * D * H);
+  assert.equal(r.totalQty, 6);
+});
+
+test("an overcount from before the range still cancels a shortfall inside it", () => {
+  const D = 24;
+  const r = computeStockLoss([c(0, 7, 7), c(D, 5, 11), c(3 * D, 10, 10), c(15 * D, 10, 10), c(18 * D, 10, 4)], [sale(10, 2), sale(2 * D, 1)], {}, 14 * D * H, 19 * D * H);
+  assert.equal(r.totalQty, 0);
+});
