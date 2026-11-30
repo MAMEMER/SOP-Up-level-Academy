@@ -16,6 +16,7 @@ import {
   calendarWeeks,
   monthDays,
   monthLabel,
+  shortMonthLabel,
   plannedOffDays,
   shiftMonth,
   summaryLine,
@@ -195,7 +196,11 @@ export function MyScheduleView({
                   className={`staff-calendar__day tone-${mineTone} ${isToday ? "is-today" : ""} ${cell.day.isWeekend ? "is-weekend" : ""}`}
                 >
                   <div className="staff-calendar__date">
+                    {/* phones stack the days into a list with no weekday header, so the
+                        cell itself carries the weekday + month */}
+                    <b className="staff-calendar__dow">{cell.day.weekdayLabel}.</b>
                     <span>{cell.day.day}</span>
+                    <b className="staff-calendar__mon">{shortMonthLabel(month)}</b>
                     {isToday ? <em>วันนี้</em> : null}
                   </div>
 
@@ -240,23 +245,25 @@ export function MyScheduleView({
 
                   {cell.note ? <p className="staff-calendar__note">{cell.note}</p> : null}
 
-                  <ul className="staff-calendar__team">
-                    {cell.working
-                      .filter((entry) => !entry.isMe)
-                      .map((entry) => (
-                        <li key={entry.staffCode} className={`tone-${entry.tone}`}>
-                          {branches.length > 1 && entry.branch ? (
-                            <span
-                              className="staff-calendar__branch-dot"
-                              style={{ background: branchByKey[entry.branch]?.color }}
-                              title={branchByKey[entry.branch]?.shortName}
-                            />
-                          ) : null}
-                          <span>{entry.displayName}</span>
-                          <small>{entry.timeRange}</small>
-                        </li>
-                      ))}
-                  </ul>
+                  {teamByBranch(cell.working.filter((entry) => !entry.isMe), branches).map((group) => (
+                    <div key={group.key} className="staff-calendar__group">
+                      {branches.length > 1 && group.key !== "none" ? (
+                        <p className="staff-calendar__group-name" style={{ color: branchByKey[group.key]?.color }}>
+                          <span className="staff-calendar__branch-dot" style={{ background: branchByKey[group.key]?.color }} />
+                          <span className="staff-calendar__group-tag">{branchByKey[group.key]?.tag ?? group.key}</span>
+                          <span className="staff-calendar__group-full">{branchByKey[group.key]?.shortName ?? group.key}</span>
+                        </p>
+                      ) : null}
+                      <ul className="staff-calendar__team">
+                        {group.entries.map((entry) => (
+                          <li key={entry.staffCode} className={`tone-${entry.tone}`}>
+                            <span>{entry.displayName}</span>
+                            <small>{entry.timeRange}</small>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
                 </div>
               );
             })}
@@ -268,4 +275,26 @@ export function MyScheduleView({
       {!loading && !plans.length ? <p className="staff-schedule__note">เดือนนี้ยังไม่ได้จัดกะ</p> : null}
     </section>
   );
+}
+
+type WorkingEntry = { staffCode: string; displayName: string; timeRange: string; tone: string; branch: string | null };
+
+/** Teammates of one day split by branch, in branch order — so a phone shows
+ *  "บางแค: …" / "เสนาเฟสต์: …" instead of a row of same-looking names. */
+function teamByBranch<T extends WorkingEntry>(working: T[], branches: { key: string }[]) {
+  const order = branches.map((entry) => entry.key);
+  const groups = new Map<string, T[]>();
+  for (const entry of working) {
+    // no branch on the plan = the home branch (same default the branch filter uses)
+    const key = entry.branch || order[0] || "none";
+    groups.set(key, [...(groups.get(key) ?? []), entry]);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => rank(order, a) - rank(order, b))
+    .map(([key, entries]) => ({ key, entries }));
+}
+
+function rank(order: string[], key: string) {
+  const index = order.indexOf(key);
+  return index === -1 ? order.length : index;
 }
