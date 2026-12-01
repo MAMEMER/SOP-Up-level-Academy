@@ -187,10 +187,70 @@ const worksheetFor = (id: string): string | undefined => {
     "stock-single-card-work",
     "product-display",
     "single-card-layout",
-    "mc-script"
+    "mc-script",
+    "orientation-day",
+    "mentor-trainee-day"
   ];
   return known.includes(id) ? `/training/worksheets/${id}.jpg` : undefined;
 };
+
+// คู่มือพนักงานใหม่ (ปฐมนิเทศวันแรก) — หัวข้อข้อมูลอ้างอิง ไม่ผูก checklist/KPI รายวัน
+const orientationSteps = [
+  {
+    title: "ช่วงเช้า · ภาพรวมร้าน (09:00-11:00)",
+    tasks: [
+      "09:00-09:30 รู้จักร้าน Up Level: สาขา สินค้าหลัก ลูกค้า ทีมงาน ใครทำอะไร ติดขัดแล้วถามใคร",
+      "09:30-10:15 เดินผังร้านจริง: โซนหน้าร้าน (เคาน์เตอร์ ชั้นสินค้า) และโซนหลังร้าน (สต็อก แพ็คของ)",
+      "10:15-11:00 ดูวงจรงานหน้าบ้าน 1 รอบสด: เปิดร้าน → ขาย/POS → ดูแลลูกค้า → ปิดร้าน"
+    ]
+  },
+  {
+    title: "ช่วงบ่าย · ระบบและขั้นตอนทำงาน (13:00-15:15)",
+    tasks: [
+      "13:00-13:45 ขายหน้าร้าน & POS: ระบบ StoreHub POS · คู่มือ WI การขาย บนเว็บ SOP",
+      "13:45-14:30 สต็อกสินค้า & อีเวนต์: ระบบสต็อกและปฏิทินอีเวนต์ใน SOP · คู่มือ weekly stock / weekly-event",
+      "14:30-15:15 สมาชิก & ส่งงานประจำวัน: เช็คสถานะสมาชิกที่ guild.uplevelguild.com · ส่งหลักฐานที่หน้าแฟ้มงาน SOP"
+    ]
+  }
+];
+
+const orientationHomework = [
+  "ร้าน Up Level ขายอะไรเป็นหลัก และมีกี่สาขา ที่ไหนบ้าง",
+  "ในร้าน แบ่งเป็นโซนหน้าบ้านกับหลังบ้านอย่างไร แต่ละโซนมีไว้ทำอะไร",
+  "ลองเรียงลำดับวงจรงานหน้าบ้าน 1 วัน (ตั้งแต่เปิดร้านถึงปิดร้าน)",
+  "ถ้าเจอปัญหาหน้างานที่ตัดสินใจเองไม่ได้ ต้องถามใคร และถามผ่านช่องทางไหน",
+  "ระบบที่ใช้คิดเงินหน้าร้านชื่ออะไร",
+  "ถ้าอยากรู้ขั้นตอนการทำงานแบบละเอียด ต้องไปเปิดดูคู่มือที่เว็บไหน",
+  "ระบบตรวจสต็อกกับปฏิทินอีเวนต์ ใช้ดูที่ไหน",
+  "จะเช็คว่าลูกค้าคนไหนเป็นสมาชิกร้าน ต้องเข้าเว็บอะไร",
+  "เมื่อทำงานเสร็จแต่ละอย่าง ต้องส่งหลักฐานที่ไหน และสถานะงานมีกี่แบบ อะไรบ้าง",
+  "วันนี้มีอะไรที่ยังไม่แน่ใจ หรืออยากให้พี่เลี้ยงสอนเพิ่มพรุ่งนี้"
+];
+
+const mentorTraineeSteps = [
+  {
+    title: "ช่วงเช้า · ภาพรวมร้าน (09:00-11:00)",
+    tasks: [
+      "09:00-09:30 น้องใหม่ฟังภาพรวมร้าน / พี่เลี้ยงแนะนำร้านด้วยตัวเอง บอกสาขา สินค้า ลูกค้า ทีมงาน ชื่อ-หน้าที่ให้น้องจำได้",
+      "09:30-10:15 น้องใหม่เดินดูผังร้านจริง / พี่เลี้ยงพาเดินชี้ทีละจุดจริง ไม่ปล่อยให้น้องเดินดูเอง",
+      "10:15-11:00 น้องใหม่ดูวงจรงานหน้าบ้าน / พี่เลี้ยงสาธิตให้ดูสด 1 รอบ ให้น้องยืนดูข้างๆ"
+    ]
+  },
+  {
+    title: "ช่วงบ่าย · ระบบและขั้นตอนทำงาน (13:00-15:15)",
+    tasks: [
+      "13:00-13:45 น้องใหม่ลองคิดเงินจริงบน StoreHub 2-3 บิล / พี่เลี้ยงคุมอยู่ข้างๆ แก้ให้ทันถ้าพลาด",
+      "13:45-14:30 น้องใหม่ดูระบบสต็อก/ปฏิทินอีเวนต์ของจริง / พี่เลี้ยงชี้จุดที่คู่มือ WI อยู่ในเว็บ SOP",
+      "14:30-15:15 น้องใหม่เช็คสถานะสมาชิกและส่งหลักฐานที่แฟ้มงาน SOP เอง 1 รอบ / พี่เลี้ยงสอนเปิด guild และส่งหลักฐานให้ดูก่อน"
+    ]
+  },
+  {
+    title: "ปิดวันนี้",
+    tasks: [
+      "ทั้งคู่ส่งงานให้พี่เนมตรวจ: น้องใหม่ส่งคำตอบการบ้าน 10 ข้อ / พี่เลี้ยงส่งสรุปว่าสอนอะไรไปบ้าง น้องแม่น/ไม่แม่นเรื่องไหน"
+    ]
+  }
+];
 
 export function TrainingView({ branch }: { branch: string }) {
   // The manual text is owner-editable at /admin/manual-config; the code below is the
@@ -217,6 +277,13 @@ export function TrainingView({ branch }: { branch: string }) {
   // แฟ้มคู่มือ (แบบเดียวกับแฟ้มงานที่มอบหมาย) — กดแฟ้มเพื่อเปิดดูรายละเอียดทีละเรื่อง.
   // ลิงก์เดิม /training#<id> จาก checklist ยังเปิดแฟ้มนั้นให้ตรงเรื่องเหมือนเดิม
   const folderGroups = [
+    {
+      title: "พนักงานใหม่",
+      items: [
+        { id: "orientation-day", code: "WI-ORI", title: "ปฐมนิเทศพนักงานใหม่ (1 วัน 6 ช่วง)", time: "วันแรกที่เริ่มงาน" },
+        { id: "mentor-trainee-day", code: "WI-ORI-2", title: "สอนงานวันแรก คู่กัน (น้องใหม่ + พี่เลี้ยง)", time: "วันแรกที่เริ่มงาน" }
+      ]
+    },
     {
       title: "งานประจำวัน",
       items: manualPhases.map((phase, phaseIndex) => ({
@@ -720,6 +787,119 @@ export function TrainingView({ branch }: { branch: string }) {
               <div>
                 <h4>สิ่งที่ต้องระวัง</h4>
                 <p>ห้ามวางช่อง Single card แบบกดรวมเป็นช่องหลัก เพราะขายแล้วสต็อกการ์ดใบนั้นไม่ลด · บางแคยังนับการ์ดเทรนเนอร์แยกตามชุด จนกว่าจะนับสต็อกบางแคใหม่</p>
+              </div>
+            </section>
+          </div>
+        </article>
+
+        <article id="orientation-day" hidden={openId !== "orientation-day"} className="training-card wi-manual phase-event">
+          <div className="workflow-card-head">
+            <span className="phase-icon">OR</span>
+            <div>
+              <p className="eyebrow">WI-ORI · วันแรกที่เริ่มงาน</p>
+              <h3>ปฐมนิเทศพนักงานใหม่ (1 วัน 6 ช่วง)</h3>
+            </div>
+          </div>
+
+          <div className="wi-content">
+            <section className="wi-summary-grid">
+              <div>
+                <h4>วัตถุประสงค์</h4>
+                <p>ให้พนักงานใหม่เห็นภาพรวมร้านทั้งหน้าบ้านและหลังบ้านก่อน แล้วรู้ว่าแต่ละงานมีระบบ/คู่มือให้เปิดดูต่อเองที่ไหน</p>
+              </div>
+              <div>
+                <h4>ขอบเขต / เวลา</h4>
+                <p>วันแรกที่เริ่มงาน 1 วัน แบ่งเป็น 6 ช่วง เช้า 09:00-11:00 · บ่าย 13:00-15:15</p>
+              </div>
+            </section>
+
+            <section>
+              <h4>ขั้นตอนการปฏิบัติงาน</h4>
+              <div className="wi-step-list">
+                {orientationSteps.map((section, sectionIndex) => (
+                  <div key={section.title} className="wi-step-section">
+                    <strong>{sectionIndex + 1}. {section.title}</strong>
+                    <ol>
+                      {section.tasks.map((task) => (
+                        <li key={task}><LinkifiedText text={task} /></li>
+                      ))}
+                    </ol>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section>
+              <h4>การบ้านท้ายวัน (ตอบหลังจบวัน ส่งให้พี่เนม)</h4>
+              <ol>
+                {orientationHomework.map((item) => <li key={item}>{item}</li>)}
+              </ol>
+            </section>
+
+            <section className="wi-summary-grid">
+              <div>
+                <h4>หลักฐานที่ต้องแนบ</h4>
+                <ul>
+                  <li>คำตอบการบ้านท้ายวันครบ 10 ข้อ</li>
+                  <li>ใบงาน WI ที่พี่เลี้ยงเซ็นรับรองแล้ว</li>
+                </ul>
+              </div>
+              <div>
+                <h4>สิ่งที่ต้องระวัง</h4>
+                <p>ห้ามปล่อยให้พนักงานใหม่เข้าระบบ POS/SOP จริงก่อนดูคู่มือ และห้ามข้ามการเดินผังร้านจริงแล้วสอนแต่ในห้อง</p>
+              </div>
+            </section>
+          </div>
+        </article>
+
+        <article id="mentor-trainee-day" hidden={openId !== "mentor-trainee-day"} className="training-card wi-manual phase-event">
+          <div className="workflow-card-head">
+            <span className="phase-icon">OR</span>
+            <div>
+              <p className="eyebrow">WI-ORI-2 · วันแรกที่เริ่มงาน</p>
+              <h3>สอนงานวันแรก คู่กัน (น้องใหม่ + พี่เลี้ยง)</h3>
+            </div>
+          </div>
+
+          <div className="wi-content">
+            <section className="wi-summary-grid">
+              <div>
+                <h4>วัตถุประสงค์</h4>
+                <p>ให้มีพี่เลี้ยงรับผิดชอบสอนจริงแต่ละช่วงคู่กับพนักงานใหม่ ไม่ใช่ปล่อยให้น้องอ่านคู่มือเองทั้งวัน</p>
+              </div>
+              <div>
+                <h4>ขอบเขต / เวลา</h4>
+                <p>ใช้คู่กับ WI-ORI ในวันแรกที่เริ่มงาน 1 วัน แบ่งเป็น 6 ช่วงเวลาเดียวกัน</p>
+              </div>
+            </section>
+
+            <section>
+              <h4>ขั้นตอนการปฏิบัติงาน</h4>
+              <div className="wi-step-list">
+                {mentorTraineeSteps.map((section, sectionIndex) => (
+                  <div key={section.title} className="wi-step-section">
+                    <strong>{sectionIndex + 1}. {section.title}</strong>
+                    <ol>
+                      {section.tasks.map((task) => (
+                        <li key={task}><LinkifiedText text={task} /></li>
+                      ))}
+                    </ol>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="wi-summary-grid">
+              <div>
+                <h4>หลักฐานที่ต้องแนบ</h4>
+                <ul>
+                  <li>ใบงาน WI คู่ที่มีลายเซ็นน้องใหม่และพี่เลี้ยงครบ</li>
+                  <li>สรุปของพี่เลี้ยงว่าน้องแม่น/ไม่แม่นเรื่องไหน ส่งให้พี่เนม</li>
+                </ul>
+              </div>
+              <div>
+                <h4>สิ่งที่ต้องระวัง</h4>
+                <p>ห้ามเซ็นรับรองลอยโดยไม่ได้สอนจริงตามช่วงเวลา และห้ามให้น้องลงมือทำ POS/ส่งงานจริงโดยไม่มีพี่เลี้ยงคุมอยู่ข้างๆ ในวันแรก</p>
               </div>
             </section>
           </div>
