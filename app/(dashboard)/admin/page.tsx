@@ -5,6 +5,7 @@ import { isOwner, canManageStaffAccounts } from "../../../lib/owner.ts";
 import { getOpsSummary } from "../../../lib/ops-summary.ts";
 import { formatWorkDate } from "../../../lib/workflow-records.ts";
 import { getAdminNotifications } from "../../../lib/admin-notifications-server.ts";
+import { countUnseenAlerts } from "../../../lib/audit-log-server.ts";
 import { AdminDirectory, type DirectoryBadge } from "../../../components/AdminDirectory.tsx";
 import { adminSectionsFor } from "../../../lib/admin-sitemap.ts";
 import { AdminNotificationCenter } from "../../../components/AdminNotificationCenter.tsx";
@@ -50,7 +51,12 @@ export default async function AdminHubPage({ searchParams }: { searchParams?: Pr
     workDate
   );
   // ทุกเรื่องค้างจากทุกหน้า รวมมาไว้บนสุดของ hub — ไม่ต้องไล่เปิดทีละหน้าถึงจะรู้
-  const notifications = await getAdminNotifications(summaries, workDate, deliveryTasks);
+  const baseNotifications = await getAdminNotifications(summaries, workDate, deliveryTasks);
+  // รายการแอดมินผิดปกติ (ทุจริต/error) ที่เจ้าของยังไม่กดตรวจ — เห็นเฉพาะเจ้าของ บนสุดเสมอ
+  const unseenAudit = isOwner(user.actualEmail) ? await countUnseenAlerts().catch(() => 0) : 0;
+  const notifications = unseenAudit
+    ? [{ id: "audit-alerts", level: "urgent" as const, source: "log แอดมิน", title: `รายการแอดมินผิดปกติ ${unseenAudit} รายการ ยังไม่ได้ตรวจ`, detail: "กดเพื่อดูว่าใครทำอะไร แล้วกด \"ตรวจแล้ว\"", href: "/admin/audit-log", count: unseenAudit }, ...baseNotifications]
+    : baseNotifications;
   // สถานะ sync สต็อกร้านออนไลน์ล่าสุด (StoreHub → shop-products) — โชว์ให้เจ้าของกด sync เองได้
   const shopSyncStatus = await getShopSyncStatus();
   const owner = isOwner(user.email);

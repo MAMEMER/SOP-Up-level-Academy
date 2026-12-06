@@ -98,6 +98,7 @@ export const adminSections: SiteSection[] = [
       { href: "/admin/checklist-audit", label: "สุ่มตรวจ Checklist", detail: "ติ๊กว่าทำแต่ไม่ได้ทำ — หัก 10 คะแนน + ธง coach", keywords: "audit" },
       { href: "/admin/payroll", label: "เงินเดือนพนักงาน", detail: "ประจำ / พาร์ทไทม์ · OT · ปรับบวก-ลบพร้อมเหตุผล · เลิกหักตามคะแนนตั้งแต่ พ.ย. 2569", ownerOnly: true, keywords: "payroll เงินเดือน ค่าแรง ot โอที" },
       { href: "/admin/man-hours", label: "ภาระงานพนักงาน (man-hour)", detail: "แต่ละงานใช้กี่นาที · ทำครบแล้วว่างไหม หนักไหม รายคน/รายวัน", ownerOnly: true, keywords: "man hour ชั่วโมงงาน เวลาว่าง งานหนัก workload" },
+      { href: "/admin/audit-log", label: "log แอดมิน (ใครกดอะไร)", detail: "ทุกการบันทึกของแอดมินบนเว็บ · error · รายการผิดปกติที่ต้องตรวจ", ownerOnly: true, keywords: "audit log ทุจริต ตรวจสอบ แอดมิน error ประวัติ" },
       { href: "/admin/stock-loss", label: "ของหาย น้ำ/ขนม", detail: "มูลค่าของที่หายรายรอบ · จุดที่ควรตาม", ownerOnly: true, keywords: "สต็อกหาย loss" },
       { href: "/admin/line-bot", label: "ผู้ช่วยไลน์ (บอท)", detail: "บอทตอบอะไรไปบ้าง ตอบเร็วแค่ไหน · เตือนแล้วส่งทันไหม", ownerOnly: true, keywords: "line ไลน์ bot golden baby เตือน" },
       { href: "/admin/flower-target", label: "เป้าดอกไม้", detail: "เป้าดอกไม้แต่ละคน · รางวัล · อันดับเดือนนี้", ownerOnly: true, keywords: "ทิป flower" },
