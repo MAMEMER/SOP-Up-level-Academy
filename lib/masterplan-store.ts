@@ -273,7 +273,11 @@ export async function listTasks(): Promise<MpTask[]> {
 }
 
 export async function listChangelog(limit?: number): Promise<MpChangelog[]> {
-  const items = (await listAll<MpChangelog>("mp_changelog")).sort((a, b) => b.at.localeCompare(a.at));
+  // A row written straight to Firestore can carry `at` as a Timestamp instead of an ISO string;
+  // normalise it so one bad row can't crash every page that lists the changelog.
+  const items = (await listAll<MpChangelog>("mp_changelog"))
+    .map((row) => ({ ...row, at: toIsoString(row.at) }))
+    .sort((a, b) => b.at.localeCompare(a.at));
   return typeof limit === "number" ? items.slice(0, limit) : items;
 }
 
@@ -298,3 +302,14 @@ export const mpStore: MpStore = {
     updateOne<T, R>(collection as MpCollection, id, mutate),
   nextSequence
 };
+
+function toIsoString(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value && typeof value === "object") {
+    const v = value as { toDate?: () => Date; _seconds?: number; seconds?: number };
+    if (typeof v.toDate === "function") return v.toDate().toISOString();
+    const secs = v._seconds ?? v.seconds;
+    if (typeof secs === "number") return new Date(secs * 1000).toISOString();
+  }
+  return "";
+}
