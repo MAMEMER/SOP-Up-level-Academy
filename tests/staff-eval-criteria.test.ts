@@ -1,0 +1,73 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  developmentSteps,
+  groupResult,
+  monthlyGrade,
+  monthlyScore,
+  promotionReadiness,
+  sanitizeAnswers,
+  sanitizeSkillScores,
+  skillById,
+  skillResult
+} from "../lib/staff-eval-criteria.ts";
+
+const fullPt = {
+  system: { att: 0, chk: 1, stock: "na" as const, work: 0, svc: 1 },
+  observe: { greet: [true, true, true, true], cash: [true, true, false, false], floor: [true, true, true, true], play: [true, true, true, true], hand: [true, true, true, true] },
+  gate: false
+};
+
+test("monthly score needs every item answered before a total shows", () => {
+  const partial = monthlyScore("pt", { system: { att: 0 }, observe: {}, gate: false });
+  assert.equal(partial.total, null);
+  assert.equal(partial.required, 10);
+  const full = monthlyScore("pt", fullPt);
+  // system: (1 + .75 + 1 + .75)/4 = .875 → 43.75 ; observe: (1+.5+1+1+1)/5 = .9 → 45
+  assert.equal(full.total, 89);
+  assert.equal(monthlyGrade(full.total, false).label, "ดี");
+});
+
+test("honesty gate fails the sheet regardless of score", () => {
+  const r = monthlyScore("pt", { ...fullPt, gate: true });
+  assert.equal(r.total, 0);
+  assert.equal(monthlyGrade(r.total, true).tone, "x");
+});
+
+test("skill level rules", () => {
+  const sell = skillById("sell")!;
+  const lv = (row: number[]) => { const r = skillResult(sell, row); return r.state === "done" ? r.level : r.state; };
+  assert.equal(lv([2, 2, 1, 4, 4]), 1);
+  assert.equal(lv([2, 2, 2, 2, 2]), 2);
+  assert.equal(lv([3, 3, 3, 2, 4]), 3);
+  assert.equal(lv([4, 4, 3, 4, 3]), 4);
+  assert.equal(lv([4, 0, 0, 0, 0]), "partial");
+});
+
+test("game group uses the best fully-rated game", () => {
+  const r = groupResult("game", { "game-pkm": [2, 2, 2, 2, 2], "game-lor": [3, 3, 3, 3, 3] });
+  assert.equal(r.state, "done");
+  assert.equal(r.skillId, "game-lor");
+});
+
+test("development steps put below-target criteria first and show the next level", () => {
+  const steps = developmentSteps("pt", { sell: [3, 1, 2, 4, 3] });
+  assert.equal(steps[0].criterion, "เสนอตรงงบ");
+  assert.equal(steps[0].next, "อยู่ในงบ 2 จาก 3 บท");
+  assert.ok(steps.every((s) => s.current < 4));
+});
+
+test("PT promotion needs skills at target and 3 monthly rounds of 80+", () => {
+  const skills = { sell: [2, 2, 2, 2, 2], "game-pkm": [2, 2, 2, 2, 2] };
+  assert.equal(promotionReadiness("pt", skills, [85, 90]).ready, false);
+  assert.equal(promotionReadiness("pt", skills, [70, 85, 90, 81]).ready, true);
+  assert.equal(promotionReadiness("pt", {}, [90, 90, 90]).known, false);
+});
+
+test("sanitizers drop unknown ids and out-of-range values", () => {
+  const a = sanitizeAnswers({ system: { att: 9, chk: 2, online: 0, stock: "na", svc: "na" }, observe: { greet: [true, "x"] }, gate: "yes" }, "pt");
+  assert.deepEqual(a.system, { chk: 2, stock: "na" });
+  assert.deepEqual(a.observe.greet, [true, false, false, false]);
+  assert.equal(a.gate, false);
+  assert.deepEqual(sanitizeSkillScores({ sell: [5, 2, "3"], nope: [1] }), { sell: [0, 2, 0, 0, 0] });
+});
