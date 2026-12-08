@@ -1,0 +1,612 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  developmentSteps,
+  groupNames,
+  groupResult,
+  itemsFor,
+  monthlyFixList,
+  monthlyGrade,
+  monthlyScore,
+  observeItems,
+  positions,
+  promotionReadiness,
+  skillResult,
+  skills,
+  systemItems,
+  TARGET_LEVEL,
+  type EvalAnswers,
+  type EvalPosition,
+  type SkillResult,
+  type SkillScores
+} from "../lib/staff-eval-criteria.ts";
+import type { StaffEvalRecord } from "../lib/staff-eval-store.ts";
+
+type StaffOption = { code: string; name: string; position: EvalPosition };
+type SaveResult = { ok: true; record: StaffEvalRecord } | { ok: false; error: string };
+
+type Sheet = {
+  position: EvalPosition;
+  answers: EvalAnswers;
+  skills: SkillScores;
+  notes: Record<string, string>;
+};
+
+type View = "monthly" | "skills" | "history" | "howto";
+const VIEWS: { id: View; label: string }[] = [
+  { id: "monthly", label: "ผลงานเดือนนี้" },
+  { id: "skills", label: "สกิลติดตัว" },
+  { id: "history", label: "ประวัติ" },
+  { id: "howto", label: "วิธีใช้" }
+];
+
+function thisRound() {
+  const d = new Date(Date.now() + 7 * 3600 * 1000);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+const emptyAnswers = (): EvalAnswers => ({ system: {}, observe: {}, gate: false });
+const draftKey = (code: string, round: string) => `staff-eval-draft:${code}:${round}`;
+
+/** สกิลติดตัว = รอบล่าสุดที่ไม่เกินรอบนี้ */
+function sheetFromHistory(history: StaffEvalRecord[], round: string, fallback: EvalPosition): Sheet {
+  const same = history.find((h) => h.round === round);
+  if (same) return { position: same.position, answers: same.answers, skills: same.skills, notes: same.notes || {} };
+  const prior = history.filter((h) => h.round < round).at(-1);
+  return { position: prior?.position || fallback, answers: emptyAnswers(), skills: prior?.skills || {}, notes: {} };
+}
+
+function LevelTag({ r }: { r: SkillResult }) {
+  if (r.state === "done") return <span className={`staff-eval__lv staff-eval__lv--${r.level}`}>{r.level}</span>;
+  if (r.state === "partial") return <span className="staff-eval__lv">{r.rated}/{r.of}</span>;
+  return <span className="staff-eval__lv">–</span>;
+}
+
+export function StaffEvalForm({
+  staff,
+  initialStaff,
+  initialHistory,
+  canSave,
+  save,
+  loadHistory
+}: {
+  staff: StaffOption[];
+  initialStaff: string;
+  initialHistory: StaffEvalRecord[];
+  canSave: boolean;
+  save: (payload: string) => Promise<SaveResult>;
+  loadHistory: (code: string) => Promise<StaffEvalRecord[]>;
+}) {
+  const [code, setCode] = useState(initialStaff);
+  const [round, setRound] = useState(thisRound);
+  const [history, setHistory] = useState<StaffEvalRecord[]>(initialHistory);
+  const [sheet, setSheet] = useState<Sheet>(() => sheetFromHistory(initialHistory, thisRound(), staff.find((s) => s.code === initialStaff)?.position || "pt"));
+  const [view, setView] = useState<View>("monthly");
+  const [undo, setUndo] = useState<Sheet[]>([]);
+  const [toast, setToast] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const loadedKey = useRef("");
+
+  const say = useCallback((msg: string) => {
+    setToast(msg);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(""), 2400);
+  }, []);
+
+  // hash ↔ view
+  useEffect(() => {
+    const read = () => {
+      const h = window.location.hash.slice(1) as View;
+      setView(VIEWS.some((v) => v.id === h) ? h : "monthly");
+    };
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+
+  // โหลดใบเมื่อเปลี่ยนคนหรือรอบ: ร่างที่ค้างในเครื่อง > ที่บันทึกแล้ว > ยกสกิลจากรอบก่อน
+  const applySheet = useCallback((nextCode: string, nextRound: string, hist: StaffEvalRecord[]) => {
+    const fallback = staff.find((s) => s.code === nextCode)?.position || "pt";
+    let next = sheetFromHistory(hist, nextRound, fallback);
+    try {
+      const draft = nextCode ? localStorage.getItem(draftKey(nextCode, nextRound)) : null;
+      if (draft) next = { ...next, ...(JSON.parse(draft) as Sheet) };
+    } catch {
+      /* ignore */
+    }
+    loadedKey.current = `${nextCode}:${nextRound}`;
+    setSheet(next);
+    setUndo([]);
+  }, [staff]);
+
+  useEffect(() => {
+    applySheet(initialStaff, thisRound(), initialHistory);
+  }, [applySheet, initialStaff, initialHistory]);
+
+  // autosave ร่าง
+  useEffect(() => {
+    if (!code || loadedKey.current !== `${code}:${round}`) return;
+    try {
+      localStorage.setItem(draftKey(code, round), JSON.stringify(sheet));
+    } catch {
+      /* ignore */
+    }
+  }, [sheet, code, round]);
+
+  async function pickStaff(next: string) {
+    setCode(next);
+    const url = new URL(window.location.href);
+    if (next) url.searchParams.set("staff", next);
+    else url.searchParams.delete("staff");
+    window.history.replaceState(null, "", url);
+    if (!next) {
+      setHistory([]);
+      applySheet("", round, []);
+      return;
+    }
+    const hist = await loadHistory(next);
+    setHistory(hist);
+    applySheet(next, round, hist);
+    if (hist.length) say(`โหลดสกิลล่าสุดของ ${staff.find((s) => s.code === next)?.name || next} แล้ว`);
+  }
+
+  function pickRound(next: string) {
+    if (!/^\d{4}-\d{2}$/.test(next)) return;
+    setRound(next);
+    applySheet(code, next, history);
+  }
+
+  function change(fn: (s: Sheet) => Sheet) {
+    setUndo((u) => [...u.slice(-39), sheet]);
+    setSheet((s) => fn(s));
+  }
+
+  function doUndo() {
+    if (!undo.length) return;
+    setSheet(undo[undo.length - 1]);
+    setUndo((u) => u.slice(0, -1));
+    say("ย้อนกลับแล้ว");
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setConfirmReset(false);
+      if ((e.metaKey || e.ctrlKey) && e.key === "z" && !/INPUT|TEXTAREA/.test((document.activeElement as HTMLElement | null)?.tagName || "")) {
+        e.preventDefault();
+        doUndo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const pos = sheet.position;
+  const m = useMemo(() => monthlyScore(pos, sheet.answers), [pos, sheet.answers]);
+  const grade = monthlyGrade(m.total, sheet.answers.gate);
+  const fix = useMemo(() => monthlyFixList(pos, sheet.answers), [pos, sheet.answers]);
+  const dev = useMemo(() => developmentSteps(pos, sheet.skills), [pos, sheet.skills]);
+  const recentMonthly = useMemo(
+    () => [...history.filter((h) => h.round !== round).map((h) => ({ round: h.round, t: h.monthlyTotal })), { round, t: m.total }]
+      .filter((x) => x.round <= round)
+      .sort((a, b) => a.round.localeCompare(b.round))
+      .map((x) => x.t),
+    [history, round, m.total]
+  );
+  const ready = promotionReadiness(pos, sheet.skills, recentMonthly);
+  const staffName = staff.find((s) => s.code === code)?.name || "";
+
+  async function doSave() {
+    if (!code) {
+      say("เลือกพนักงานก่อน");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await save(JSON.stringify({ staffCode: code, round, position: pos, answers: sheet.answers, skills: sheet.skills, notes: sheet.notes }));
+      if (!res.ok) {
+        say(res.error);
+        return;
+      }
+      setHistory((h) => [...h.filter((x) => x.id !== res.record.id), res.record].sort((a, b) => a.round.localeCompare(b.round)));
+      try {
+        localStorage.removeItem(draftKey(code, round));
+      } catch {
+        /* ignore */
+      }
+      say(`บันทึกรอบ ${round} ของ ${staffName} แล้ว`);
+    } catch {
+      say("บันทึกไม่สำเร็จ ลองอีกครั้ง");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function doCopy() {
+    const lines = [
+      `แบบประเมิน ${positions[pos].label} · ${staffName || "-"} · รอบ ${round}`,
+      `ผลงานเดือนนี้ ${sheet.answers.gate ? 0 : m.total ?? "-"}/100 (${grade.label}) · จากระบบ ${m.system == null ? "-" : Math.round(m.system)}/50 · หน้าร้าน ${m.observe == null ? "-" : Math.round(m.observe)}/50`
+    ];
+    if (fix.length) lines.push("ต้องแก้ก่อน:", ...fix.map((f) => `- ${f}`));
+    lines.push("สกิลติดตัว:");
+    for (const g of positions[pos].groups) {
+      const r = groupResult(g, sheet.skills);
+      lines.push(`- ${groupNames[g]}: ${r.state === "done" ? `ระดับ ${r.level} (${r.score}/100)` : "ยังไม่ครบ"}`);
+    }
+    if (dev.length) lines.push("ฝึกต่อ:", ...dev.map((d) => `- ${d.skillName} · ${d.criterion} → ${d.next}`));
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      say("คัดลอกแล้ว วางใน LINE ได้เลย");
+    } catch {
+      say("คัดลอกไม่ได้ในเบราว์เซอร์นี้");
+    }
+  }
+
+  const sysList = itemsFor(systemItems, pos);
+  const obsList = itemsFor(observeItems, pos);
+  const skillList = skills.filter((s) => positions[pos].groups.includes(s.group));
+
+  return (
+    <div className="staff-eval__wrap">
+      <div className="staff-eval__card">
+        <div className="staff-eval__who">
+          <label className="staff-eval__field">
+            <span>พนักงาน</span>
+            <select value={code} onChange={(e) => void pickStaff(e.target.value)}>
+              <option value="">เลือกพนักงาน</option>
+              {staff.map((s) => (
+                <option key={s.code} value={s.code}>{s.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="staff-eval__field">
+            <span>รอบประเมิน</span>
+            <input type="month" value={round} onChange={(e) => pickRound(e.target.value)} />
+          </label>
+        </div>
+        <div className="staff-eval__field">
+          <span>ตำแหน่ง</span>
+          <div className="staff-eval__seg">
+            {(["pt", "ft"] as EvalPosition[]).map((p) => (
+              <button key={p} type="button" aria-pressed={pos === p} onClick={() => change((s) => ({ ...s, position: p }))}>
+                {positions[p].label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="staff-eval__bar">
+          <button type="button" className="staff-eval__btn staff-eval__btn--primary" disabled={busy || !canSave} onClick={() => void doSave()}>
+            {busy ? "กำลังบันทึก…" : "บันทึกรอบนี้"}
+          </button>
+          <button type="button" className="staff-eval__btn" onClick={() => void doCopy()}>คัดลอกผล</button>
+          <button type="button" className="staff-eval__btn" disabled={!undo.length} onClick={doUndo}>ย้อนกลับ</button>
+          <button type="button" className="staff-eval__btn" onClick={() => setConfirmReset(true)}>ล้างใบนี้</button>
+        </div>
+        {!canSave ? <p className="staff-eval__muted">กำลังดูในมุมคนอื่น บันทึกไม่ได้</p> : null}
+        {code ? <p className="staff-eval__muted">ร่างบันทึกในเครื่องอัตโนมัติ กด &quot;บันทึกรอบนี้&quot; เพื่อเก็บเข้าระบบให้ทุกคนเห็น</p> : null}
+      </div>
+
+      <nav className="staff-eval__tabs" aria-label="ส่วนของแบบประเมิน">
+        {VIEWS.map((v) => (
+          <a key={v.id} href={`#${v.id}`} aria-current={view === v.id ? "page" : undefined}>{v.label}</a>
+        ))}
+      </nav>
+
+      {view === "monthly" ? (
+        <>
+          <div className="staff-eval__card staff-eval__sum">
+            <div className="staff-eval__big">
+              {sheet.answers.gate ? 0 : m.total ?? "–"}
+              <small> / 100</small>
+            </div>
+            <div>
+              <span className={`staff-eval__grade staff-eval__grade--${grade.tone}`}>
+                {m.total == null && !sheet.answers.gate ? `ประเมินแล้ว ${m.answered} จาก ${m.required} ข้อ` : grade.label}
+              </span>
+              <div className="staff-eval__parts">
+                <span>ผลงานจากระบบ <b>{m.system == null ? "–" : Math.round(m.system)}</b> / 50</span>
+                <span>สุ่มดูหน้าร้าน <b>{m.observe == null ? "–" : Math.round(m.observe)}</b> / 50</span>
+              </div>
+            </div>
+            {fix.length ? (
+              <div className="staff-eval__fix">
+                <b>ต้องแก้ก่อน (ข้อที่ได้น้อยสุด)</b>
+                <ul>{fix.map((f) => <li key={f}>{f}</li>)}</ul>
+              </div>
+            ) : null}
+          </div>
+
+          <section className="staff-eval__sec">
+            <p className="eyebrow">ส่วน ก · 50 คะแนน</p>
+            <h3>ผลงานจากระบบ</h3>
+            <p className="staff-eval__muted">เปิดตัวเลขของน้องใน SOP แล้วกดช่องที่ตรง ทุกข้อเต็ม 4 แล้วเฉลี่ยเป็น 50 คะแนน ข้อที่เดือนนี้ไม่มีงาน กด &quot;ไม่มีงานนี้&quot; ระบบไม่เอามาคิด</p>
+            {sysList.map((item) => {
+              const v = sheet.answers.system[item.id];
+              const na = v === "na";
+              return (
+                <div key={item.id} className={`staff-eval__item${na ? " is-off" : ""}`}>
+                  <div className="staff-eval__ihead">
+                    <div>
+                      <h4>{item.title}</h4>
+                      <span className="staff-eval__muted">{item.source}</span>
+                    </div>
+                    <span className="staff-eval__pts"><b>{v == null || na ? "–" : 4 - v}</b> / 4</span>
+                  </div>
+                  <p className="staff-eval__muted">{item.unit}</p>
+                  <div className="staff-eval__opts">
+                    {item.options.map((o, k) => (
+                      <button
+                        key={o}
+                        type="button"
+                        aria-pressed={v === k}
+                        onClick={() => change((s) => ({ ...s, answers: { ...s.answers, system: { ...s.answers.system, [item.id]: s.answers.system[item.id] === k ? null : k } } }))}
+                      >
+                        {o}
+                        <small>{4 - k} คะแนน</small>
+                      </button>
+                    ))}
+                  </div>
+                  {item.allowNA ? (
+                    <label className="staff-eval__na">
+                      <input type="checkbox" checked={na} onChange={(e) => change((s) => ({ ...s, answers: { ...s.answers, system: { ...s.answers.system, [item.id]: e.target.checked ? "na" : null } } }))} />
+                      ไม่มีงานนี้เดือนนี้
+                    </label>
+                  ) : null}
+                </div>
+              );
+            })}
+          </section>
+
+          <section className="staff-eval__sec">
+            <p className="eyebrow">ส่วน ข · 50 คะแนน</p>
+            <h3>สุ่มดูหน้าร้าน (ดูด้วยตา)</h3>
+            <p className="staff-eval__muted">ดูจากกล้องหรือยืนดู 3 รอบในเดือน รอบละ 10 นาที ติ๊กข้อที่เห็นน้องทำถูก <b>อย่างน้อย 2 จาก 3 รอบ</b></p>
+            {obsList.map((item) => {
+              const v = sheet.answers.observe[item.id];
+              const na = v === "na";
+              const arr = Array.isArray(v) ? v : [];
+              return (
+                <div key={item.id} className={`staff-eval__item${na ? " is-off" : ""}`}>
+                  <div className="staff-eval__ihead">
+                    <h4>{item.title}</h4>
+                    <span className="staff-eval__pts"><b>{na ? "–" : arr.filter(Boolean).length}</b> / 4</span>
+                  </div>
+                  <div className="staff-eval__ticks">
+                    {item.checks.map((label, k) => (
+                      <label key={label} className={arr[k] ? "is-on" : undefined}>
+                        <input
+                          type="checkbox"
+                          checked={!!arr[k]}
+                          onChange={(e) =>
+                            change((s) => {
+                              const cur = s.answers.observe[item.id];
+                              const next = Array.isArray(cur) ? [...cur] : [false, false, false, false];
+                              next[k] = e.target.checked;
+                              return { ...s, answers: { ...s.answers, observe: { ...s.answers.observe, [item.id]: next } } };
+                            })
+                          }
+                        />
+                        <span>{label}</span>
+                      </label>
+                    ))}
+                  </div>
+                  {item.allowNA ? (
+                    <label className="staff-eval__na">
+                      <input type="checkbox" checked={na} onChange={(e) => change((s) => ({ ...s, answers: { ...s.answers, observe: { ...s.answers.observe, [item.id]: e.target.checked ? "na" : null } } }))} />
+                      ไม่มีงานนี้เดือนนี้
+                    </label>
+                  ) : null}
+                </div>
+              );
+            })}
+          </section>
+
+          <section className="staff-eval__sec">
+            <p className="eyebrow">ข้อตัดสิน</p>
+            <h3>ความซื่อสัตย์</h3>
+            <div className="staff-eval__item staff-eval__gate">
+              <label className={`staff-eval__ticks-one${sheet.answers.gate ? " is-on" : ""}`}>
+                <input type="checkbox" checked={sheet.answers.gate} onChange={(e) => change((s) => ({ ...s, answers: { ...s.answers, gate: e.target.checked } }))} />
+                <span>เดือนนี้มีส่วนต่างเงินหรือสต็อกที่น้องอธิบายไม่ได้ หรือบันทึกเท็จ</span>
+              </label>
+              <p className="staff-eval__muted">ติ๊กข้อนี้ ใบนี้ไม่ผ่านทันทีไม่ว่าคะแนนเท่าไหร่ และส่งเรื่องให้ผู้บริหารคุยต่อ</p>
+            </div>
+          </section>
+        </>
+      ) : null}
+
+      {view === "skills" ? (
+        <>
+          <div className="staff-eval__card">
+            <p className="eyebrow">โปรไฟล์สกิล</p>
+            <h3>สกิลของ{staffName ? ` ${staffName}` : "น้อง"} · {positions[pos].label}</h3>
+            <p className="staff-eval__muted">ระดับ 1–4 คิดจากทุกข้อย่อย · คะแนนเต็ม 100 = ทุกข้อย่อยได้ 4 · เป้าตำแหน่งนี้ระดับ {TARGET_LEVEL}</p>
+            <div className="staff-eval__prof">
+              {positions[pos].groups.map((g) => {
+                const r = groupResult(g, sheet.skills);
+                const score = r.state === "done" ? r.score : r.state === "partial" ? Math.round((r.avg / 4) * 100) : null;
+                const name = groupNames[g] + (g === "game" && r.skillId ? ` · ${skills.find((s) => s.id === r.skillId)?.name.split("· ")[1]}` : "");
+                return (
+                  <div key={g} className="staff-eval__prow">
+                    <span className="staff-eval__pname" title={name}>{name}</span>
+                    <LevelTag r={r} />
+                    <span className="staff-eval__meter"><i style={{ width: `${score || 0}%` }} /></span>
+                    <span className="staff-eval__pstat">
+                      {score != null ? <b>{score}/100</b> : null}{" "}
+                      {r.state === "done" ? (
+                        r.level >= TARGET_LEVEL ? <span className="staff-eval__st staff-eval__st--ok">ถึงเป้า</span> : <span className="staff-eval__st staff-eval__st--low">ต่ำกว่าเป้า</span>
+                      ) : (
+                        <span className="staff-eval__st">{r.state === "partial" ? "ประเมินไม่ครบ" : "ยังไม่ประเมิน"}</span>
+                      )}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <p className={`staff-eval__ready${ready.ready ? " is-ready" : ""}`}>{ready.text}{ready.ready ? " → พร้อมคุยเลื่อนตำแหน่ง" : ""}</p>
+          </div>
+
+          <div className="staff-eval__card">
+            <p className="eyebrow">ต้องพัฒนาอะไรต่อ</p>
+            <h3>3 ข้อที่ควรฝึกก่อน</h3>
+            <p className="staff-eval__muted">เลือกข้อที่ต่ำกว่าเป้าก่อน แล้วค่อยข้อที่ได้น้อยสุด ช่องเขียวคือสิ่งที่น้องต้องทำให้ได้ในรอบหน้า</p>
+            {dev.length ? (
+              dev.map((d) => (
+                <div key={`${d.skillId}-${d.criterion}`} className="staff-eval__dv">
+                  <b className="staff-eval__dvt">{d.skillName} · {d.criterion}</b>
+                  <div className="staff-eval__now"><small>ตอนนี้ ระดับ {d.current}</small>{d.now}</div>
+                  <div className="staff-eval__next"><small>รอบหน้าต้องได้ ระดับ {d.current + 1}</small>{d.next}</div>
+                </div>
+              ))
+            ) : (
+              <p className="staff-eval__muted">ยังไม่มีข้อมูล กดให้คะแนนสกิลด้านล่างก่อน</p>
+            )}
+          </div>
+
+          <section className="staff-eval__sec">
+            <p className="eyebrow">ให้คะแนนทีละข้อย่อย</p>
+            <h3>matrix ของแต่ละสกิล</h3>
+            <p className="staff-eval__muted">ให้โจทย์ตามที่เขียนไว้ แล้วกดช่องที่ตรงกับที่เห็นจริงทีละข้อ ข้อที่ไม่ได้สอบรอบนี้ไม่ต้องกด คะแนนเดิมจะติดตัวอยู่</p>
+            {skillList.map((s) => {
+              const row = sheet.skills[s.id] || [];
+              const r = skillResult(s, row);
+              return (
+                <details key={s.id} className="staff-eval__sk" open={!!open[s.id]} onToggle={(e) => { const isOpen = (e.currentTarget as HTMLDetailsElement).open; setOpen((o) => (o[s.id] === isOpen ? o : { ...o, [s.id]: isOpen })); }}>
+                  <summary>
+                    <h4>{s.name}</h4>
+                    <span className="staff-eval__right">
+                      <LevelTag r={r} />
+                      {r.state === "done" ? <span className="staff-eval__muted">{r.score}/100</span> : null}
+                    </span>
+                  </summary>
+                  <div className="staff-eval__skb">
+                    <p className="staff-eval__exam"><b>โจทย์</b> {s.exam}</p>
+                    {s.criteria.map((cr, i) => {
+                      const v = row[i] || 0;
+                      return (
+                        <div key={cr.name} className="staff-eval__crit">
+                          <b>{cr.name}</b>
+                          <span className="staff-eval__muted">{cr.how}</span>
+                          <div className="staff-eval__lvls">
+                            {cr.levels.map((t, k) => (
+                              <button
+                                key={k}
+                                type="button"
+                                aria-pressed={v === k + 1}
+                                onClick={() =>
+                                  change((st) => {
+                                    const cur = [...(st.skills[s.id] || s.criteria.map(() => 0))];
+                                    cur[i] = cur[i] === k + 1 ? 0 : k + 1;
+                                    return { ...st, skills: { ...st.skills, [s.id]: cur } };
+                                  })
+                                }
+                              >
+                                <small>ระดับ {k + 1}</small>
+                                {t}
+                              </button>
+                            ))}
+                          </div>
+                          {v && v < 4 ? <p className="staff-eval__nextstep"><b>ขั้นต่อไป</b> {cr.levels[v]}</p> : null}
+                        </div>
+                      );
+                    })}
+                    <label className="staff-eval__field">
+                      <span>หลักฐาน / สิ่งที่เห็น (ไม่บังคับ)</span>
+                      <textarea
+                        value={sheet.notes[s.id] || ""}
+                        placeholder="เช่น บทที่ 2 เสนอการ์ดเกินงบ 300 บาท"
+                        onChange={(e) => setSheet((st) => ({ ...st, notes: { ...st.notes, [s.id]: e.target.value } }))}
+                      />
+                    </label>
+                  </div>
+                </details>
+              );
+            })}
+          </section>
+        </>
+      ) : null}
+
+      {view === "history" ? (
+        <div className="staff-eval__card">
+          <p className="eyebrow">ประวัติที่บันทึกไว้</p>
+          <h3>ประวัติ{staffName ? `ของ ${staffName}` : ""}</h3>
+          {!code ? (
+            <p className="staff-eval__muted">เลือกพนักงานก่อน</p>
+          ) : !history.length ? (
+            <p className="staff-eval__muted">ยังไม่เคยบันทึก</p>
+          ) : (
+            [...history].reverse().map((h) => {
+              const g = monthlyGrade(h.monthlyTotal, h.answers.gate);
+              return (
+                <div key={h.id} className="staff-eval__hr">
+                  <span><b>{h.round}</b><br /><span className="staff-eval__muted">{positions[h.position].label} · {h.by}</span></span>
+                  <span>{h.monthlyTotal ?? "–"}/100 <span className={`staff-eval__grade staff-eval__grade--${g.tone}`}>{g.label}</span></span>
+                  <span className="staff-eval__trend">
+                    {positions[h.position].groups.map((gid) => {
+                      const r = groupResult(gid, h.skills);
+                      return <span key={gid}>{groupNames[gid].split(" (")[0]} <b>{r.state === "done" ? r.level : "–"}</b></span>;
+                    })}
+                  </span>
+                </div>
+              );
+            })
+          )}
+        </div>
+      ) : null}
+
+      {view === "howto" ? (
+        <div className="staff-eval__card staff-eval__howto">
+          <h3>ใช้ยังไง</h3>
+          <ol>
+            <li>เลือกพนักงานและรอบ ถ้าเคยประเมินแล้ว สกิลล่าสุดจะโหลดมาให้เอง</li>
+            <li><b>ผลงานเดือนนี้</b> ส่วน ก เปิดตัวเลขใน SOP แล้วกดช่องที่ตรง ส่วน ข สุ่มดูหน้าร้าน 3 รอบ ติ๊กข้อที่เห็นทำถูกอย่างน้อย 2 รอบ</li>
+            <li><b>สกิลติดตัว</b> ให้โจทย์ของสกิลนั้น แล้วกดระดับทีละข้อย่อย กดเฉพาะข้อที่สอบรอบนี้</li>
+            <li>กด <b>บันทึกรอบนี้</b> แล้วกด <b>คัดลอกผล</b> ไปวางใน LINE เพื่อคุยกับน้อง</li>
+          </ol>
+          <h3>เกรดผลงานรายเดือน (ร่าง ยังไม่ผูกเงิน)</h3>
+          <p>90–100 ดีมาก · 80–89 ดี · 70–79 ผ่าน · 60–69 ต้องปรับ · ต่ำกว่า 60 คุยและวางแผนแก้ทันที · ติ๊กข้อความซื่อสัตย์ = ไม่ผ่านทั้งใบ</p>
+          <h3>ระดับสกิล</h3>
+          <ul>
+            <li>ระดับ 1 เริ่มต้น: ยังมีข้อย่อยที่ได้ 1</li>
+            <li>ระดับ 2 ทำเองได้: ทุกข้อย่อยได้ 2 ขึ้นไป</li>
+            <li>ระดับ 3 เก่ง: เฉลี่ย 3 ขึ้นไป และไม่มีข้อไหนต่ำกว่า 2</li>
+            <li>ระดับ 4 ครู: เฉลี่ย 3.5 ขึ้นไป ทุกข้อ 3 ขึ้นไป และทำงานระดับผู้จัดการในเรื่องนั้นได้จริง</li>
+          </ul>
+          <h3>เป้าของแต่ละตำแหน่ง (ร่าง)</h3>
+          <ul>
+            <li><b>Part-time</b> การขายและดูแลลูกค้า ระดับ 2 และความรู้เกมอย่างน้อย 1 เกม ระดับ 2 · พร้อมขึ้น Full-time เมื่อถึงเป้าสกิลและผลงาน 80 ขึ้นไป 3 รอบล่าสุด</li>
+            <li><b>Full-time</b> ระดับ 2 ครบ 6 สกิล · พร้อมขึ้นหัวหน้ากะ เมื่อระดับ 3 อย่างน้อย 4 สกิล ที่เหลือระดับ 2</li>
+          </ul>
+          <p className="staff-eval__muted">แก้เกณฑ์ ข้อความ หรือเป้าได้ที่ไฟล์ lib/staff-eval-criteria.ts ไฟล์เดียว</p>
+        </div>
+      ) : null}
+
+      {confirmReset ? (
+        <div className="staff-eval__dlg" role="dialog" aria-modal="true" aria-labelledby="staff-eval-reset">
+          <div>
+            <h3 id="staff-eval-reset">ล้างใบนี้?</h3>
+            <p className="staff-eval__muted">คะแนนที่กดในรอบนี้จะถูกล้าง สกิลกลับไปเป็นของรอบก่อน ประวัติที่บันทึกแล้วยังอยู่ กดย้อนกลับได้</p>
+            <div className="staff-eval__bar">
+              <button type="button" className="staff-eval__btn" onClick={() => setConfirmReset(false)}>ยกเลิก</button>
+              <button
+                type="button"
+                className="staff-eval__btn staff-eval__btn--danger"
+                onClick={() => {
+                  setConfirmReset(false);
+                  const prior = history.filter((h) => h.round < round).at(-1);
+                  change((s) => ({ position: s.position, answers: emptyAnswers(), skills: prior?.skills || {}, notes: {} }));
+                  say("ล้างใบแล้ว กดย้อนกลับได้");
+                }}
+              >
+                ล้างใบนี้
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      <div className={`staff-eval__toast${toast ? " is-show" : ""}`} role="status" aria-live="polite">{toast}</div>
+    </div>
+  );
+}
