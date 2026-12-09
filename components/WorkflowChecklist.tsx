@@ -98,6 +98,8 @@ function previousWorkDateKey(workDate: string) {
 }
 
 const guildAdminUrl = "https://guild.uplevelguild.com/admin";
+const facebookInboxUrl =
+  "https://business.facebook.com/latest/inbox/all/?business_id=1009409826754244&asset_id=335124913023252";
 
 function GuildChatExpTaskDetails({ index }: { index: number }) {
   return (
@@ -110,8 +112,13 @@ function GuildChatExpTaskDetails({ index }: { index: number }) {
             : "อนุมัติคำขอ Exp และเควสต์ที่รออยู่ อย่าปล่อยค้างข้ามวัน"}
         </small>
       </div>
-      <a href={guildAdminUrl} target="_blank" rel="noreferrer" className="detail-action-link">
-        เปิดหน้าแอดมินเว็บกิลด์
+      <a
+        href={index === 0 ? facebookInboxUrl : guildAdminUrl}
+        target="_blank"
+        rel="noreferrer"
+        className="detail-action-link"
+      >
+        {index === 0 ? "เปิดกล่องแชทเพจเฟซบุ๊ก" : "เปิดหน้าแอดมินเว็บกิลด์"}
       </a>
     </div>
   );
