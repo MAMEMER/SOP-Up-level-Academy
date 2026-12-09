@@ -228,6 +228,7 @@ function targetCriteria(indicator: SkillIndicator, target: number | null) {
 export default async function AdminSkillReviewPage({ searchParams }: PageProps) {
   const user = await requireUser();
   if (user.role !== "admin") redirect("/");
+  redirect("/admin");
 
   const params = searchParams ? await searchParams : {};
 
