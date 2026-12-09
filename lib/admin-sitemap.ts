@@ -78,7 +78,8 @@ export const adminSections: SiteSection[] = [
       { href: "/admin/tasks", label: "งานประจำ", detail: "งานรายวัน/สัปดาห์/เดือน ลงวันไหน กะไหน ส่งแบบไหน", keywords: "daily weekly monthly routine" },
       { href: "/admin/projects", label: "มอบหมายงานเดี่ยว/กลุ่ม", detail: "งานวันเดียวหรือหลายวัน ใครทำ ดูความคืบหน้าเป็น %", keywords: "โปรเจกต์ project" },
       { href: "/admin/stock-runs", label: "สั่งตรวจนับ Stock", detail: "มอบหมาย + ตรวจรับการนับ อุปกรณ์/Sleeve และ Single card", keywords: "นับของ สต็อก" },
-      { href: "/admin/assign", label: "มอบหมายงานรายวัน (แบบเดิม)", detail: "ระบบเก่าที่ผูก KPI — งานใหม่ใช้ 'มอบหมายงานเดี่ยว/กลุ่ม'", keywords: "assign" }
+      { href: "/admin/assign", label: "มอบหมายงานรายวัน (แบบเดิม)", detail: "ระบบเก่าที่ผูก KPI — งานใหม่ใช้ 'มอบหมายงานเดี่ยว/กลุ่ม'", keywords: "assign" },
+      { href: "/admin/meeting-notes", label: "บันทึกการประชุม", detail: "หัวข้อ วันที่ รายละเอียด · ดูว่าพนักงานคนไหนรับทราบแล้วบ้าง", keywords: "ประชุม meeting townhall รับทราบ" }
     ]
   },
   {
@@ -144,6 +145,7 @@ export const staffPagesSection: SiteSection = {
     { href: "/my-tasks/file", label: "แฟ้มงาน", detail: "งานของน้องแยกเดือน เขียว/แดง" },
     { href: "/work-guide", label: "คู่มืองานของฉัน", detail: "งานพื้นฐานและเกณฑ์สกิล" },
     { href: "/leave-request", label: "ขอวันหยุด", detail: "พนักงานขอวันหยุดประจำปี ล่วงหน้า 1 เดือน" },
+    { href: "/meeting-notes", label: "บันทึกการประชุม", detail: "อ่านเรื่องที่ประชุมกันไว้ · กดรับทราบ", keywords: "ประชุม meeting" },
     { href: "/townhall", label: "สไลด์ Townhall", detail: "สไลด์ประชุมทีม · ลิงก์ตั้งที่ sop_config/townhall" },
     { href: "/training", label: "คู่มืองาน", detail: "คู่มือที่พนักงานอ่าน" },
     { href: "/flowers", label: "ดอกไม้", detail: "สวนดอกไม้ของทีม" },
