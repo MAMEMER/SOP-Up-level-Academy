@@ -23,6 +23,7 @@ async function acknowledgeAction(formData: FormData) {
   if (user.isImpersonating) return;
   await acknowledgeMeetingNote(String(formData.get("id") || ""), user.email);
   revalidatePath("/meeting-notes");
+  revalidatePath("/");
   revalidatePath("/admin/meeting-notes");
 }
 
