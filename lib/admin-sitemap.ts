@@ -146,7 +146,7 @@ export const staffPagesSection: SiteSection = {
     { href: "/work-guide", label: "คู่มืองานของฉัน", detail: "งานพื้นฐานและเกณฑ์สกิล" },
     { href: "/leave-request", label: "ขอวันหยุด", detail: "พนักงานขอวันหยุดประจำปี ล่วงหน้า 1 เดือน" },
     { href: "/meeting-notes", label: "บันทึกการประชุม", detail: "อ่านเรื่องที่ประชุมกันไว้ · กดรับทราบ", keywords: "ประชุม meeting" },
-    { href: "/townhall", label: "สไลด์ Townhall", detail: "สไลด์ประชุมทีม · ลิงก์ตั้งที่ sop_config/townhall" },
+    { href: "/townhall", label: "สไลด์ Townhall", detail: "สไลด์ประชุมทีม เลื่อนดูในเว็บได้เลย · ตั้งค่าที่ sop_config/townhall" },
     { href: "/training", label: "คู่มืองาน", detail: "คู่มือที่พนักงานอ่าน" },
     { href: "/flowers", label: "ดอกไม้", detail: "สวนดอกไม้ของทีม" },
     { href: "/teach-log", label: "บันทึกสอนเกม", detail: "บันทึกการสอนลูกค้า" },

@@ -10287,3 +10287,28 @@ a.peer-review__tr:hover,
 .gpr__more { display: flex; gap: 0.4rem; padding-left: 52px; }
 .gpr__more img { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; }
 .gpr__entry { margin-bottom: 0.75rem; }
+
+/* Townhall slide viewer */
+.townhall-deck { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.townhall-deck h3 { font-family: "Mitr", sans-serif; font-size: 20px; font-weight: 500; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.townhall-deck__meta { color: var(--color-ink-soft); font-size: 15px; margin: 0; }
+.slide-viewer { display: flex; flex-direction: column; gap: 12px; max-width: 1100px; }
+.slide-viewer__shell { position: relative; border-radius: 16px; overflow: hidden; background: #16213a; box-shadow: 0 12px 32px rgba(22, 33, 58, 0.14); }
+.slide-viewer__shell.is-full { border-radius: 0; display: flex; align-items: center; }
+.slide-viewer__track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; width: 100%; }
+.slide-viewer__track::-webkit-scrollbar { display: none; }
+.slide-viewer__slide { flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; aspect-ratio: 16 / 9; }
+.slide-viewer__slide img { width: 100%; height: 100%; object-fit: contain; display: block; user-select: none; -webkit-user-drag: none; }
+.slide-viewer__nav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border-radius: 999px; border: 0; display: grid; place-items: center; background: rgba(255, 255, 255, 0.88); color: #16213a; cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); }
+.slide-viewer__nav.is-prev { left: 10px; }
+.slide-viewer__nav.is-next { right: 10px; }
+.slide-viewer__nav:disabled { opacity: 0; pointer-events: none; }
+.slide-viewer__bar { display: flex; align-items: center; gap: 12px; }
+.slide-viewer__count { font-family: "Mitr", sans-serif; font-size: 15px; min-width: 64px; font-variant-numeric: tabular-nums; }
+.slide-viewer__bar input[type="range"] { flex: 1; min-width: 0; height: 44px; accent-color: var(--color-orange); }
+.slide-viewer__tool { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--color-line, #d5dce8); background: #fff; display: grid; place-items: center; cursor: pointer; color: inherit; }
+.slide-viewer__note { margin: 0; padding: 14px 16px; border-left: 3px solid var(--color-orange); background: rgba(255, 255, 255, 0.7); border-radius: 0 12px 12px 0; font-size: 16px; line-height: 1.6; }
+@media (max-width: 640px) {
+  .slide-viewer__shell { border-radius: 12px; }
+  .slide-viewer__nav { display: none; }
+}
