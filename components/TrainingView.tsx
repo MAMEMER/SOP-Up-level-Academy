@@ -190,7 +190,8 @@ const worksheetFor = (id: string): string | undefined => {
     "admin-websites",
     "mc-script",
     "orientation-day",
-    "mentor-trainee-day"
+    "mentor-trainee-day",
+    "customer-event-switch"
   ];
   return known.includes(id) ? `/training/worksheets/${id}.jpg` : undefined;
 };
@@ -311,7 +312,8 @@ export function TrainingView({ branch }: { branch: string }) {
     {
       title: "ระบบ",
       items: [
-        { id: "admin-websites", code: "WI-00", title: "เว็บที่ Admin Up Level ต้องใช้ทั้งหมด", time: "ภาพรวม · ใช้ตลอดการทำงาน" }
+        { id: "admin-websites", code: "WI-00", title: "เว็บที่ Admin Up Level ต้องใช้ทั้งหมด", time: "ภาพรวม · ใช้ตลอดการทำงาน" },
+        { id: "customer-event-switch", code: "WI-S1", title: "ลูกค้าย้ายงาน / เลื่อนวัน / คูปองส่วนต่าง", time: "เมื่อมีแจ้งเตือน Telegram ว่ามีคนย้ายงาน" }
       ]
     },
     {
@@ -866,6 +868,120 @@ export function TrainingView({ branch }: { branch: string }) {
               <div>
                 <h4>สิ่งที่ต้องระวัง</h4>
                 <p>ห้ามใช้บัญชีส่วนตัวแทนบัญชีแอดมินของร้าน ห้ามจำ URL ผิดจนเข้าเว็บไม่ถูก ห้ามปล่อยแชทลูกค้าในเพจ Facebook ค้างไม่ตอบ ห้ามแก้ไขข้อมูลเว็บไซต์โดยไม่ได้รับอนุมัติ</p>
+              </div>
+            </section>
+          </div>
+        </article>
+
+        <article id="customer-event-switch" hidden={openId !== "customer-event-switch"} className="training-card wi-manual phase-stock">
+          <div className="workflow-card-head">
+            <span className="phase-icon">CS</span>
+            <div>
+              <p className="eyebrow">WI-S1 · ระบบหน้าร้าน</p>
+              <h3>ลูกค้าย้ายงาน / เลื่อนวัน / คูปองส่วนต่าง</h3>
+            </div>
+          </div>
+
+          <div className="wi-content">
+            <section className="wi-summary-grid">
+              <div>
+                <h4>วัตถุประสงค์</h4>
+                <p>ลูกค้ากดย้ายงาน/เลื่อนวันเองที่เว็บกิลด์ได้ทุกกรณี แอดมินมีหน้าที่ย้ายชื่อในบอร์ด/ชีตให้ตรง และสแกนคูปองส่วนต่างให้ลูกค้าตอนมาใช้ที่ร้าน</p>
+              </div>
+              <div>
+                <h4>ขอบเขต / เวลา</h4>
+                <p>แอดมินทุกคน · ทำทันทีเมื่อมีแจ้งเตือนกลุ่ม Telegram ว่ามีคนย้ายงาน</p>
+              </div>
+            </section>
+
+            <section>
+              <h4>ฝั่งลูกค้า: ย้ายงาน หรือเลื่อนไปแข่งวันอื่น (ใช้ปุ่มเดียวกัน)</h4>
+              <div className="wi-step-list">
+                <div className="wi-step-section">
+                  <strong>1. เข้า "งานแข่งของฉัน"</strong>
+                  <ol>
+                    <li><LinkifiedText text={"รวมทุกงานที่ลูกค้าสมัคร วัน เวลา สาขา สถานะจ่ายเงิน และปุ่มดูโต๊ะ งานที่ยังไม่เริ่มจะมีปุ่ม \"เปลี่ยนงาน\" (หรือเปิดตรง /switch-event) https://guild.uplevelguild.com/my-events"} /></li>
+                  </ol>
+                </div>
+                <div className="wi-step-section">
+                  <strong>2. เลือกงานใหม่</strong>
+                  <ol>
+                    <li>ไม่ว่างวันเดิม = เลือกเกมเดิมวันอื่น</li>
+                    <li>สมัครผิดเกม = เลือกเกมที่ถูก</li>
+                    <li>ป้ายด้านขวาบอกเองว่า "จ่ายเพิ่ม ฿X" / "ได้คูปอง ฿X" / "ราคาเท่ากัน"</li>
+                  </ol>
+                </div>
+                <div className="wi-step-section">
+                  <strong>3. งานแพงกว่า: สแกนจ่ายส่วนต่าง</strong>
+                  <ol>
+                    <li>QR ยอดส่วนต่างพอดี มีโลโก้ร้านคู่โลโก้เกม กด "บันทึกรูป QR" แล้วสแกนจากแอปธนาคาร ลูกค้าโอนแค่ส่วนต่าง</li>
+                  </ol>
+                </div>
+                <div className="wi-step-section">
+                  <strong>4. แนบสลิป แล้วกดยืนยัน</strong>
+                  <ol>
+                    <li>ปุ่มยืนยันกดได้หลังแนบสลิปเท่านั้น ระบบตรวจสลิปเอง ผ่านแล้วย้ายทันที งานถูกกว่า/ราคาเท่ากัน ไม่มี QR กดยืนยันได้เลย</li>
+                  </ol>
+                </div>
+              </div>
+            </section>
+
+            <section>
+              <h4>คูปองส่วนต่าง (ย้ายไปงานที่ถูกกว่า)</h4>
+              <div className="wi-step-list">
+                <div className="wi-step-section">
+                  <strong>ลูกค้า: ดูและใช้คูปอง</strong>
+                  <ol>
+                    <li><LinkifiedText text={"ย้ายเสร็จ ได้คูปองทันที ไม่ต้องรอแอดมิน เปิด https://guild.uplevelguild.com/vouchers (หรือเมนู ของฉัน) ที่ร้าน กด \"ใช้ที่ร้าน\" บนคูปอง ขึ้น QR ให้พนักงานสแกน ใช้ได้ 60 วัน ซื้อสินค้าในร้าน ไม่คืนเป็นเงินสด"} /></li>
+                  </ol>
+                </div>
+                <div className="wi-step-section">
+                  <strong>แอดมิน: สแกนคูปอง</strong>
+                  <ol>
+                    <li><LinkifiedText text={"เปิด https://guild.uplevelguild.com/admin/voucher กด \"เปิดกล้องสแกน QR\" สแกนจอลูกค้า (หรือพิมพ์รหัส V-xxxxxx แล้วกด ค้น) เช็คยอด บาท เจ้าของ วันหมดอายุ ใส่เลขบิลในหมายเหตุ แล้วกด \"ยืนยัน Redeem\""} /></li>
+                  </ol>
+                </div>
+                <div className="wi-step-section">
+                  <strong>แอดมิน: ลดราคาใน POS</strong>
+                  <ol>
+                    <li>หลังขึ้น "redeem สำเร็จ" แล้วเท่านั้น ไปที่ POS ใส่ส่วนลดตามยอดคูปอง เลือกเป็น voucher คูปองใช้แล้วใช้ซ้ำไม่ได้ (ระบบตัดทันที) ยอดซื้อน้อยกว่าคูปอง ส่วนที่เหลือไม่ทอนเงินสด</li>
+                  </ol>
+                </div>
+              </div>
+            </section>
+
+            <section>
+              <h4>เช็คสถานะ + งานที่แอดมินต้องทำเอง</h4>
+              <div className="wi-step-list">
+                <div className="wi-step-section">
+                  <strong>ระบบทำให้อัตโนมัติ</strong>
+                  <ol>
+                    <li>ลูกค้าเช็คเอง: หน้า "งานแข่งของฉัน" ขึ้นงานใหม่แทนงานเดิม คูปองอยู่ที่ /vouchers</li>
+                    <li>แอดมินรู้ได้จาก: ทุกครั้งที่ลูกค้าย้าย ระบบแจ้งกลุ่ม Telegram "Up Level Notifier" (ชื่อ งานเดิม &gt; งานใหม่ จ่ายเพิ่ม/คูปองเท่าไร)</li>
+                  </ol>
+                </div>
+                <div className="wi-step-section">
+                  <strong>แอดมินต้องทำเอง (ระบบย้ายให้ไม่ได้)</strong>
+                  <ol>
+                    <li>ย้ายชื่อในบอร์ด/ชีตแข่ง: ใส่ชื่อในงานใหม่ เอาออกจากงานเดิม ให้ตรงกับที่ลูกค้าย้ายเอง</li>
+                    <li>งานเริ่มไปแล้ว: ลูกค้ากดเองไม่ได้ ถ้าเจ้าของร้านอนุมัติกรณีพิเศษ แจ้งแชมป์ให้เปิดสิทธิ์ แล้วลูกค้าเปิด /switch-event กดเองได้</li>
+                    <li>สลิปไม่ผ่าน: ให้ลูกค้าแนบใหม่ ยอดต้องตรงกับ QR ถ้ายังไม่ผ่าน ส่งสลิปให้แอดมินตรวจ</li>
+                  </ol>
+                </div>
+              </div>
+            </section>
+
+            <section className="wi-summary-grid">
+              <div>
+                <h4>จุดตรวจความเข้าใจ</h4>
+                <ul>
+                  <li>ตอบลูกค้าได้ว่าย้ายงาน/เลื่อนวันกดเองที่ไหน และเช็คว่าย้ายชื่อบอร์ด/ชีตครบทุกแจ้งเตือน Telegram</li>
+                  <li>สแกน Redeem คูปองและลดราคาใน POS ถูกขั้นตอน ไม่ซ้ำ ไม่เกินวันหมดอายุ</li>
+                </ul>
+              </div>
+              <div>
+                <h4>สิ่งที่ต้องระวัง</h4>
+                <p>ห้ามคืนเงินสดส่วนต่างหรือคูปองให้ลูกค้า ห้ามย้ายงานให้ลูกค้าหลังงานเดิมเริ่มไปแล้วโดยไม่ได้รับอนุมัติพิเศษ ห้ามลืมย้ายชื่อในบอร์ด/ชีตหลังลูกค้าย้ายงานเอง ห้ามกด Redeem คูปองโดยไม่เช็ควันหมดอายุหรือยอด ย้ายได้ไม่จำกัดครั้งแต่ต้องกดก่อนงานเดิมเริ่มเท่านั้น</p>
               </div>
             </section>
           </div>
