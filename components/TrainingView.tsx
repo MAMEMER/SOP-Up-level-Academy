@@ -187,6 +187,7 @@ const worksheetFor = (id: string): string | undefined => {
     "stock-single-card-work",
     "product-display",
     "single-card-layout",
+    "admin-websites",
     "mc-script",
     "orientation-day",
     "mentor-trainee-day"
@@ -305,6 +306,12 @@ export function TrainingView({ branch }: { branch: string }) {
       items: [
         { id: "product-display", code: "WI-D1", title: "คู่มือการจัดเรียงสินค้า (Planogram)", time: "ทุกครั้งที่เติมของหรือของเข้าใหม่" },
         { id: "single-card-layout", code: "WI-D2", title: "คู่มือการจัดการ lay out Single card", time: "ทุกครั้งที่มีชุดใหม่ หรือแก้หน้า POS" }
+      ]
+    },
+    {
+      title: "ระบบ",
+      items: [
+        { id: "admin-websites", code: "WI-00", title: "เว็บที่ Admin Up Level ต้องใช้ทั้งหมด", time: "ภาพรวม · ใช้ตลอดการทำงาน" }
       ]
     },
     {
@@ -787,6 +794,78 @@ export function TrainingView({ branch }: { branch: string }) {
               <div>
                 <h4>สิ่งที่ต้องระวัง</h4>
                 <p>ห้ามวางช่อง Single card แบบกดรวมเป็นช่องหลัก เพราะขายแล้วสต็อกการ์ดใบนั้นไม่ลด · บางแคยังนับการ์ดเทรนเนอร์แยกตามชุด จนกว่าจะนับสต็อกบางแคใหม่</p>
+              </div>
+            </section>
+          </div>
+        </article>
+
+        <article id="admin-websites" hidden={openId !== "admin-websites"} className="training-card wi-manual phase-stock">
+          <div className="workflow-card-head">
+            <span className="phase-icon">WS</span>
+            <div>
+              <p className="eyebrow">WI-00 · ภาพรวม · ใช้ตลอดการทำงาน</p>
+              <h3>เว็บที่ Admin Up Level ต้องใช้ทั้งหมด</h3>
+            </div>
+          </div>
+
+          <div className="wi-content">
+            <section className="wi-summary-grid">
+              <div>
+                <h4>วัตถุประสงค์</h4>
+                <p>รู้ว่าเว็บไหนใช้ทำอะไร และเข้าเว็บที่เกี่ยวกับงานของตัวเองได้ถูกต้อง ครบทั้ง 5 เว็บหลัก</p>
+              </div>
+              <div>
+                <h4>ขอบเขต / เวลา</h4>
+                <p>แอดมินทุกคน · ใช้ตลอดการทำงานประจำวัน</p>
+              </div>
+            </section>
+
+            <section>
+              <h4>5 เว็บหลักที่ต้องเข้าใช้งาน</h4>
+              <div className="wi-step-list">
+                <div className="wi-step-section">
+                  <strong>1. uplevelguild.com — เว็บหลักของร้าน</strong>
+                  <ol>
+                    <li><LinkifiedText text="โชว์กิจกรรม ปฏิทิน Weekly Event และลิงก์สมัครสมาชิกให้ลูกค้า https://uplevelguild.com" /></li>
+                  </ol>
+                </div>
+                <div className="wi-step-section">
+                  <strong>2. guild.uplevelguild.com/admin — แอดมินกิลด์</strong>
+                  <ol>
+                    <li><LinkifiedText text="ตอบแชทลูกค้า อนุมัติ Exp และเควสต์ของสมาชิก https://guild.uplevelguild.com/admin" /></li>
+                  </ol>
+                </div>
+                <div className="wi-step-section">
+                  <strong>3. sop.uplevelguild.com — เว็บ SOP พนักงาน</strong>
+                  <ol>
+                    <li><LinkifiedText text="อ่านคู่มือ ทำใบงาน WI และปิด checklist งานประจำวัน https://sop.uplevelguild.com" /></li>
+                  </ol>
+                </div>
+                <div className="wi-step-section">
+                  <strong>4. uplevel.storehubhq.com — ระบบ POS</strong>
+                  <ol>
+                    <li><LinkifiedText text="ขายสินค้า ตัดสต็อก และจัดหน้า POS การ์ดเดี่ยว https://uplevel.storehubhq.com" /></li>
+                  </ol>
+                </div>
+                <div className="wi-step-section">
+                  <strong>5. facebook.com/uplevel.acad — เพจร้าน</strong>
+                  <ol>
+                    <li><LinkifiedText text="ตอบแชทลูกค้า โพสต์ประกาศกิจกรรมและโปรโมชัน https://www.facebook.com/uplevel.acad" /></li>
+                  </ol>
+                </div>
+              </div>
+            </section>
+
+            <section className="wi-summary-grid">
+              <div>
+                <h4>จุดตรวจความเข้าใจ</h4>
+                <ul>
+                  <li>บอกได้ว่าแต่ละเว็บใช้ทำอะไร และเข้าเว็บที่เกี่ยวกับงานของตัวเองได้ถูกต้องครบทั้ง 5 เว็บ</li>
+                </ul>
+              </div>
+              <div>
+                <h4>สิ่งที่ต้องระวัง</h4>
+                <p>ห้ามใช้บัญชีส่วนตัวแทนบัญชีแอดมินของร้าน ห้ามจำ URL ผิดจนเข้าเว็บไม่ถูก ห้ามปล่อยแชทลูกค้าในเพจ Facebook ค้างไม่ตอบ ห้ามแก้ไขข้อมูลเว็บไซต์โดยไม่ได้รับอนุมัติ</p>
               </div>
             </section>
           </div>
