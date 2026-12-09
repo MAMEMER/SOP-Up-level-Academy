@@ -99,6 +99,7 @@ export default async function HomePage() {
           {kpiV2Visible(user.role) ? <Link href="/teach-log" className="btn-soft">บันทึกสอนเกม</Link> : null}
           <Link href="/leave-request" className="btn-soft">ขอวันหยุด</Link>
           <Link href="/townhall" className="btn-soft">สไลด์ Townhall</Link>
+          <Link href="/meeting-notes" className="btn-soft">บันทึกการประชุม</Link>
         </div>
       </section>
 
