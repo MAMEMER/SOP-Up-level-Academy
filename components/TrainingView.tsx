@@ -826,31 +826,31 @@ export function TrainingView({ branch }: { branch: string }) {
                 <div className="wi-step-section">
                   <strong>1. uplevelguild.com — เว็บหลักของร้าน</strong>
                   <ol>
-                    <li>โชว์กิจกรรม ปฏิทิน Weekly Event และลิงก์สมัครสมาชิกให้ลูกค้า</li>
+                    <li><LinkifiedText text="โชว์กิจกรรม ปฏิทิน Weekly Event และลิงก์สมัครสมาชิกให้ลูกค้า https://uplevelguild.com" /></li>
                   </ol>
                 </div>
                 <div className="wi-step-section">
                   <strong>2. guild.uplevelguild.com/admin — แอดมินกิลด์</strong>
                   <ol>
-                    <li>ตอบแชทลูกค้า อนุมัติ Exp และเควสต์ของสมาชิก</li>
+                    <li><LinkifiedText text="ตอบแชทลูกค้า อนุมัติ Exp และเควสต์ของสมาชิก https://guild.uplevelguild.com/admin" /></li>
                   </ol>
                 </div>
                 <div className="wi-step-section">
                   <strong>3. sop.uplevelguild.com — เว็บ SOP พนักงาน</strong>
                   <ol>
-                    <li>อ่านคู่มือ ทำใบงาน WI และปิด checklist งานประจำวัน</li>
+                    <li><LinkifiedText text="อ่านคู่มือ ทำใบงาน WI และปิด checklist งานประจำวัน https://sop.uplevelguild.com" /></li>
                   </ol>
                 </div>
                 <div className="wi-step-section">
                   <strong>4. uplevel.storehubhq.com — ระบบ POS</strong>
                   <ol>
-                    <li>ขายสินค้า ตัดสต็อก และจัดหน้า POS การ์ดเดี่ยว</li>
+                    <li><LinkifiedText text="ขายสินค้า ตัดสต็อก และจัดหน้า POS การ์ดเดี่ยว https://uplevel.storehubhq.com" /></li>
                   </ol>
                 </div>
                 <div className="wi-step-section">
                   <strong>5. facebook.com/uplevel.acad — เพจร้าน</strong>
                   <ol>
-                    <li>ตอบแชทลูกค้า โพสต์ประกาศกิจกรรมและโปรโมชัน</li>
+                    <li><LinkifiedText text="ตอบแชทลูกค้า โพสต์ประกาศกิจกรรมและโปรโมชัน https://www.facebook.com/uplevel.acad" /></li>
                   </ol>
                 </div>
               </div>
