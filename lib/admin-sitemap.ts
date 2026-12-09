@@ -38,6 +38,7 @@ export const adminSections: SiteSection[] = [
       { href: "/admin/event-attendance", label: "คนเข้ากิจกรรม", detail: "ปฏิทินรายวัน · รวมรายสัปดาห์ · เฉลี่ย · ผ่านเป้าหรือยัง", keywords: "อีเวนต์ event ยิม gym ผู้เล่น คนเข้า สลิป รอตรวจ" },
       { href: "/admin/ops", label: "ดูงานรายคน", detail: "ใครทำอะไรไปแล้ว งานค้าง ปัญหาที่ต้องตาม แยกสาขา", keywords: "สรุปทั้งร้าน ops" },
       { href: "/admin/task-review", label: "ตรวจงานที่มอบหมาย", detail: "แยกสาขา · ทีม · พนักงาน → แฟ้มรายเดือน · คอมเมนต์ + ให้คะแนน", keywords: "แฟ้มงาน ตรวจ คะแนน" },
+      { href: "/admin/task-review/gold-photos", label: "ตรวจงานลูกค้า Gold+ (รวมรูป)", detail: "ใครได้รูปแล้ว ใครทักแล้ว ใครไม่สะดวก ใครยังไม่ทัก · อ่านอย่างเดียว", keywords: "gold แรงค์ รูป ลูกค้า" },
       { href: "/manager-review", label: "ตรวจงานที่ส่งมา", detail: "งานที่พนักงานกดส่งตรวจ พร้อมรูป/หลักฐาน", keywords: "รีวิว review" },
       { href: "/admin/closing", label: "ปิดยอด 2 สาขา", detail: "เงินสดแต่ละสาขา · K SHOP รวมเทียบยอดธนาคาร", keywords: "เงิน ยอดขาย kshop" }
     ]
