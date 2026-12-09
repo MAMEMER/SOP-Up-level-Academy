@@ -10221,3 +10221,53 @@ a.peer-review__tr:hover,
   .staff-eval__hr { grid-template-columns: 1fr 1fr; }
   .staff-eval__trend { grid-column: 1 / -1; }
 }
+
+/* ── รายชื่อเป้าหมาย + รูป (components/WorkTargetBoard.tsx) ───────────────────── */
+.tg {
+  --tg-line: #e6e0d4; --tg-surface-2: #f6f2ea; --tg-soft: var(--color-ink-soft, #5c5d7a);
+  --tg-got: #0e7c5a; --tg-got-soft: #dcf3e8; --tg-wait: #9a5600; --tg-wait-soft: #fff0d4;
+  --tg-no: #6b6b80; --tg-no-soft: #ecebf2;
+  display: grid; gap: 0.6rem; min-width: 0; padding: 0.85rem; border: 1px solid var(--tg-line); border-radius: 16px; background: #fff;
+}
+.tg__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 0.75rem; }
+.tg__sum { font-size: 0.9rem; color: var(--tg-soft); }
+.tg__sum b { color: var(--tg-got); font-size: 1.05rem; }
+.tg__bar { display: flex; height: 8px; overflow: hidden; border-radius: 999px; background: var(--tg-surface-2); }
+.tg__bar-got { background: var(--tg-got); }
+.tg__bar-contacted { background: #e0b45a; }
+.tg__tabs, .tg__filters { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.tg__tabs button, .tg__filters button {
+  display: inline-flex; align-items: center; gap: 0.3rem; min-height: 44px; padding: 0 0.9rem; border: 1px solid var(--tg-line);
+  border-radius: 999px; background: #fff; color: inherit; font: inherit; font-size: 0.9rem; cursor: pointer;
+}
+.tg__filters button { min-height: 36px; font-size: 0.82rem; padding: 0 0.7rem; }
+.tg__tabs button.is-on, .tg__filters button.is-on { border-color: var(--color-ink, #2d3142); background: var(--color-ink, #2d3142); color: #fff; }
+.tg__search { display: flex; align-items: center; gap: 0.5rem; padding: 0 0.75rem; border: 1px solid var(--tg-line); border-radius: 12px; background: var(--tg-surface-2); }
+.tg__search input { flex: 1; min-width: 0; min-height: 44px; border: 0; background: transparent; font: inherit; font-size: 16px; outline: none; }
+.tg__search button { display: grid; place-items: center; width: 36px; height: 36px; border: 0; background: none; cursor: pointer; color: var(--tg-soft); }
+.tg__list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; max-height: 70vh; overflow-y: auto; overscroll-behavior: contain; }
+.tg__muted { margin: 0; padding: 0.5rem 0; color: var(--tg-soft); font-size: 0.9rem; }
+.tg__error { margin: 0; color: #c62828; font-size: 0.9rem; }
+.tg-row { display: grid; gap: 0.35rem; padding: 0.45rem 0; border-top: 1px solid var(--tg-line); min-width: 0; }
+.tg-row:first-child { border-top: 0; }
+.tg-row__main { display: flex; align-items: center; gap: 0.65rem; width: 100%; min-height: 52px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.tg-row__thumb { flex: none; width: 44px; height: 44px; border-radius: 10px; object-fit: cover; }
+.tg-row__thumb.is-empty { display: grid; place-items: center; background: var(--tg-surface-2); color: var(--tg-soft); }
+.tg-row__name { display: grid; flex: 1; min-width: 0; }
+.tg-row__name b, .tg-row__name span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tg-row__name span { font-size: 0.8rem; color: var(--tg-soft); }
+.tg-chip { flex: none; display: inline-flex; align-items: center; gap: 0.2rem; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600; background: var(--tg-surface-2); color: var(--tg-soft); }
+.tg-chip.is-got { background: var(--tg-got-soft); color: var(--tg-got); }
+.tg-chip.is-contacted { background: var(--tg-wait-soft); color: var(--tg-wait); }
+.tg-chip.is-declined { background: var(--tg-no-soft); color: var(--tg-no); }
+.tg-row__by { margin: 0 0 0 calc(44px + 0.65rem); font-size: 0.78rem; color: var(--tg-soft); overflow-wrap: anywhere; }
+.tg-row__edit { display: grid; gap: 0.5rem; padding: 0.6rem; border-radius: 12px; background: var(--tg-surface-2); }
+.tg-row__note { min-height: 44px; padding: 0 0.75rem; border: 1px solid var(--tg-line); border-radius: 10px; font: inherit; font-size: 16px; background: #fff; }
+.tg-row__actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.tg-row__actions button { min-height: 44px; flex: 1 1 auto; }
+.tg__gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0.6rem; }
+.tg__gallery figure { margin: 0; display: grid; gap: 0.25rem; min-width: 0; }
+.tg__gallery img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 12px; }
+.tg__gallery figcaption { display: grid; font-size: 0.8rem; min-width: 0; }
+.tg__gallery figcaption b, .tg__gallery figcaption span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tg__gallery figcaption span { color: var(--tg-soft); }

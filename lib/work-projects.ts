@@ -102,6 +102,8 @@ export type ProjectReviewEntry = {
  * งานที่มอบหมาย: **เดี่ยว** = คนเดียวรับผิดชอบและต้องส่งเอง · **กลุ่ม** = หลายคนช่วยกัน
  * ใครส่งก็นับ. ไม่ได้ตั้งไว้ = ดูจากจำนวนคน (คนเดียว = เดี่ยว)
  */
+import type { WorkTarget } from "./work-targets.ts";
+
 export type ProjectMode = "single" | "group";
 
 export type WorkProject = {
@@ -152,6 +154,8 @@ export type WorkProject = {
   parentTitle?: string;
   /** ส่งงานสมบูรณ์ (ต่อท้ายอย่างเดียว) */
   submissions?: TaskSubmission[];
+  /** รายชื่อเป้าหมายที่ทีมช่วยกันไล่ทำ (เช่นลูกค้าที่ต้องทัก) — สถานะรายคนอยู่ใน lib/work-targets.ts */
+  targets?: WorkTarget[];
 };
 
 export const PROJECT_STATUS_LABEL: Record<ProjectStatus, string> = {

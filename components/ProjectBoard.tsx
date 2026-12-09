@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ProjectHandoverPanel } from "./ProjectHandoverPanel.tsx";
 import { ProjectMeter } from "./ProjectMeter.tsx";
+import { WorkTargetBoard } from "./WorkTargetBoard.tsx";
 import { ProjectProgressList } from "./ProjectProgressList.tsx";
 import { ProjectReviewPanel } from "./ProjectReviewPanel.tsx";
 import { ProjectAssignForm, type StaffOption } from "./ProjectAssignForm.tsx";
@@ -294,6 +295,7 @@ function ProjectRow({
 
       {project.detail ? <p className="project-card__detail">{project.detail}</p> : null}
       {project.expectedResult ? <p className="project-card__detail">งานเสร็จคือ: {project.expectedResult}</p> : null}
+      {project.targets?.length ? <WorkTargetBoard project={project} /> : null}
 
       {trackModeOf(project) === "percent" ? <ProjectMeter project={project} today={today} /> : <ProgressLine project={project} today={today} />}
 

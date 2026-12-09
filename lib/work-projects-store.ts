@@ -4,6 +4,7 @@
 // session-verified) เหมือน work-assignments-store. ไม่มีการเขียน Firestore ตรงจาก browser.
 
 import type { WorkProject } from "./work-projects.ts";
+import type { TargetRecord, TargetStatus } from "./work-targets.ts";
 
 async function getJson<T>(params: Record<string, string>): Promise<T> {
   const qs = new URLSearchParams(params).toString();
@@ -182,4 +183,12 @@ export async function handoverProject(input: {
 /** แอดมินบังคับเปลี่ยนผู้รับผิดชอบ — ต้องมีเหตุผล และถูกบันทึกลง log */
 export async function forceProjectOwner(input: { id: string; to: string; date: string; note: string }): Promise<void> {
   await post({ action: "forceProjectOwner", ...input });
+}
+
+export async function fetchTargetRecords(id: string): Promise<TargetRecord[]> {
+  return (await getJson<{ records: TargetRecord[] }>({ action: "targetsFor", id })).records || [];
+}
+
+export async function saveTargetRecord(input: { id: string; key: string; status: TargetStatus; images: string[]; note?: string }): Promise<void> {
+  await post({ action: "setTarget", ...input });
 }
