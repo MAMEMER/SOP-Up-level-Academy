@@ -125,16 +125,17 @@ export const groupNames: Record<SkillGroup, string> = {
 };
 
 export const positions: Record<EvalPosition, { label: string; groups: SkillGroup[] }> = {
-  pt: { label: "Part-time", groups: ["sell", "game"] },
-  ft: { label: "Full-time", groups: ["sell", "game", "event", "grade", "art", "plan"] }
+  pt: { label: "ชั่วคราว", groups: ["sell", "game"] },
+  ft: { label: "ประจำ", groups: ["sell", "game", "event", "grade", "art", "plan"] }
 };
 
-/** ทุกสกิลที่ตำแหน่งนี้ต้องประเมินต้องได้อย่างน้อยระดับนี้ (ร่าง) */
+/** ทุกสกิลที่ตำแหน่งนี้ต้องประเมินต้องได้อย่างน้อยระดับนี้ */
 export const TARGET_LEVEL = 2;
-/** Part-time พร้อมขึ้น Full-time: ผลงานรายเดือนอย่างน้อยเท่านี้ ติดกันกี่รอบล่าสุด (ร่าง) */
+/** ชั่วคราว พร้อมขึ้น ประจำ: ผลงานรายเดือนอย่างน้อยเท่านี้ ติดกันกี่รอบล่าสุด — ตามมาสเตอร์แพลน (มติ 22 พ.ย. 2569, เนมยืนยัน 80 แทน 90 เดิม, proposal P-088) */
 export const PT_PROMOTE_MONTHLY = { min: 80, rounds: 3 };
-/** Full-time พร้อมขึ้นหัวหน้ากะ: ระดับ 3 อย่างน้อยกี่สกิล ที่เหลือระดับ 2 (ร่าง) */
-export const FT_PROMOTE_LEVEL3 = 4;
+/** ประจำ พร้อมขึ้น ผู้จัดการสาขา: ต้องได้ระดับ 4 (ทำงานระดับผู้จัดการได้) ครบทุกสกิล — ล็อก 6 จาก 6 กลุ่ม ตามมาสเตอร์แพลน section 28 */
+export const MANAGER_PROMOTE_LEVEL = 4;
+export const MANAGER_PROMOTE_SKILLS = 6;
 
 /* ---------------- pure scoring (shared by page + tests) ---------------- */
 
@@ -274,15 +275,14 @@ export function promotionReadiness(pos: EvalPosition, scores: SkillScores, recen
     return {
       ready: skillOk && monthOk,
       known: true,
-      text: `พร้อมขึ้น Full-time: สกิล${skillOk ? "ถึงเป้าแล้ว" : "ยังไม่ถึงเป้า"} · ผลงาน ${PT_PROMOTE_MONTHLY.min}+ ${PT_PROMOTE_MONTHLY.rounds} รอบล่าสุด ${monthOk ? "ถึงแล้ว" : `ยังไม่ถึง (บันทึกไว้ ${last.length} รอบ)`}`
+      text: `พร้อมขึ้นประจำ: สกิล${skillOk ? "ถึงเป้าแล้ว" : "ยังไม่ถึงเป้า"} · ผลงาน ${PT_PROMOTE_MONTHLY.min}+ ${PT_PROMOTE_MONTHLY.rounds} รอบล่าสุด ${monthOk ? "ถึงแล้ว" : `ยังไม่ถึง (บันทึกไว้ ${last.length} รอบ)`}`
     };
   }
-  const n3 = levels.filter((l) => l >= 3).length;
-  const all2 = levels.every((l) => l >= 2);
+  const n4 = levels.filter((l) => l >= MANAGER_PROMOTE_LEVEL).length;
   return {
-    ready: n3 >= FT_PROMOTE_LEVEL3 && all2,
+    ready: n4 >= MANAGER_PROMOTE_SKILLS,
     known: true,
-    text: `พร้อมขึ้นหัวหน้ากะ: ระดับ 3 แล้ว ${n3} จาก ${FT_PROMOTE_LEVEL3} สกิลที่ต้องการ · ที่เหลือระดับ 2 ครบ ${all2 ? "ใช่" : "ยังไม่ครบ"}`
+    text: `พร้อมขึ้นผู้จัดการสาขา: ระดับ 4 แล้ว ${n4} จาก ${MANAGER_PROMOTE_SKILLS} สกิลที่ต้องการ (ครบทุกสกิล)`
   };
 }
 
