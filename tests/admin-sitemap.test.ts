@@ -24,9 +24,11 @@ function adminRoutes(dir: string, base = "/admin"): string[] {
 }
 
 const listed = new Set([...adminSections, staffPagesSection].flatMap((s) => s.links.map((l) => l.href)));
+// หน้าที่ซ่อนแล้ว (เข้าตรงก็ redirect กลับ /admin) — ไม่ต้องอยู่ในสารบัญ
+const retired = new Set(["/admin/skill-review"]);
 
 test("ทุกหน้า /admin/* อยู่ในสารบัญ", () => {
-  const missing = adminRoutes(join(process.cwd(), "app/(dashboard)/admin")).filter((route) => !listed.has(route));
+  const missing = adminRoutes(join(process.cwd(), "app/(dashboard)/admin")).filter((route) => !listed.has(route) && !retired.has(route));
   assert.deepEqual(missing, []);
 });
 
