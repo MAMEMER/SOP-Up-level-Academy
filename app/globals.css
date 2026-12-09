@@ -10271,3 +10271,19 @@ a.peer-review__tr:hover,
 .tg__gallery figcaption { display: grid; font-size: 0.8rem; min-width: 0; }
 .tg__gallery figcaption b, .tg__gallery figcaption span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tg__gallery figcaption span { color: var(--tg-soft); }
+
+/* หน้าตรวจงานลูกค้า Gold+ ของเจ้าของ (อ่านอย่างเดียว) */
+.gpr__stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+@media (min-width: 640px) { .gpr__stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.gpr__stat { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 0.4rem; padding: 0.55rem 0.7rem; border-radius: 12px; background: var(--tg-surface-2); color: var(--tg-soft); }
+.gpr__stat b { font-size: 1.35rem; line-height: 1.1; color: var(--color-ink, #2d3142); }
+.gpr__stat span { grid-column: 1 / -1; font-size: 0.8rem; }
+.gpr__stat.is-got { background: var(--tg-got-soft); color: var(--tg-got); }
+.gpr__stat.is-got b { color: var(--tg-got); }
+.gpr__stat.is-contacted { background: var(--tg-wait-soft); color: var(--tg-wait); }
+.gpr__stat.is-contacted b { color: var(--tg-wait); }
+.gpr__row { cursor: default; }
+.gpr__list { max-height: none; }
+.gpr__more { display: flex; gap: 0.4rem; padding-left: 52px; }
+.gpr__more img { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; }
+.gpr__entry { margin-bottom: 0.75rem; }

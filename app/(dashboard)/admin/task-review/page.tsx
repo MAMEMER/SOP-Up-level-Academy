@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ChevronRight, Users } from "lucide-react";
+import { ChevronRight, Images, Users } from "lucide-react";
 import { requireUser } from "../../../../lib/auth.ts";
 import { displayNameFor, employeeDirectory } from "../../../../lib/employee-directory.ts";
 import { branchConfigs } from "../../../../lib/store-config.ts";
@@ -35,6 +35,15 @@ export default async function TaskReviewPage() {
         </div>
         <Link href="/admin/projects" className="ti-btn ti-btn--soft">สั่งงานใหม่</Link>
       </header>
+
+      <Link href="/admin/task-review/gold-photos" className="ti-queue__item gpr__entry">
+        <Images size={18} aria-hidden />
+        <span>
+          <strong>ตรวจงานลูกค้า Gold+ (รวมรูป)</strong>
+          <small>ใครได้รูปแล้ว ใครทักแล้ว ใครไม่สะดวก ใครยังไม่ทัก · อ่านอย่างเดียว</small>
+        </span>
+        <ChevronRight size={18} aria-hidden />
+      </Link>
 
       {waitingAll.length ? (
         <section className="ti-queue">
