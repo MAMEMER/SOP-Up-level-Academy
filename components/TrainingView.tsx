@@ -313,7 +313,7 @@ export function TrainingView({ branch }: { branch: string }) {
       title: "ระบบ",
       items: [
         { id: "admin-websites", code: "WI-00", title: "เว็บที่ Admin Up Level ต้องใช้ทั้งหมด", time: "ภาพรวม · ใช้ตลอดการทำงาน" },
-        { id: "customer-event-switch", code: "WI-03", title: "ลูกค้าย้ายงาน / เลื่อนวัน / คูปองส่วนต่าง", time: "เมื่อมีแจ้งเตือน Telegram ว่ามีคนย้ายงาน" }
+        { id: "customer-event-switch", code: "WI-S1", title: "ลูกค้าย้ายงาน / เลื่อนวัน / คูปองส่วนต่าง", time: "เมื่อมีแจ้งเตือน Telegram ว่ามีคนย้ายงาน" }
       ]
     },
     {
@@ -877,7 +877,7 @@ export function TrainingView({ branch }: { branch: string }) {
           <div className="workflow-card-head">
             <span className="phase-icon">CS</span>
             <div>
-              <p className="eyebrow">WI-03 · ระบบหน้าร้าน</p>
+              <p className="eyebrow">WI-S1 · ระบบหน้าร้าน</p>
               <h3>ลูกค้าย้ายงาน / เลื่อนวัน / คูปองส่วนต่าง</h3>
             </div>
           </div>
@@ -900,7 +900,7 @@ export function TrainingView({ branch }: { branch: string }) {
                 <div className="wi-step-section">
                   <strong>1. เข้า "งานแข่งของฉัน"</strong>
                   <ol>
-                    <li><LinkifiedText text="รวมทุกงานที่ลูกค้าสมัคร วัน เวลา สาขา สถานะจ่ายเงิน และปุ่มดูโต๊ะ งานที่ยังไม่เริ่มจะมีปุ่ม \"เปลี่ยนงาน\" (หรือเปิดตรง /switch-event) https://guild.uplevelguild.com/my-events" /></li>
+                    <li><LinkifiedText text={"รวมทุกงานที่ลูกค้าสมัคร วัน เวลา สาขา สถานะจ่ายเงิน และปุ่มดูโต๊ะ งานที่ยังไม่เริ่มจะมีปุ่ม \"เปลี่ยนงาน\" (หรือเปิดตรง /switch-event) https://guild.uplevelguild.com/my-events"} /></li>
                   </ol>
                 </div>
                 <div className="wi-step-section">
@@ -932,13 +932,13 @@ export function TrainingView({ branch }: { branch: string }) {
                 <div className="wi-step-section">
                   <strong>ลูกค้า: ดูและใช้คูปอง</strong>
                   <ol>
-                    <li><LinkifiedText text="ย้ายเสร็จ ได้คูปองทันที ไม่ต้องรอแอดมิน เปิด https://guild.uplevelguild.com/vouchers (หรือเมนู ของฉัน) ที่ร้าน กด \"ใช้ที่ร้าน\" บนคูปอง ขึ้น QR ให้พนักงานสแกน ใช้ได้ 60 วัน ซื้อสินค้าในร้าน ไม่คืนเป็นเงินสด" /></li>
+                    <li><LinkifiedText text={"ย้ายเสร็จ ได้คูปองทันที ไม่ต้องรอแอดมิน เปิด https://guild.uplevelguild.com/vouchers (หรือเมนู ของฉัน) ที่ร้าน กด \"ใช้ที่ร้าน\" บนคูปอง ขึ้น QR ให้พนักงานสแกน ใช้ได้ 60 วัน ซื้อสินค้าในร้าน ไม่คืนเป็นเงินสด"} /></li>
                   </ol>
                 </div>
                 <div className="wi-step-section">
                   <strong>แอดมิน: สแกนคูปอง</strong>
                   <ol>
-                    <li><LinkifiedText text="เปิด https://guild.uplevelguild.com/admin/voucher กด \"เปิดกล้องสแกน QR\" สแกนจอลูกค้า (หรือพิมพ์รหัส V-xxxxxx แล้วกด ค้น) เช็คยอด บาท เจ้าของ วันหมดอายุ ใส่เลขบิลในหมายเหตุ แล้วกด \"ยืนยัน Redeem\"" /></li>
+                    <li><LinkifiedText text={"เปิด https://guild.uplevelguild.com/admin/voucher กด \"เปิดกล้องสแกน QR\" สแกนจอลูกค้า (หรือพิมพ์รหัส V-xxxxxx แล้วกด ค้น) เช็คยอด บาท เจ้าของ วันหมดอายุ ใส่เลขบิลในหมายเหตุ แล้วกด \"ยืนยัน Redeem\""} /></li>
                   </ol>
                 </div>
                 <div className="wi-step-section">
