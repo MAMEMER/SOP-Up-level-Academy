@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { adminDb, hasAdminCredentials } from "./firebase-admin.ts";
 import type { EvalAnswers, EvalPosition, SkillScores } from "./staff-eval-criteria.ts";
 
-// ผลแบบประเมิน Part-time / Full-time (/admin/staff-eval). เขียนด้วย service account
+// ผลแบบประเมิน ชั่วคราว / ประจำ (/admin/staff-eval). เขียนด้วย service account
 // เหมือน skill-review-store — ไม่ผูก KPI / เงินเดือน. 1 doc ต่อคนต่อรอบ: `${staffCode}__${round}`.
 
 export const STAFF_EVALS_COLLECTION = "sop_staff_evals";

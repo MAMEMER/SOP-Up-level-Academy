@@ -64,6 +64,13 @@ test("PT promotion needs skills at target and 3 monthly rounds of 80+", () => {
   assert.equal(promotionReadiness("pt", {}, [90, 90, 90]).known, false);
 });
 
+test("manager promotion needs level 4 on all 6 skill groups", () => {
+  const near = { sell: [4, 4, 2, 4, 4], "game-lor": [4, 4, 4, 4, 4], event: [4, 4, 4, 4, 4], grade: [4, 4, 4, 4, 4], art: [4, 4, 4, 4, 4, 4], plan: [4, 4, 4, 4, 4] };
+  assert.equal(promotionReadiness("ft", near, []).ready, false);
+  const full = { ...near, sell: [4, 4, 4, 4, 4] };
+  assert.equal(promotionReadiness("ft", full, []).ready, true);
+});
+
 test("sanitizers drop unknown ids and out-of-range values", () => {
   const a = sanitizeAnswers({ system: { att: 9, chk: 2, online: 0, stock: "na", svc: "na" }, observe: { greet: [true, "x"] }, gate: "yes" }, "pt");
   assert.deepEqual(a.system, { chk: 2, stock: "na" });

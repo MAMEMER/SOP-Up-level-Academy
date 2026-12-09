@@ -11,7 +11,7 @@ import {
 import { fetchStaffEvals, saveStaffEval, staffEvalId, type StaffEvalRecord } from "../../../../lib/staff-eval-store.ts";
 import { StaffEvalForm } from "../../../../components/StaffEvalForm.tsx";
 
-// แบบประเมินพนักงาน Part-time / Full-time (ร่าง 8 ธ.ค. 69) — เห็นเฉพาะแอดมิน.
+// แบบประเมินพนักงาน ชั่วคราว / ประจำ (ร่าง 8 ธ.ค. 69) — เห็นเฉพาะแอดมิน.
 // เกณฑ์ทั้งหมดอยู่ใน lib/staff-eval-criteria.ts · ไม่ผูก KPI / เงินเดือน.
 
 type PageProps = { searchParams?: Promise<{ staff?: string }> };
@@ -87,7 +87,7 @@ export default async function StaffEvalPage({ searchParams }: PageProps) {
       <section className="board-hero">
         <div>
           <p className="eyebrow">แบบประเมินพนักงาน · ร่าง 8 ธ.ค. 69</p>
-          <h2>ประเมิน Part-time และ Full-time</h2>
+          <h2>ประเมิน ชั่วคราว และ ประจำ</h2>
           <p>
             สองใบ: <b>ผลงานเดือนนี้</b> เต็ม 100 จากตัวเลขในระบบกับการสุ่มดูหน้าร้าน และ <b>สกิลติดตัว</b> ให้คะแนนทีละข้อย่อยตาม matrix
             ระดับที่ได้เก็บไว้กับน้องทุกรอบ ทุกข้อนับได้หรือติ๊กได้ · ยังไม่ผูก KPI และเงินเดือน
