@@ -48,6 +48,7 @@ export const staffGroups: NavGroup[] = [
       { href: "/leave-request", label: "ขอวันหยุด" },
       { href: "/work-guide", label: "คู่มืองานของฉัน" },
       { href: "/townhall", label: "สไลด์ Townhall" },
+      { href: "/meeting-notes", label: "บันทึกการประชุม" },
       { href: "/training", label: "คู่มืองาน" }
     ]
   }

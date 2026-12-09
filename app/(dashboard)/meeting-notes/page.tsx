@@ -2,7 +2,7 @@ import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { requireUser } from "../../../lib/auth.ts";
 import { listStaff } from "../../../lib/staff-store.ts";
-import { fetchMeetingNote, fetchMeetingNotes, saveMeetingNote } from "../../../lib/meeting-notes.ts";
+import { acknowledgeMeetingNote, fetchMeetingNotes } from "../../../lib/meeting-notes.ts";
 
 // บันทึกการประชุม — พนักงานทุกคนเห็นรายการเดียวกัน กดรับทราบทีละคน (เก็บด้วยอีเมลที่ล็อกอิน)
 // เพื่อให้แอดมินตามได้ว่าใครยังไม่อ่าน. สร้าง/แก้บันทึกทำที่ /admin/meeting-notes เท่านั้น.
@@ -21,17 +21,15 @@ async function acknowledgeAction(formData: FormData) {
   "use server";
   const user = await requireUser();
   if (user.isImpersonating) return;
-  const id = String(formData.get("id") || "");
-  const note = await fetchMeetingNote(id);
-  if (!note || note.acknowledgedBy.includes(user.email)) return;
-  await saveMeetingNote({ ...note, acknowledgedBy: [...note.acknowledgedBy, user.email] });
+  await acknowledgeMeetingNote(String(formData.get("id") || ""), user.email);
   revalidatePath("/meeting-notes");
+  revalidatePath("/admin/meeting-notes");
 }
 
 export default async function MeetingNotesPage() {
   const user = await requireUser();
   const [notes, staff] = await Promise.all([fetchMeetingNotes().catch(() => []), listStaff().catch(() => [])]);
-  const nameByEmail = new Map(staff.map((person) => [person.email, person.name]));
+  const nameByEmail = new Map(staff.map((person) => [person.email.toLowerCase(), person.name]));
 
   return (
     <main className="page">
@@ -48,7 +46,7 @@ export default async function MeetingNotesPage() {
         <section className="owner-ops__panel"><p className="owner-ops__empty">ยังไม่มีบันทึกการประชุม</p></section>
       ) : (
         notes.map((note) => {
-          const acknowledged = note.acknowledgedBy.includes(user.email);
+          const acknowledged = note.acknowledgedBy.includes(user.email.toLowerCase());
           return (
             <section className="owner-ops__panel" key={note.id}>
               <div className="section-heading">

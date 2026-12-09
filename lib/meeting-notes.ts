@@ -1,6 +1,7 @@
 import "server-only";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { FieldValue } from "firebase-admin/firestore";
 import { adminDb, hasAdminCredentials } from "./firebase-admin.ts";
 
 // บันทึกการประชุม — เจ้าของ/แอดมินบันทึกหัวข้อ วันที่ รายละเอียด แล้วพนักงานกดรับทราบทีละคน
@@ -74,6 +75,26 @@ export async function saveMeetingNote(note: MeetingNote): Promise<void> {
   }
   const notes = await readLocal();
   await writeLocal([...notes.filter((n) => n.id !== note.id), note]);
+}
+
+/** เพิ่มผู้รับทราบแบบ atomic (arrayUnion) — กดพร้อมกันหลายคนก็ไม่ทับกัน */
+export async function acknowledgeMeetingNote(id: string, email: string): Promise<void> {
+  const mode = storageMode();
+  if (mode === "unavailable") throw new Error("meeting_notes_storage_unavailable");
+  const clean = email.trim().toLowerCase();
+  if (!id || !clean) return;
+  if (mode === "firestore") {
+    const ref = adminDb().collection(MEETING_NOTES_COLLECTION).doc(id);
+    const doc = await ref.get();
+    if (!doc.exists) return;
+    await ref.update({ acknowledgedBy: FieldValue.arrayUnion(clean) });
+    return;
+  }
+  const notes = await readLocal();
+  const note = notes.find((n) => n.id === id);
+  if (!note || note.acknowledgedBy.includes(clean)) return;
+  note.acknowledgedBy = [...note.acknowledgedBy, clean];
+  await writeLocal(notes);
 }
 
 export function newMeetingNoteId(): string {

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "../../../../lib/auth.ts";
 import { listStaff } from "../../../../lib/staff-store.ts";
 import { formatWorkDate } from "../../../../lib/workflow-records.ts";
-import { fetchMeetingNote, fetchMeetingNotes, newMeetingNoteId, saveMeetingNote } from "../../../../lib/meeting-notes.ts";
+import { acknowledgeMeetingNote, fetchMeetingNotes, newMeetingNoteId, saveMeetingNote } from "../../../../lib/meeting-notes.ts";
 
 // สร้าง/ดูบันทึกการประชุม — เฉพาะแอดมิน. รายชื่อ "ยังไม่รับทราบ" คิดจากพนักงานที่ยัง active
 // และอยู่ในตารางกะ (onRoster || onSchedule) ตอนที่เปิดหน้า ไม่ใช่ ณ ตอนบันทึก.
@@ -46,13 +46,8 @@ async function acknowledgeForAction(formData: FormData) {
   const user = await requireUser();
   if (user.role !== "admin" || user.isImpersonating) redirect("/");
   const id = String(formData.get("id") || "");
-  const email = String(formData.get("email") || "").trim().toLowerCase();
-  const note = await fetchMeetingNote(id);
-  if (!note || !email || note.acknowledgedBy.includes(email)) {
-    revalidatePath("/admin/meeting-notes");
-    return;
-  }
-  await saveMeetingNote({ ...note, acknowledgedBy: [...note.acknowledgedBy, email] });
+  const email = String(formData.get("email") || "");
+  await acknowledgeMeetingNote(id, email);
   revalidatePath("/admin/meeting-notes");
   revalidatePath("/meeting-notes");
 }
@@ -89,8 +84,8 @@ export default async function AdminMeetingNotesPage({ searchParams }: { searchPa
           <p className="eyebrow">บันทึกใหม่</p>
           <h3>เพิ่มบันทึกการประชุม</h3>
         </div>
-        <form action={createAction} className="leave-request-form">
-          <label>
+        <form action={createAction} className="performance-input-form">
+          <label className="wide">
             หัวข้อ
             <input name="title" required maxLength={200} placeholder="เช่น ประชุมทีมประจำเดือน" />
           </label>
@@ -98,7 +93,7 @@ export default async function AdminMeetingNotesPage({ searchParams }: { searchPa
             วันที่
             <input type="date" name="date" required defaultValue={formatWorkDate()} />
           </label>
-          <label>
+          <label className="wide">
             รายละเอียด
             <textarea name="detail" required maxLength={4000} rows={5} placeholder="สรุปเนื้อหาที่ประชุม / สิ่งที่ต้องรับทราบ" />
           </label>
@@ -112,8 +107,9 @@ export default async function AdminMeetingNotesPage({ searchParams }: { searchPa
           <h3>{notes.length ? `${notes.length} รายการ` : "ยังไม่มีบันทึก"}</h3>
         </div>
         {notes.map((note) => {
-          const acknowledgedSet = new Set(note.acknowledgedBy);
-          const missing = required.filter((person) => !acknowledgedSet.has(person.email));
+          const acknowledgedSet = new Set(note.acknowledgedBy.map((email) => email.toLowerCase()));
+          const missing = required.filter((person) => !acknowledgedSet.has(person.email.toLowerCase()));
+          const done = required.length - missing.length;
           return (
             <div className="skill-review__row" key={note.id}>
               <div className="skill-review__head">
@@ -122,7 +118,7 @@ export default async function AdminMeetingNotesPage({ searchParams }: { searchPa
               </div>
               <p className="skill-review__criteria">{note.detail}</p>
               <small className="skill-review__meta">
-                รับทราบแล้ว {note.acknowledgedBy.length}/{required.length} คน
+                รับทราบแล้ว {done}/{required.length} คน
               </small>
               {missing.length ? (
                 <div className="skill-review__inline">
@@ -131,7 +127,7 @@ export default async function AdminMeetingNotesPage({ searchParams }: { searchPa
                     <form action={acknowledgeForAction} key={person.email}>
                       <input type="hidden" name="id" value={note.id} />
                       <input type="hidden" name="email" value={person.email} />
-                      <button type="submit" title="กดถ้าบอกเนม/แอดมินด้วยปากว่ารับทราบแล้ว แต่ยังไม่ได้กดเอง">
+                      <button type="submit" title="กดเมื่อพนักงานแจ้งด้วยปากว่ารับทราบแล้ว แต่ยังไม่ได้กดเอง">
                         {person.name} · รับทราบแทน
                       </button>
                     </form>
