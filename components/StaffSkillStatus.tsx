@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { radarPoint, radarPolygon, skillLevelLabels, type SkillStatusGroup, buildSkillStatus } from "../lib/skill-status.ts";
 
 // สเตตัส Hard / Soft skill ของพนักงานหนึ่งคน: กราฟเรดาร์ + แถบระดับรายตัวชี้วัด.
@@ -91,12 +90,12 @@ function SkillGroupPanel({ group }: { group: SkillStatusGroup }) {
   );
 }
 
-export function StaffSkillStatus({ staffCode, status }: { staffCode: string; status: ReturnType<typeof buildSkillStatus> }) {
+export function StaffSkillStatus({ status }: { staffCode: string; status: ReturnType<typeof buildSkillStatus> }) {
   return (
     <div className="skill-status">
       {status.hasData ? null : (
         <p className="skill-status__empty">
-          ยังไม่มีระดับที่ยืนยันแล้ว — <Link href={`/admin/skill-review?staff=${encodeURIComponent(staffCode)}`}>ไปประเมิน skill</Link>
+          ยังไม่มีระดับที่ยืนยันแล้ว
         </p>
       )}
       <div className="skill-status__grid">
