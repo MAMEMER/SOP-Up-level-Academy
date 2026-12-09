@@ -10,7 +10,7 @@ export async function MeetingNotesBanner({ email }: { email: string | null | und
   try {
     const clean = email.trim().toLowerCase();
     const notes = await fetchMeetingNotes();
-    const unread = notes.filter((note) => !note.acknowledgedBy.includes(clean));
+    const unread = notes.filter((note) => !(note.acknowledgedBy || []).includes(clean));
     if (unread.length === 0) return null;
     const latest = unread[0];
     return (

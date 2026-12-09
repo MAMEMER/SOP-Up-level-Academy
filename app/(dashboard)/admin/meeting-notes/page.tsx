@@ -38,6 +38,7 @@ async function createAction(formData: FormData) {
   });
   revalidatePath("/admin/meeting-notes");
   revalidatePath("/meeting-notes");
+  revalidatePath("/");
   redirect("/admin/meeting-notes?status=saved");
 }
 
@@ -50,6 +51,7 @@ async function acknowledgeForAction(formData: FormData) {
   await acknowledgeMeetingNote(id, email);
   revalidatePath("/admin/meeting-notes");
   revalidatePath("/meeting-notes");
+  revalidatePath("/");
 }
 
 const statusMessages: Record<string, { tone: "success" | "warning"; text: string }> = {
