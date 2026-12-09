@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, FolderOpen, Send } from "lucide-react";
 import { EvidencePhotosInput } from "./EvidencePhotosInput.tsx";
+import { WorkTargetBoard } from "./WorkTargetBoard.tsx";
 import { ProjectHandoverPanel } from "./ProjectHandoverPanel.tsx";
 import { DueLine, OwnerFeedback, ProgressLine, StateBadge, TaskTimeline, useDraft } from "./TaskInboxParts.tsx";
 import { displayNameFor, employeeDirectory } from "../lib/employee-directory.ts";
@@ -118,6 +119,8 @@ function InboxCard({
           <strong>งานเสร็จคือ</strong> {task.expectedResult}
         </p>
       ) : null}
+
+      {task.targets?.length ? <WorkTargetBoard project={task} readOnly={readOnly} /> : null}
 
       {fix ? <OwnerFeedback project={task} assignee={staffCode} /> : null}
       {daily ? <ProgressLine project={task} today={today} /> : null}

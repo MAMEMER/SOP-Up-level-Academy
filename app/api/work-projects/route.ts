@@ -30,6 +30,13 @@ import { fetchShiftAssignmentsForDate } from "../../../lib/shift-plan-server.ts"
 import type { ProjectReviewEntry, TaskSubmission, TrackMode } from "../../../lib/work-projects.ts";
 import { TRACK_MODES, amountDone, everyoneDone, lastSubmissionFor, trackModeOf, validateSubmission, validateTrack } from "../../../lib/task-inbox.ts";
 import { computeWorkDayDates } from "../../../lib/task-workdays-server.ts";
+import {
+  WORK_TARGETS_COLLECTION,
+  findTarget,
+  isTargetStatus,
+  targetDocId,
+  type TargetRecord
+} from "../../../lib/work-targets.ts";
 
 // Server route for งานแบบโปรเจกต์ (หลายวัน + ส่ง progress รายวัน). Same shape as
 // /api/work-tasks: session-verified, blocked while impersonating, Admin SDK does the write,
@@ -149,6 +156,13 @@ export async function GET(request: Request) {
         if (!id || id.includes("/")) return badRequest("missing_id");
         const snap = await db().collection(WORK_PROJECTS_COLLECTION).doc(id).get();
         return NextResponse.json({ project: snap.exists ? (snap.data() as WorkProject) : null });
+      }
+      // ── รายชื่อเป้าหมาย + สถานะรายคน (ใครได้รูปแล้ว) ─────────────────────────────
+      case "targetsFor": {
+        const id = (p.get("id") || "").trim();
+        if (!id || id.includes("/")) return badRequest("missing_id");
+        const snap = await db().collection(WORK_TARGETS_COLLECTION).where("projectId", "==", id).get();
+        return NextResponse.json({ records: snap.docs.map((d) => d.data() as TargetRecord) });
       }
       // ── ใครควรเป็นคนรับงานต่อ: คนที่ลงกะไว้ในวันถัดไป (ทั้งกะเปิดและกะปิด) ───────
       // ยังไม่ได้วางกะของวันนั้น → คืนลิสต์ว่าง แล้วให้ UI ถอยไปใช้รายชื่อทีมทั้งสาขา
@@ -408,6 +422,30 @@ export async function POST(request: Request) {
           ...(mode === "percent" && percent >= 100 && project.status === "active" ? { status: "done" as ProjectStatus } : {})
         });
         return NextResponse.json({ ok: true });
+      }
+
+      // ── ติ๊กสถานะ/แนบรูป ของคนหนึ่งในรายชื่อเป้าหมาย (ใครในทีมก็ทำแทนกันได้) ────────
+      case "setTarget": {
+        const id = docId(body.id);
+        if (!id) return badRequest("missing_id");
+        const project = await load(id);
+        if (project instanceof NextResponse) return project;
+        if (!isAdmin(user) && !project.assignees.includes(staffCode)) return forbidden();
+        const target = findTarget(project.targets, body.key);
+        if (!target) return badRequest("ไม่พบชื่อนี้ในรายชื่อของงาน");
+        if (!isTargetStatus(body.status)) return badRequest("สถานะไม่ถูกต้อง");
+        const images = safeUrls(body.images).slice(0, 6);
+        const record: TargetRecord = {
+          projectId: id,
+          key: target.key,
+          status: images.length ? "got" : body.status,
+          images,
+          note: str(body.note).trim().slice(0, 300),
+          by: staffCode || user.actualEmail,
+          at: nowIso
+        };
+        await db().collection(WORK_TARGETS_COLLECTION).doc(targetDocId(id, target.key)).set(record);
+        return NextResponse.json({ ok: true, record });
       }
 
       // ── ส่งงานสมบูรณ์ + หลักฐาน → หายจากหน้าแจ้งเตือน รอเจ้าของตรวจ ─────────────
