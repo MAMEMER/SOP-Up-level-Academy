@@ -10312,3 +10312,32 @@ a.peer-review__tr:hover,
   .slide-viewer__shell { border-radius: 12px; }
   .slide-viewer__nav { display: none; }
 }
+
+/* คลังข้อสอบ /admin/exam-bank — reuses the staff-eval tokens */
+.exam-bank__wrap { display: flex; flex-direction: column; gap: 12px; }
+.exam-bank__bar { position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 10px 0; background: var(--color-cream, #FAF7F2); border-bottom: 1px solid var(--se-line); }
+.exam-bank__bar select, .exam-bank__bar input, .exam-bank__editor input[type="text"], .exam-bank__prop input[type="text"] { min-height: 44px; font-size: 16px; padding: 8px 12px; border: 1px solid var(--se-line); border-radius: 10px; background: #fff; color: var(--se-ink); width: 100%; min-width: 0; font-family: inherit; }
+.exam-bank__search { grid-column: 1 / -1; display: flex; gap: 8px; }
+.exam-bank__stats { display: flex; flex-wrap: wrap; gap: 6px; }
+.exam-bank__stats span { background: #fff; border: 1px solid var(--se-line); border-radius: 999px; padding: 3px 11px; font-size: 0.85rem; color: var(--se-muted); }
+.exam-bank .staff-eval__btn { display: inline-flex; align-items: center; gap: 6px; }
+.exam-bank__ai { color: #5B4BB5; border-color: #D6D0F3; background: #F3F1FC; }
+.exam-bank__drop { color: var(--se-risk); border-color: #EFC9C3; }
+.exam-bank__q--drop { opacity: 0.6; background: var(--se-soft); }
+.exam-bank__meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 0.82rem; color: var(--se-muted); }
+.exam-bank__pill { background: var(--se-soft); color: var(--se-ink); padding: 2px 9px; border-radius: 999px; }
+.exam-bank__pill--drop { background: var(--se-risk-soft); color: var(--se-risk); }
+.exam-bank__pill--note { background: var(--se-warn-soft); color: var(--se-warn); }
+.exam-bank__text { margin: 0; font-size: 1.05rem; font-weight: 500; white-space: pre-wrap; }
+.exam-bank__choices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.exam-bank__choices li { padding: 6px 10px; border-radius: 8px; border: 1px solid transparent; }
+.exam-bank__choices li.is-right { background: var(--se-ok-soft); border-color: #BFE0CB; color: var(--se-ok); font-weight: 600; }
+.exam-bank__prop { border: 1px dashed #C9C0EF; background: #F7F5FE; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.exam-bank__editor { display: flex; flex-direction: column; gap: 10px; }
+.exam-bank__editor textarea { min-height: 64px; }
+.exam-bank__chrow { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 6px; align-items: center; }
+.exam-bank__chrow input[type="radio"] { width: 22px; height: 22px; justify-self: center; }
+.exam-bank__chrow .staff-eval__btn { padding: 0; justify-content: center; }
+.exam-bank__empty, .exam-bank__more { justify-content: center; text-align: center; }
+.exam-bank__toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--se-ink); color: #fff; padding: 10px 16px; border-radius: 10px; z-index: 50; max-width: 90vw; }
+@media (max-width: 600px) { .exam-bank__bar { grid-template-columns: 1fr 1fr; } .exam-bank__bar select:nth-child(3) { grid-column: 1 / -1; } }

@@ -1,0 +1,145 @@
+// คลังข้อสอบพนักงาน (/admin/exam-bank) — pure logic shared by the page, the store and tests.
+// แชมป์กับเนมแก้ข้อสอบร่วมกัน: แก้เอง · ให้ AI เขียนให้อ่านง่าย / ปรับช้อยส์ / ทำมาใหม่ · ไม่เอา · ย้อน.
+
+export const EXAM_CATS = [
+  "งานพื้นฐาน",
+  "งานขั้นสูง",
+  "สร้างรายได้",
+  "ทีมและการสื่อสาร",
+  "การใช้ระบบของร้าน",
+  "กติกาเกมพื้นฐาน (สอนลูกค้าให้เล่นเป็น)"
+] as const;
+
+export type QuestionType = "mc" | "essay";
+export type QuestionStatus = "use" | "drop";
+
+/** The editable part of a question — what a person or the AI changes. */
+export type QuestionBody = {
+  cat: string;
+  type: QuestionType;
+  topic: string;
+  text: string;
+  choices: string[];
+  /** index of the correct choice; -1 for essay */
+  answer: number;
+  explain: string;
+};
+
+export type ExamQuestion = QuestionBody & {
+  id: string;
+  status: QuestionStatus;
+  seq: number;
+  /** warning shown on the card, e.g. "ไฟล์เดิมไม่ได้ติ๊กเฉลย" — cleared on the next save */
+  note: string;
+  /** the body before the last change, for ย้อน */
+  prev?: QuestionBody;
+  by: string;
+  updatedAt: string;
+};
+
+export type SeedQuestion = QuestionBody & { id: string; note: string; seq: number };
+
+export type AiKind = "simple" | "choices" | "redo" | "add";
+
+const MAX_TEXT = 1500;
+const MAX_CHOICE = 400;
+const MAX_CHOICES = 6;
+
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+/** Cleans a body coming from the browser or the AI. Returns an error message instead of a body when it can't be saved. */
+export function sanitizeBody(raw: unknown): { ok: true; body: QuestionBody } | { ok: false; error: string } {
+  const src = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const type: QuestionType = src.type === "essay" ? "essay" : "mc";
+  const cat = str(src.cat, 80);
+  const text = str(src.text, MAX_TEXT);
+  if (!text) return { ok: false, error: "ใส่คำถามก่อน" };
+  if (!(EXAM_CATS as readonly string[]).includes(cat)) return { ok: false, error: "เลือกหมวดก่อน" };
+  let choices: string[] = [];
+  let answer = -1;
+  if (type === "mc") {
+    const rawChoices = Array.isArray(src.choices) ? src.choices : [];
+    const rawAnswer = typeof src.answer === "number" ? src.answer : Number(src.answer);
+    // drop blank choices but keep the answer pointing at the same choice
+    rawChoices.slice(0, MAX_CHOICES).forEach((c, i) => {
+      const v = str(c, MAX_CHOICE);
+      if (!v) return;
+      if (i === rawAnswer) answer = choices.length;
+      choices.push(v);
+    });
+    if (choices.length < 2) return { ok: false, error: "ปรนัยต้องมีช้อยส์อย่างน้อย 2 ข้อ" };
+    if (answer < 0) return { ok: false, error: "เลือกข้อที่ถูกก่อน (กดวงกลมหน้าช้อยส์)" };
+  }
+  return { ok: true, body: { cat, type, topic: str(src.topic, 80), text, choices, answer, explain: str(src.explain, MAX_TEXT) } };
+}
+
+export function bodyOf(q: QuestionBody): QuestionBody {
+  return { cat: q.cat, type: q.type, topic: q.topic || "", text: q.text, choices: [...(q.choices || [])], answer: q.answer ?? -1, explain: q.explain || "" };
+}
+
+export function newQuestionId(now = Date.now()): string {
+  return `u${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/* ---------------- AI ---------------- */
+
+export const AI_RULES = `คุณช่วยร้าน Up Level (ร้านการ์ดเกม Pokémon TCG, Lorcana, Riftbound มี 2 สาขา บางแค และเสนาเฟสท์) ทำข้อสอบพนักงานหน้าร้าน
+กฎ:
+- ภาษาไทยง่าย ประโยคสั้น อ่านครั้งเดียวเข้าใจ ใช้คำที่พนักงานใช้จริง ศัพท์เกมใช้ภาษาอังกฤษได้ถ้าคนในวงการใช้แบบนั้น
+- ข้อสอบเปิดหนังสือได้ เน้นเอาไปใช้จริงในงาน ไม่เน้นท่องจำ
+- สมาชิกของร้านเป็นแบบชำระเงิน ห้ามเขียนให้เข้าใจว่าสมาชิกไม่ต้องจ่าย
+- ห้ามใช้อีโมจิ ห้ามขึ้นต้นช้อยส์ด้วย ก. ข. ค. ง.
+- ปรนัย: 4 ช้อยส์ ถูก 1 ข้อ ช้อยส์ผิดต้องดูเป็นไปได้ ยาวใกล้กัน ห้ามมี "ถูกทุกข้อ" หรือ "ผิดทุกข้อ" สุ่มตำแหน่งข้อถูก
+- หมวดกติกาเกม: ถามแค่กฎพื้นฐานที่ต้องสอนลูกค้าจนเล่นเป็น ใช้คำที่ผู้เล่นเข้าใจ ไม่ถามรายละเอียดที่อ่านจากหน้าการ์ดได้ ถ้าไม่แน่ใจกฎข้อไหน ให้ถามกฎพื้นฐานที่แน่ใจแทน
+ตอบเป็น JSON อย่างเดียว ไม่มีข้อความอื่น รูปแบบ {"text":"คำถาม","choices":["..."],"answer":ตำแหน่งข้อถูกเริ่มที่0,"explain":"เหตุผลสั้นๆ"}
+ถ้าเป็นข้ออธิบาย ให้ choices เป็น [] answer เป็น -1 และ explain เป็นแนวคำตอบ`;
+
+const TASKS: Record<AiKind, string> = {
+  simple: "เขียนข้อนี้ใหม่ให้อ่านง่ายขึ้นและสั้นลง ความหมายและข้อที่ถูกเหมือนเดิม ปรับคำในช้อยส์ให้อ่านง่ายด้วย",
+  choices: "คงคำถามเดิม ปรับช้อยส์ผิดให้ดูเป็นไปได้จริงและยาวใกล้เคียงข้อถูก ข้อถูกยังถูกเหมือนเดิม",
+  redo: "ออกข้อใหม่แทนข้อนี้ เรื่องเดียวกันหรือใกล้เคียง ไม่ซ้ำคำถามเดิม",
+  add: "ออกข้อใหม่ 1 ข้อในหมวดที่กำหนด ไม่ซ้ำกับข้อที่มีอยู่แล้ว"
+};
+
+export const AI_LABEL: Record<AiKind, string> = { simple: "อ่านง่ายขึ้น", choices: "ปรับช้อยส์", redo: "ทำมาใหม่", add: "ข้อใหม่จาก AI" };
+
+export function buildAiPrompt(kind: AiKind, base: QuestionBody, hint: string, existing: string[] = []): string {
+  const parts = [AI_RULES, "", `งาน: ${TASKS[kind]}`];
+  if (kind === "add") {
+    parts.push(`หมวด: ${base.cat}${base.topic ? ` · หัวข้อ: ${base.topic}` : ""} · ประเภท: ${base.type === "mc" ? "ปรนัย" : "ข้ออธิบาย"}`);
+    if (existing.length) parts.push("ข้อที่มีอยู่แล้วในหมวดนี้:", ...existing.slice(0, 20).map((t) => `- ${t}`));
+  } else {
+    parts.push(`ข้อเดิม (JSON): ${JSON.stringify(bodyOf(base))}`);
+  }
+  if (hint.trim()) parts.push(`คำสั่งเพิ่มจากผู้ใช้: ${hint.trim().slice(0, 300)}`);
+  return parts.join("\n");
+}
+
+/** Pulls the JSON object out of the model's reply and validates it against the base question's type/category. */
+export function parseAiReply(reply: string, base: QuestionBody): { ok: true; body: QuestionBody } | { ok: false; error: string } {
+  const start = reply.indexOf("{");
+  const end = reply.lastIndexOf("}");
+  if (start < 0 || end <= start) return { ok: false, error: "AI ตอบรูปแบบไม่ถูก ลองอีกครั้ง" };
+  let obj: Record<string, unknown>;
+  try {
+    obj = JSON.parse(reply.slice(start, end + 1)) as Record<string, unknown>;
+  } catch {
+    return { ok: false, error: "AI ตอบรูปแบบไม่ถูก ลองอีกครั้ง" };
+  }
+  const res = sanitizeBody({ ...obj, cat: base.cat, type: base.type, topic: base.topic });
+  if (!res.ok) return { ok: false, error: `AI ตอบไม่ครบ (${res.error}) ลองอีกครั้ง` };
+  return res;
+}
+
+/** Plain-text export of the questions, for pasting into Google Forms or a document. */
+export function exportText(list: QuestionBody[]): string {
+  const L = "กขคงจฉ";
+  return list
+    .map((q, i) => {
+      const lines = [`${i + 1}. ${q.text}`];
+      if (q.type === "mc") q.choices.forEach((c, k) => lines.push(`   ${L[k]}. ${c}${k === q.answer ? "  [ถูก]" : ""}`));
+      if (q.explain) lines.push(`   (${q.type === "mc" ? "เหตุผล" : "แนวคำตอบ"}: ${q.explain})`);
+      return lines.join("\n");
+    })
+    .join("\n\n");
+}

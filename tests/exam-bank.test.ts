@@ -1,0 +1,54 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { buildAiPrompt, exportText, parseAiReply, sanitizeBody, type QuestionBody } from "../lib/exam-bank.ts";
+import { examBankSeed } from "../lib/exam-bank-seed.ts";
+
+const base: QuestionBody = { cat: "งานพื้นฐาน", type: "mc", topic: "", text: "ถาม", choices: ["ก", "ข", "ค", "ง"], answer: 1, explain: "" };
+
+test("sanitizeBody keeps the answer on the same choice when blanks are dropped", () => {
+  const res = sanitizeBody({ ...base, choices: ["", "ถูก", "", "ผิด"], answer: 1 });
+  assert.ok(res.ok);
+  if (res.ok) {
+    assert.deepEqual(res.body.choices, ["ถูก", "ผิด"]);
+    assert.equal(res.body.answer, 0);
+  }
+});
+
+test("sanitizeBody refuses a multiple-choice question with no correct answer or an unknown category", () => {
+  assert.equal(sanitizeBody({ ...base, answer: -1 }).ok, false);
+  assert.equal(sanitizeBody({ ...base, cat: "ไม่มีหมวดนี้" }).ok, false);
+  assert.equal(sanitizeBody({ ...base, text: "  " }).ok, false);
+});
+
+test("essay questions drop choices", () => {
+  const res = sanitizeBody({ ...base, type: "essay", choices: ["x", "y"], answer: 0 });
+  assert.ok(res.ok && res.body.choices.length === 0 && res.body.answer === -1);
+});
+
+test("parseAiReply pulls JSON out of extra text and keeps the base category/type", () => {
+  const reply = 'นี่คือข้อใหม่\n{"text":"ใหม่","choices":["a","b","c","d"],"answer":2,"explain":"เพราะ"}';
+  const res = parseAiReply(reply, base);
+  assert.ok(res.ok);
+  if (res.ok) {
+    assert.equal(res.body.cat, base.cat);
+    assert.equal(res.body.answer, 2);
+  }
+  assert.equal(parseAiReply("ไม่มี json", base).ok, false);
+  assert.equal(parseAiReply('{"text":"x","choices":["a","b"],"answer":5}', base).ok, false);
+});
+
+test("AI prompt carries the membership rule and the user's hint", () => {
+  const p = buildAiPrompt("simple", base, "สั้นลง");
+  assert.match(p, /สมาชิกของร้านเป็นแบบชำระเงิน/);
+  assert.match(p, /สั้นลง/);
+});
+
+test("seed: 257 questions, unique ids, every one passes sanitize", () => {
+  assert.equal(examBankSeed.length, 257);
+  assert.equal(new Set(examBankSeed.map((q) => q.id)).size, 257);
+  for (const q of examBankSeed) assert.ok(sanitizeBody(q).ok, `${q.id} ${q.text}`);
+});
+
+test("exportText marks the right answer", () => {
+  assert.match(exportText([base]), /ข\. ข {2}\[ถูก\]/);
+});
