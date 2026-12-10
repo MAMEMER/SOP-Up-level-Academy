@@ -19,17 +19,19 @@ import { ExamBank } from "../../../../components/ExamBank.tsx";
 export type BankResult = { ok: true; question: ExamQuestion } | { ok: false; error: string };
 export type AiResult = { ok: true; body: QuestionBody } | { ok: false; error: string };
 
-async function editor() {
+type Editor = { ok: true; by: string } | { ok: false; error: string };
+
+async function editor(): Promise<Editor> {
   const user = await requireUser();
-  if (user.role !== "admin") return { error: "เฉพาะแอดมิน" } as const;
-  if (!canWrite(user)) return { error: "กำลังดูในมุมคนอื่น บันทึกไม่ได้" } as const;
-  return { by: user.actualName || user.actualEmail } as const;
+  if (user.role !== "admin") return { ok: false, error: "เฉพาะแอดมิน" };
+  if (!canWrite(user)) return { ok: false, error: "กำลังดูในมุมคนอื่น บันทึกไม่ได้" };
+  return { ok: true, by: user.actualName || user.actualEmail || "แอดมิน" };
 }
 
 async function saveAction(id: string | null, payload: string): Promise<BankResult> {
   "use server";
   const who = await editor();
-  if ("error" in who) return { ok: false, error: who.error };
+  if (!who.ok) return { ok: false, error: who.error };
   let raw: unknown;
   try {
     raw = JSON.parse(payload);
@@ -55,7 +57,7 @@ async function saveAction(id: string | null, payload: string): Promise<BankResul
 async function statusAction(id: string, status: "use" | "drop"): Promise<BankResult> {
   "use server";
   const who = await editor();
-  if ("error" in who) return { ok: false, error: who.error };
+  if (!who.ok) return { ok: false, error: who.error };
   try {
     const cur = await fetchQuestion(id);
     if (!cur) return { ok: false, error: "ไม่พบข้อนี้" };
@@ -70,7 +72,7 @@ async function statusAction(id: string, status: "use" | "drop"): Promise<BankRes
 async function undoAction(id: string): Promise<BankResult> {
   "use server";
   const who = await editor();
-  if ("error" in who) return { ok: false, error: who.error };
+  if (!who.ok) return { ok: false, error: who.error };
   try {
     const cur = await fetchQuestion(id);
     if (!cur?.prev) return { ok: false, error: "ไม่มีฉบับก่อนหน้าให้ย้อน" };
@@ -85,7 +87,7 @@ async function undoAction(id: string): Promise<BankResult> {
 async function importAction(): Promise<{ ok: true; added: number; questions: ExamQuestion[] } | { ok: false; error: string }> {
   "use server";
   const who = await editor();
-  if ("error" in who) return { ok: false, error: who.error };
+  if (!who.ok) return { ok: false, error: who.error };
   try {
     const added = await importSeed(who.by);
     return { ok: true, added, questions: await fetchQuestions() };
@@ -107,7 +109,7 @@ function aiLimited(key: string): boolean {
 async function aiAction(kind: AiKind, basePayload: string, hint: string): Promise<AiResult> {
   "use server";
   const who = await editor();
-  if ("error" in who) return { ok: false, error: who.error };
+  if (!who.ok) return { ok: false, error: who.error };
   if (!["simple", "choices", "redo", "add"].includes(kind)) return { ok: false, error: "คำสั่งไม่ถูกต้อง" };
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) return { ok: false, error: "ยังไม่ได้ตั้งค่า AI บนเซิร์ฟเวอร์" };
