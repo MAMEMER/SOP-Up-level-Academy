@@ -191,7 +191,8 @@ const worksheetFor = (id: string): string | undefined => {
     "mc-script",
     "orientation-day",
     "mentor-trainee-day",
-    "customer-event-switch"
+    "customer-event-switch",
+    "staff-eval"
   ];
   return known.includes(id) ? `/training/worksheets/${id}.jpg` : undefined;
 };
@@ -313,7 +314,8 @@ export function TrainingView({ branch }: { branch: string }) {
       title: "ระบบ",
       items: [
         { id: "admin-websites", code: "WI-00", title: "เว็บที่ Admin Up Level ต้องใช้ทั้งหมด", time: "ภาพรวม · ใช้ตลอดการทำงาน" },
-        { id: "customer-event-switch", code: "WI-S1", title: "ลูกค้าย้ายงาน / เลื่อนวัน / คูปองส่วนต่าง", time: "เมื่อมีแจ้งเตือน Telegram ว่ามีคนย้ายงาน" }
+        { id: "customer-event-switch", code: "WI-S1", title: "ลูกค้าย้ายงาน / เลื่อนวัน / คูปองส่วนต่าง", time: "เมื่อมีแจ้งเตือน Telegram ว่ามีคนย้ายงาน" },
+        { id: "staff-eval", code: "WI-S2", title: "แบบประเมินพนักงาน ชั่วคราว / ประจำ", time: "เฉพาะแอดมิน · ทุกรอบเดือน" }
       ]
     },
     {
@@ -982,6 +984,98 @@ export function TrainingView({ branch }: { branch: string }) {
               <div>
                 <h4>สิ่งที่ต้องระวัง</h4>
                 <p>ห้ามคืนเงินสดส่วนต่างหรือคูปองให้ลูกค้า ห้ามย้ายงานให้ลูกค้าหลังงานเดิมเริ่มไปแล้วโดยไม่ได้รับอนุมัติพิเศษ ห้ามลืมย้ายชื่อในบอร์ด/ชีตหลังลูกค้าย้ายงานเอง ห้ามกด Redeem คูปองโดยไม่เช็ควันหมดอายุหรือยอด ย้ายได้ไม่จำกัดครั้งแต่ต้องกดก่อนงานเดิมเริ่มเท่านั้น</p>
+              </div>
+            </section>
+          </div>
+        </article>
+
+        <article id="staff-eval" hidden={openId !== "staff-eval"} className="training-card wi-manual phase-stock">
+          <div className="workflow-card-head">
+            <span className="phase-icon">SE</span>
+            <div>
+              <p className="eyebrow">WI-S2 · เฉพาะแอดมิน</p>
+              <h3>แบบประเมินพนักงาน ชั่วคราว / ประจำ</h3>
+            </div>
+          </div>
+
+          <div className="wi-content">
+            <section className="wi-summary-grid">
+              <div>
+                <h4>วัตถุประสงค์</h4>
+                <p>ประเมินพนักงานชั่วคราวและประจำทุกรอบเดือน เป็นเกณฑ์ประกอบการสอนงานและเลื่อนขั้น (ยังไม่ผูก KPI / เงินเดือน) เกณฑ์ทั้งหมดแก้ได้ไฟล์เดียวที่ lib/staff-eval-criteria.ts</p>
+              </div>
+              <div>
+                <h4>ขอบเขต / เวลา</h4>
+                <p>เฉพาะแอดมิน (role admin) · ทำทุกรอบเดือนที่ /admin/staff-eval</p>
+              </div>
+            </section>
+
+            <section>
+              <h4>ใบ 1: ผลงานเดือนนี้ (เต็ม 100)</h4>
+              <div className="wi-step-list">
+                <div className="wi-step-section">
+                  <strong>1. เลือกพนักงาน + รอบเดือน</strong>
+                  <ol>
+                    <li><LinkifiedText text={"เปิด https://sop.uplevelguild.com/admin/staff-eval เลือกชื่อพนักงานและรอบเดือนที่จะประเมิน"} /></li>
+                  </ol>
+                </div>
+                <div className="wi-step-section">
+                  <strong>2. ส่วน ก: ตัวเลขจากระบบ (50 คะแนน)</strong>
+                  <ol>
+                    <li>เลือกช่องตามตัวเลขจริงในระบบ เช่น มาสาย เช็คลิสต์เปิด-ปิดร้าน นับสต็อก งานที่มอบหมาย เสียงลูกค้า (ประจำเพิ่มออเดอร์ออนไลน์ + ปิดงานอีเวนต์)</li>
+                  </ol>
+                </div>
+                <div className="wi-step-section">
+                  <strong>3. ส่วน ข: สุ่มดูหน้าร้านจริง (50 คะแนน)</strong>
+                  <ol>
+                    <li>ต้องยืนสังเกตหน้าร้านจริงก่อนติ๊ก ห้ามเดา ติ๊กทีละข้อย่อย 4 ข้อต่อหัวข้อ เช่น ต้อนรับลูกค้า คิดเงินออกบิล หน้าร้านพร้อมขาย ดูแลโซนเล่น ส่งต่อกะ</li>
+                  </ol>
+                </div>
+                <div className="wi-step-section">
+                  <strong>4. ดูเกรดรวม</strong>
+                  <ol>
+                    <li>กรอกครบทุกข้อ ระบบถึงจะคิดคะแนนรวมและเกรดให้ (ดีมาก/ดี/ผ่าน/ต้องปรับ/คุยและวางแผนแก้ทันที) มีช่อง "ไม่ผ่านจรรยาบรรณ" ให้กดแยก ส่งผู้บริหารทันทีโดยคะแนนเป็น 0</li>
+                  </ol>
+                </div>
+              </div>
+            </section>
+
+            <section>
+              <h4>ใบ 2: สกิลติดตัว + เช็คพร้อมเลื่อนขั้น</h4>
+              <div className="wi-step-list">
+                <div className="wi-step-section">
+                  <strong>5. ให้คะแนนสกิลทีละข้อย่อย (1–4)</strong>
+                  <ol>
+                    <li>ตามสถานการณ์จำลอง/ข้อสอบของแต่ละสกิล (การขาย ความรู้เกม ดำเนินอีเวนต์ ประเมินการ์ด งานสร้างสรรค์ วางแผนสินค้า) ห้ามสลับลำดับข้อย่อย เพราะคะแนนเก่าเก็บอิงตามลำดับเดิม</li>
+                  </ol>
+                </div>
+                <div className="wi-step-section">
+                  <strong>6. ดูระดับสกิลที่ระบบสรุปให้</strong>
+                  <ol>
+                    <li>ระบบคิดระดับ 1–4 ให้เองจากคะแนนข้อย่อย และชี้ 3 ข้อที่ควรฝึกก่อน ระดับ 2 คือเป้าขั้นต่ำของทุกสกิลที่ตำแหน่งนั้นต้องใช้</li>
+                  </ol>
+                </div>
+                <div className="wi-step-section">
+                  <strong>7. เช็คความพร้อมเลื่อนขั้น</strong>
+                  <ol>
+                    <li>ชั่วคราว → ประจำ: สกิลถึงระดับ 2 ครบ และผลงานเดือนนี้ 80 ขึ้นไปติดกัน 3 รอบล่าสุด</li>
+                    <li>ประจำ → ผู้จัดการสาขา: ระดับ 4 ครบทั้ง 6 กลุ่มสกิล</li>
+                  </ol>
+                </div>
+              </div>
+            </section>
+
+            <section className="wi-summary-grid">
+              <div>
+                <h4>จุดตรวจความเข้าใจ</h4>
+                <ul>
+                  <li>กรอกครบทั้ง 2 ใบและกดบันทึกทุกรอบเดือน ไม่ปล่อยค้าง</li>
+                  <li>บอกได้ว่าพนักงานคนนี้พร้อมเลื่อนขั้นหรือยัง จากเกณฑ์ที่ระบบสรุป</li>
+                </ul>
+              </div>
+              <div>
+                <h4>สิ่งที่ต้องระวัง</h4>
+                <p>ห้ามเอาผลประเมินนี้ไปตัดสินเงินเดือนหรือ KPI ตอนนี้ (ยังไม่ผูกกัน) ห้ามติ๊กส่วน ข โดยไม่ได้ดูหน้าร้านจริง ห้ามสลับลำดับข้อย่อยของสกิลหรือแก้ id ในไฟล์เกณฑ์ ห้ามประเมินไม่ครบแล้วปล่อยค้างข้ามรอบเดือน</p>
               </div>
             </section>
           </div>
