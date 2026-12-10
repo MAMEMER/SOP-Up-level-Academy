@@ -1,0 +1,182 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { canWrite, requireUser } from "../../../../lib/auth.ts";
+import {
+  bodyOf,
+  buildAiPrompt,
+  newQuestionId,
+  parseAiReply,
+  sanitizeBody,
+  type AiKind,
+  type ExamQuestion,
+  type QuestionBody
+} from "../../../../lib/exam-bank.ts";
+import { fetchQuestion, fetchQuestions, importSeed, saveQuestion } from "../../../../lib/exam-bank-store.ts";
+import { ExamBank } from "../../../../components/ExamBank.tsx";
+
+// คลังข้อสอบพนักงาน — แชมป์กับเนมแก้ร่วมกัน. เห็นเฉพาะแอดมิน. ไม่ผูก KPI / เงินเดือน.
+
+export type BankResult = { ok: true; question: ExamQuestion } | { ok: false; error: string };
+export type AiResult = { ok: true; body: QuestionBody } | { ok: false; error: string };
+
+async function editor() {
+  const user = await requireUser();
+  if (user.role !== "admin") return { error: "เฉพาะแอดมิน" } as const;
+  if (!canWrite(user)) return { error: "กำลังดูในมุมคนอื่น บันทึกไม่ได้" } as const;
+  return { by: user.actualName || user.actualEmail } as const;
+}
+
+async function saveAction(id: string | null, payload: string): Promise<BankResult> {
+  "use server";
+  const who = await editor();
+  if ("error" in who) return { ok: false, error: who.error };
+  let raw: unknown;
+  try {
+    raw = JSON.parse(payload);
+  } catch {
+    return { ok: false, error: "ข้อมูลไม่ถูกต้อง" };
+  }
+  const res = sanitizeBody(raw);
+  if (!res.ok) return res;
+  const now = new Date().toISOString();
+  try {
+    const cur = id ? await fetchQuestion(id) : null;
+    if (id && !cur) return { ok: false, error: "ไม่พบข้อนี้ อาจถูกลบไปแล้ว" };
+    const question: ExamQuestion = cur
+      ? { ...cur, ...res.body, note: "", prev: bodyOf(cur), by: who.by, updatedAt: now }
+      : { ...res.body, id: newQuestionId(), status: "use", seq: Date.now(), note: "", by: who.by, updatedAt: now };
+    await saveQuestion(question);
+    return { ok: true, question };
+  } catch {
+    return { ok: false, error: "บันทึกไม่สำเร็จ ลองอีกครั้ง" };
+  }
+}
+
+async function statusAction(id: string, status: "use" | "drop"): Promise<BankResult> {
+  "use server";
+  const who = await editor();
+  if ("error" in who) return { ok: false, error: who.error };
+  try {
+    const cur = await fetchQuestion(id);
+    if (!cur) return { ok: false, error: "ไม่พบข้อนี้" };
+    const question: ExamQuestion = { ...cur, status: status === "drop" ? "drop" : "use", by: who.by, updatedAt: new Date().toISOString() };
+    await saveQuestion(question);
+    return { ok: true, question };
+  } catch {
+    return { ok: false, error: "บันทึกไม่สำเร็จ ลองอีกครั้ง" };
+  }
+}
+
+async function undoAction(id: string): Promise<BankResult> {
+  "use server";
+  const who = await editor();
+  if ("error" in who) return { ok: false, error: who.error };
+  try {
+    const cur = await fetchQuestion(id);
+    if (!cur?.prev) return { ok: false, error: "ไม่มีฉบับก่อนหน้าให้ย้อน" };
+    const question: ExamQuestion = { ...cur, ...cur.prev, prev: bodyOf(cur), note: "", by: who.by, updatedAt: new Date().toISOString() };
+    await saveQuestion(question);
+    return { ok: true, question };
+  } catch {
+    return { ok: false, error: "ย้อนไม่สำเร็จ ลองอีกครั้ง" };
+  }
+}
+
+async function importAction(): Promise<{ ok: true; added: number; questions: ExamQuestion[] } | { ok: false; error: string }> {
+  "use server";
+  const who = await editor();
+  if ("error" in who) return { ok: false, error: who.error };
+  try {
+    const added = await importSeed(who.by);
+    return { ok: true, added, questions: await fetchQuestions() };
+  } catch {
+    return { ok: false, error: "นำเข้าไม่สำเร็จ ลองอีกครั้ง" };
+  }
+}
+
+// AI calls cost money: admin-only, and capped per person per 10 minutes on each server instance.
+const aiHits = new Map<string, number[]>();
+function aiLimited(key: string): boolean {
+  const now = Date.now();
+  const recent = (aiHits.get(key) ?? []).filter((t) => now - t < 10 * 60 * 1000);
+  recent.push(now);
+  aiHits.set(key, recent);
+  return recent.length > 40;
+}
+
+async function aiAction(kind: AiKind, basePayload: string, hint: string): Promise<AiResult> {
+  "use server";
+  const who = await editor();
+  if ("error" in who) return { ok: false, error: who.error };
+  if (!["simple", "choices", "redo", "add"].includes(kind)) return { ok: false, error: "คำสั่งไม่ถูกต้อง" };
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) return { ok: false, error: "ยังไม่ได้ตั้งค่า AI บนเซิร์ฟเวอร์" };
+  if (aiLimited(who.by)) return { ok: false, error: "ใช้ AI ถี่เกิน รอสักครู่แล้วลองใหม่" };
+  let raw: Record<string, unknown>;
+  try {
+    raw = JSON.parse(basePayload) as Record<string, unknown>;
+  } catch {
+    return { ok: false, error: "ข้อมูลไม่ถูกต้อง" };
+  }
+  const base: QuestionBody = {
+    cat: String(raw.cat || ""),
+    type: raw.type === "essay" ? "essay" : "mc",
+    topic: String(raw.topic || "").slice(0, 80),
+    text: String(raw.text || "").slice(0, 1500),
+    choices: Array.isArray(raw.choices) ? raw.choices.map(String).slice(0, 6) : [],
+    answer: Number(raw.answer ?? -1),
+    explain: String(raw.explain || "").slice(0, 1500)
+  };
+  let existing: string[] = [];
+  if (kind === "add") {
+    existing = (await fetchQuestions().catch(() => []))
+      .filter((q) => q.cat === base.cat && q.status !== "drop")
+      .slice(-20)
+      .map((q) => q.text);
+  }
+  try {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({
+        model: "claude-sonnet-5-5",
+        max_tokens: 1200,
+        messages: [{ role: "user", content: buildAiPrompt(kind, base, String(hint || ""), existing) }]
+      })
+    });
+    if (!res.ok) return { ok: false, error: "AI ใช้ไม่ได้ตอนนี้ ลองใหม่อีกครั้ง" };
+    const data = (await res.json()) as { content?: { type: string; text?: string }[] };
+    const text = (data.content || []).filter((c) => c.type === "text").map((c) => c.text || "").join("");
+    return parseAiReply(text, base);
+  } catch {
+    return { ok: false, error: "AI ใช้ไม่ได้ตอนนี้ ลองใหม่อีกครั้ง" };
+  }
+}
+
+export default async function ExamBankPage() {
+  const user = await requireUser();
+  if (user.role !== "admin") redirect("/");
+  const questions = await fetchQuestions().catch(() => []);
+
+  return (
+    <main className="page staff-eval exam-bank">
+      <Link href="/" className="back-link">← กลับ Dashboard</Link>
+      <section className="board-hero">
+        <div>
+          <p className="eyebrow">คลังข้อสอบพนักงาน</p>
+          <h2>คลังข้อสอบ</h2>
+          <p>แก้ข้อสอบร่วมกันได้ ทุกการแก้บันทึกเข้าระบบทันที · พิมพ์แก้เอง หรือให้ AI ช่วยเขียนให้อ่านง่าย ปรับช้อยส์ ทำข้อใหม่ · AI จะโชว์ร่างก่อนเสมอ กด "ใช้อันนี้" ถึงจะบันทึก</p>
+        </div>
+      </section>
+      <ExamBank
+        initial={questions}
+        canSave={canWrite(user)}
+        save={saveAction}
+        setStatus={statusAction}
+        undo={undoAction}
+        importSeed={importAction}
+        ai={aiAction}
+      />
+    </main>
+  );
+}

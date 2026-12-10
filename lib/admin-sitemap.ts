@@ -96,6 +96,7 @@ export const adminSections: SiteSection[] = [
       { href: "/admin/kpi-v2", label: "คะแนน KPI รายเดือน", detail: "คะแนนรายหมวดและตำแหน่งพนักงาน", keywords: "kpi คะแนน รายเดือน" },
       { href: "/admin/peer-review", label: "ผลประเมิน 360 (KPI ใหม่)", detail: "ค2 · คะแนนทีมเวิร์กรายเดือน ใครประเมินใคร ตัวอย่างที่เขียน", keywords: "360 ทีมเวิร์ก เพื่อนประเมิน peer kpi ใหม่" },
       { href: "/admin/staff-eval", label: "แบบประเมินพนักงาน PT / FT (ร่าง)", detail: "ผลงานเดือนนี้ 100 คะแนน + สกิลติดตัวทีละข้อย่อย · บอกขั้นต่อไปที่ต้องฝึก (ไม่ผูก KPI)", keywords: "ประเมิน แบบประเมิน rubric part-time full-time พาร์ทไทม์ สกิล evaluation" },
+      { href: "/admin/exam-bank", label: "คลังข้อสอบพนักงาน", detail: "แก้ข้อสอบร่วมกัน · แก้เอง หรือให้ AI เขียนให้อ่านง่าย ปรับช้อยส์ ทำข้อใหม่ · คัดลอกชุดไปใช้", keywords: "ข้อสอบ คลังข้อสอบ exam quiz แบบทดสอบ question bank สอบพนักงาน" },
       { href: "/admin/checklist-audit", label: "สุ่มตรวจ Checklist", detail: "ติ๊กว่าทำแต่ไม่ได้ทำ — หัก 10 คะแนน + ธง coach", keywords: "audit" },
       { href: "/admin/payroll", label: "เงินเดือนพนักงาน", detail: "ประจำ / พาร์ทไทม์ · OT · ปรับบวก-ลบพร้อมเหตุผล · เลิกหักตามคะแนนตั้งแต่ พ.ย. 2569", ownerOnly: true, keywords: "payroll เงินเดือน ค่าแรง ot โอที" },
       { href: "/admin/man-hours", label: "ภาระงานพนักงาน (man-hour)", detail: "แต่ละงานใช้กี่นาที · ทำครบแล้วว่างไหม หนักไหม รายคน/รายวัน", ownerOnly: true, keywords: "man hour ชั่วโมงงาน เวลาว่าง งานหนัก workload" },
