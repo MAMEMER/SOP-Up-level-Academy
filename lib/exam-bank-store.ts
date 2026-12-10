@@ -2,8 +2,7 @@ import "server-only";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { adminDb, hasAdminCredentials } from "./firebase-admin.ts";
-import type { ExamQuestion } from "./exam-bank.ts";
-import { examBankSeed } from "./exam-bank-seed.ts";
+import type { ExamQuestion, SeedQuestion } from "./exam-bank.ts";
 
 // คลังข้อสอบ (/admin/exam-bank). เขียนด้วย service account เหมือน staff-eval-store — 1 doc ต่อข้อ.
 // ไม่ผูก KPI / เงินเดือน.
@@ -69,6 +68,8 @@ export async function saveQuestion(q: ExamQuestion): Promise<void> {
 export async function importSeed(by: string): Promise<number> {
   const mode = storageMode();
   if (mode === "unavailable") throw new Error("exam_bank_storage_unavailable");
+  // ข้อสอบชุดแรก 257 ข้อ (ไฟล์ข้อสอบ 200 + การใช้ระบบ 32 + กติกาเกมพื้นฐาน 25, 10 ธ.ค. 69) — โหลดตอนกดนำเข้าเท่านั้น
+  const examBankSeed = (await import("./exam-bank-seed.json")).default as SeedQuestion[];
   const existing = new Set((await fetchQuestions()).map((q) => q.id));
   const now = new Date().toISOString();
   const fresh: ExamQuestion[] = examBankSeed

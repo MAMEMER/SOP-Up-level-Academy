@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildAiPrompt, exportText, parseAiReply, sanitizeBody, type QuestionBody } from "../lib/exam-bank.ts";
-import { examBankSeed } from "../lib/exam-bank-seed.ts";
+import { readFileSync } from "node:fs";
+const examBankSeed = JSON.parse(readFileSync(new URL("../lib/exam-bank-seed.json", import.meta.url), "utf8")) as (QuestionBody & { id: string })[];
 
 const base: QuestionBody = { cat: "งานพื้นฐาน", type: "mc", topic: "", text: "ถาม", choices: ["ก", "ข", "ค", "ง"], answer: 1, explain: "" };
 
