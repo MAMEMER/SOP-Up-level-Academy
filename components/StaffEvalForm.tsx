@@ -62,13 +62,23 @@ function LevelTag({ r }: { r: SkillResult }) {
   return <span className="staff-eval__lv">–</span>;
 }
 
+/** ผลสอบข้อเขียนออนไลน์ที่ตรวจแล้ว — แสดงอย่างเดียว ไม่เข้าคะแนนประเมิน */
+export type ExamResultRow = { setId: string; title: string; date: string; percent: number; raw: number; max: number; href: string };
+
+function examDate(iso: string) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "2-digit", timeZone: "Asia/Bangkok" }).format(d);
+}
+
 export function StaffEvalForm({
   staff,
   initialStaff,
   initialHistory,
   canSave,
   save,
-  loadHistory
+  loadHistory,
+  examResults = {}
 }: {
   staff: StaffOption[];
   initialStaff: string;
@@ -76,6 +86,7 @@ export function StaffEvalForm({
   canSave: boolean;
   save: (payload: string) => Promise<SaveResult>;
   loadHistory: (code: string) => Promise<StaffEvalRecord[]>;
+  examResults?: Record<string, ExamResultRow[]>;
 }) {
   const [code, setCode] = useState(initialStaff);
   const [round, setRound] = useState(thisRound);
@@ -287,6 +298,28 @@ export function StaffEvalForm({
         {!canSave ? <p className="staff-eval__muted">กำลังดูในมุมคนอื่น บันทึกไม่ได้</p> : null}
         {code ? <p className="staff-eval__muted">ร่างบันทึกในเครื่องอัตโนมัติ กด &quot;บันทึกรอบนี้&quot; เพื่อเก็บเข้าระบบให้ทุกคนเห็น</p> : null}
       </div>
+
+      {code ? (
+        <div className="staff-eval__card staff-eval__examres">
+          <p className="eyebrow">ผลสอบข้อเขียนออนไลน์</p>
+          <p className="staff-eval__muted">ดูประกอบเท่านั้น ไม่นับรวมในแบบประเมินนี้</p>
+          {(examResults[code] || []).length ? (
+            <ul>
+              {(examResults[code] || []).map((r) => (
+                <li key={r.setId}>
+                  <a href={r.href}>
+                    <span className="staff-eval__pname">{r.title}</span>
+                    <small>{examDate(r.date)}</small>
+                    <b>{r.percent}%</b>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="staff-eval__muted">ยังไม่มีผลสอบที่ตรวจแล้ว</p>
+          )}
+        </div>
+      ) : null}
 
       <nav className="staff-eval__tabs" aria-label="ส่วนของแบบประเมิน">
         {VIEWS.map((v) => (

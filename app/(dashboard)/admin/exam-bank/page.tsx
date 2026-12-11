@@ -167,6 +167,7 @@ export default async function ExamBankPage() {
         <div>
           <p className="eyebrow">คลังข้อสอบพนักงาน</p>
           <h2>คลังข้อสอบ</h2>
+          <p><Link href="/admin/exam-sets" className="btn-soft">สร้างชุดข้อสอบออนไลน์ / ตรวจข้อสอบ</Link></p>
           <p>แก้ข้อสอบร่วมกันได้ ทุกการแก้บันทึกเข้าระบบทันที · พิมพ์แก้เอง หรือให้ AI ช่วยเขียนให้อ่านง่าย ปรับช้อยส์ ทำข้อใหม่ · AI จะโชว์ร่างก่อนเสมอ กด "ใช้อันนี้" ถึงจะบันทึก</p>
         </div>
       </section>

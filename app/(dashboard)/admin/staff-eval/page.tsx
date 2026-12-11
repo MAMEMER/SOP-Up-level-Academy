@@ -9,7 +9,9 @@ import {
   type EvalPosition
 } from "../../../../lib/staff-eval-criteria.ts";
 import { fetchStaffEvals, saveStaffEval, staffEvalId, type StaffEvalRecord } from "../../../../lib/staff-eval-store.ts";
-import { StaffEvalForm } from "../../../../components/StaffEvalForm.tsx";
+import { StaffEvalForm, type ExamResultRow } from "../../../../components/StaffEvalForm.tsx";
+import { attemptState, totals } from "../../../../lib/exam-run.ts";
+import { fetchAttempts, fetchSets } from "../../../../lib/exam-run-store.ts";
 
 // แบบประเมินพนักงาน ชั่วคราว / ประจำ (ร่าง 8 ธ.ค. 69) — เห็นเฉพาะแอดมิน.
 // เกณฑ์ทั้งหมดอยู่ใน lib/staff-eval-criteria.ts · ไม่ผูก KPI / เงินเดือน.
@@ -81,6 +83,27 @@ export default async function StaffEvalPage({ searchParams }: PageProps) {
   const initialStaff = params.staff && staff.some((s) => s.code === params.staff) ? params.staff : "";
   const initialHistory = initialStaff ? await fetchStaffEvals(initialStaff).catch(() => []) : [];
 
+  // ผลสอบข้อเขียนออนไลน์ — แสดงอย่างเดียว ไม่เข้าคะแนนประเมิน / KPI / เงินเดือน
+  const [examSets, examAttempts] = await Promise.all([fetchSets().catch(() => []), fetchAttempts().catch(() => [])]);
+  const setById = new Map(examSets.map((s) => [s.id, s]));
+  const examResults: Record<string, ExamResultRow[]> = {};
+  const now = Date.now();
+  for (const a of examAttempts) {
+    const set = setById.get(a.setId);
+    if (!set || attemptState(set, a, now) !== "graded") continue;
+    const t = totals(set, a);
+    (examResults[a.staffCode] ||= []).push({
+      setId: set.id,
+      title: set.title,
+      date: a.submittedAt || a.deadlineAt,
+      percent: t.percent,
+      raw: t.raw,
+      max: t.max,
+      href: `/admin/exam-sets/${set.id}?staff=${encodeURIComponent(a.staffCode)}`
+    });
+  }
+  for (const rows of Object.values(examResults)) rows.sort((x, y) => y.date.localeCompare(x.date));
+
   return (
     <main className="page staff-eval">
       <Link href="/" className="back-link">← กลับ Dashboard</Link>
@@ -101,6 +124,7 @@ export default async function StaffEvalPage({ searchParams }: PageProps) {
         canSave={canWrite(user)}
         save={saveStaffEvalAction}
         loadHistory={loadHistoryAction}
+        examResults={examResults}
       />
     </main>
   );
