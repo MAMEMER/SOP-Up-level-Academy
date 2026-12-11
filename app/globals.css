@@ -10329,6 +10329,7 @@ a.peer-review__tr:hover,
 .exam-bank__pill--drop { background: var(--se-risk-soft); color: var(--se-risk); }
 .exam-bank__pill--note { background: var(--se-warn-soft); color: var(--se-warn); }
 .exam-bank__text { margin: 0; font-size: 1.05rem; font-weight: 500; white-space: pre-wrap; }
+.exam-bank__explain { white-space: pre-line; }
 .exam-bank__choices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .exam-bank__choices li { padding: 6px 10px; border-radius: 8px; border: 1px solid transparent; }
 .exam-bank__choices li.is-right { background: var(--se-ok-soft); border-color: #BFE0CB; color: var(--se-ok); font-weight: 600; }

@@ -296,7 +296,7 @@ function QuestionView({ q, n }: { q: QuestionBody & Partial<ExamQuestion>; n?: n
           {q.choices.map((c, k) => <li key={k} className={k === q.answer ? "is-right" : ""}>{L[k]}. {c}</li>)}
         </ul>
       ) : null}
-      {q.explain ? <p className="staff-eval__muted">{q.type === "mc" ? "เหตุผล" : "แนวคำตอบ"}: {q.explain}</p> : null}
+      {q.explain ? <p className="staff-eval__muted exam-bank__explain">{q.type === "mc" ? "เหตุผล" : "แนวคำตอบ"}: {q.explain}</p> : null}
     </>
   );
 }
@@ -362,7 +362,7 @@ function Editor({ id, initial, busy, onSave, onCancel }: { id: string; initial: 
         <label className="staff-eval__field"><span>ประเภท</span><select value={b.type} onChange={(e) => update({ ...b, type: e.target.value === "essay" ? "essay" : "mc", choices: e.target.value === "mc" && !b.choices.length ? ["", "", "", ""] : b.choices })}><option value="mc">ปรนัย</option><option value="essay">อธิบาย</option></select></label>
       </div>
       <label className="staff-eval__field"><span>หัวข้อย่อย (ไม่ใส่ก็ได้ เช่น Pokémon, ปิดยอด)</span><input type="text" value={b.topic} onChange={(e) => update({ ...b, topic: e.target.value })} /></label>
-      <label className="staff-eval__field"><span>คำถาม</span><textarea rows={3} value={b.text} onChange={(e) => update({ ...b, text: e.target.value })} /></label>
+      <label className="staff-eval__field"><span>คำถาม</span><textarea rows={b.type === "essay" ? 6 : 3} value={b.text} onChange={(e) => update({ ...b, text: e.target.value })} /></label>
       {b.type === "mc" ? (
         <div className="staff-eval__field">
           <span>ช้อยส์ (กดวงกลมหน้าข้อที่ถูก)</span>
@@ -376,7 +376,7 @@ function Editor({ id, initial, busy, onSave, onCancel }: { id: string; initial: 
           {b.choices.length < 6 ? <div><button type="button" className="staff-eval__btn" onClick={() => update({ ...b, choices: [...b.choices, ""] })}><Plus size={16} /> เพิ่มช้อยส์</button></div> : null}
         </div>
       ) : null}
-      <label className="staff-eval__field"><span>{b.type === "mc" ? "เหตุผลของข้อที่ถูก" : "แนวคำตอบ"} (ไม่ใส่ก็ได้)</span><textarea rows={2} value={b.explain} onChange={(e) => update({ ...b, explain: e.target.value })} /></label>
+      <label className="staff-eval__field"><span>{b.type === "mc" ? "เหตุผลของข้อที่ถูก" : "แนวคำตอบ"} (ไม่ใส่ก็ได้)</span><textarea rows={b.type === "essay" ? 8 : 2} value={b.explain} onChange={(e) => update({ ...b, explain: e.target.value })} /></label>
       <div className="staff-eval__bar">
         <button type="button" className="staff-eval__btn staff-eval__btn--primary" disabled={busy} onClick={() => onSave(b)}>{busy ? "กำลังบันทึก..." : "บันทึก"}</button>
         <button type="button" className="staff-eval__btn" onClick={onCancel}>ยกเลิก</button>
