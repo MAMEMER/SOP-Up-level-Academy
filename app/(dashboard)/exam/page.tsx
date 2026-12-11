@@ -10,7 +10,8 @@ import {
   isAssigned,
   isExpired,
   isGraded,
-  sanitizeAnswers,
+  mergeAnswers,
+  sanitizePatch,
   scoreMc,
   setIsOpen,
   shuffle,
@@ -49,9 +50,12 @@ function payloadOf(set: ExamSet, attempt: ExamAttempt): TakePayload {
     serverNow: Date.now(),
     questions: toStaffQuestions(set, attempt.order),
     answers: attempt.answers || {},
-    clientTs: attempt.clientTs || 0
+    rev: attempt.rev || 0,
+    answerRev: attempt.answerRev || {}
   };
 }
+
+const NOT_YOURS = "ไม่พบข้อสอบชุดนี้";
 
 async function startAction(setId: string): Promise<StartResult> {
   "use server";
@@ -59,11 +63,12 @@ async function startAction(setId: string): Promise<StartResult> {
   if (!who.ok) return who;
   try {
     const set = await fetchSet(String(setId));
-    if (!set || !isAssigned(set, who.staffCode)) return { ok: false, error: "ไม่พบข้อสอบชุดนี้" };
+    if (!set || !isAssigned(set, who.staffCode)) return { ok: false, error: NOT_YOURS };
     const id = attemptId(set.id, who.staffCode);
     const now = Date.now();
     const existing = await fetchAttempt(id);
     if (existing) {
+      if (existing.staffCode !== who.staffCode || existing.setId !== set.id) return { ok: false, error: NOT_YOURS };
       if (existing.submittedAt || isExpired(existing, now)) return { ok: false, error: "ส่งข้อสอบชุดนี้แล้ว", done: true };
       return { ok: true, payload: payloadOf(set, existing) };
     }
@@ -79,13 +84,16 @@ async function startAction(setId: string): Promise<StartResult> {
       order: shuffle(set.questions.map((q) => q.qid), `${set.id}:${who.staffCode}:${startedAt}`),
       answers: {},
       savedAt: startedAt,
-      clientTs: 0,
+      rev: 0,
+      answerRev: {},
       submittedAt: null,
       submitMode: null,
       grades: {},
       gradedBy: "",
-      gradedAt: null
+      gradedAt: null,
+      gradeRev: 0
     });
+    if (attempt.staffCode !== who.staffCode || attempt.setId !== set.id) return { ok: false, error: NOT_YOURS };
     if (attempt.submittedAt || isExpired(attempt, Date.now())) return { ok: false, error: "ส่งข้อสอบชุดนี้แล้ว", done: true };
     return { ok: true, payload: payloadOf(set, attempt) };
   } catch {
@@ -99,61 +107,75 @@ async function loadOwn(setId: string, staffCode: string): Promise<{ set: ExamSet
   return { set, id: attemptId(set.id, staffCode) };
 }
 
-async function saveAction(setId: string, answersJson: string, clientTs: number): Promise<SaveResult> {
+/** Saves only the questions that changed (patch), on top of server revision baseRev. */
+async function saveAction(setId: string, patchJson: string, baseRev: number): Promise<SaveResult> {
   "use server";
   const who = await staffUser();
   if (!who.ok) return who;
   try {
     const own = await loadOwn(setId, who.staffCode);
-    if (!own) return { ok: false, error: "ไม่พบข้อสอบชุดนี้" };
-    const answers = sanitizeAnswers(JSON.parse(answersJson), own.set);
-    const ts = Number(clientTs) || 0;
-    let locked = false;
+    if (!own) return { ok: false, error: NOT_YOURS };
+    const patch = sanitizePatch(JSON.parse(patchJson), own.set);
+    const base = Number(baseRev) || 0;
+    let outcome = "ok" as "ok" | "locked" | "stale" | "mine";
     const now = Date.now();
     const res = await mutateAttempt(own.id, (cur) => {
-      if (cur.staffCode !== who.staffCode) return null;
-      if (cur.submittedAt || isExpired(cur, now)) {
-        locked = true;
+      if (cur.staffCode !== who.staffCode) {
+        outcome = "mine";
         return null;
       }
-      if (ts < (cur.clientTs || 0)) return null; // an older save arriving late
-      return { ...cur, answers, clientTs: ts, savedAt: new Date(now).toISOString() };
+      if (cur.submittedAt || isExpired(cur, now)) {
+        outcome = "locked";
+        return null;
+      }
+      const merged = mergeAnswers(cur, patch, base);
+      if (merged.conflicts.length) outcome = "stale";
+      if (!merged.applied.length) return null;
+      return { ...cur, answers: merged.answers, answerRev: merged.answerRev, rev: merged.rev, savedAt: new Date(now).toISOString() };
     });
-    if (!res) return { ok: false, error: "ยังไม่ได้เริ่มทำข้อสอบ" };
-    if (locked) return { ok: false, error: "หมดเวลาหรือส่งแล้ว ระบบเก็บคำตอบล่าสุดที่บันทึกได้ไว้แล้ว", locked: true };
-    return { ok: true, savedAt: res.savedAt };
+    if (!res || outcome === "mine") return { ok: false, error: "ยังไม่ได้เริ่มทำข้อสอบ" };
+    if (outcome === "locked") return { ok: false, error: "หมดเวลาหรือส่งแล้ว ระบบเก็บคำตอบล่าสุดที่บันทึกได้ไว้แล้ว", locked: true };
+    if (outcome === "stale") return { ok: false, error: "มีการแก้คำตอบจากอีกเครื่องหรืออีกแท็บ โหลดคำตอบล่าสุดให้แล้ว ตรวจอีกครั้ง", stale: true };
+    return { ok: true, rev: res.rev || 0 };
   } catch {
-    return { ok: false, error: "บันทึกไม่สำเร็จ" };
+    return { ok: false, error: "บันทึกไม่สำเร็จ", retry: true };
   }
 }
 
-async function submitAction(setId: string, answersJson: string, clientTs: number, auto: boolean): Promise<SubmitResult> {
+async function submitAction(setId: string, patchJson: string, baseRev: number, auto: boolean): Promise<SubmitResult> {
   "use server";
   const who = await staffUser();
   if (!who.ok) return who;
   try {
     const own = await loadOwn(setId, who.staffCode);
-    if (!own) return { ok: false, error: "ไม่พบข้อสอบชุดนี้" };
-    const answers = sanitizeAnswers(JSON.parse(answersJson), own.set);
-    const ts = Number(clientTs) || 0;
+    if (!own) return { ok: false, error: NOT_YOURS };
+    const patch = sanitizePatch(JSON.parse(patchJson), own.set);
+    const base = Number(baseRev) || 0;
     const now = Date.now();
+    let mine = true as boolean;
     const res = await mutateAttempt(own.id, (cur) => {
-      if (cur.staffCode !== who.staffCode || cur.submittedAt) return null;
+      if (cur.staffCode !== who.staffCode) {
+        mine = false;
+        return null;
+      }
+      if (cur.submittedAt) return null;
       if (isExpired(cur, now)) return { ...cur, submittedAt: cur.deadlineAt, submitMode: "expired" };
-      const fresh = ts >= (cur.clientTs || 0);
+      // questions changed on another phone after baseRev keep the server answer
+      const merged = mergeAnswers(cur, patch, base);
       return {
         ...cur,
-        answers: fresh ? answers : cur.answers,
-        clientTs: fresh ? ts : cur.clientTs,
+        answers: merged.answers,
+        answerRev: merged.answerRev,
+        rev: merged.rev,
         savedAt: new Date(now).toISOString(),
         submittedAt: new Date(now).toISOString(),
         submitMode: auto ? "auto" : "manual"
       };
     });
-    if (!res) return { ok: false, error: "ยังไม่ได้เริ่มทำข้อสอบ" };
+    if (!res || !mine) return { ok: false, error: "ยังไม่ได้เริ่มทำข้อสอบ" };
     return { ok: true };
   } catch {
-    return { ok: false, error: "ส่งไม่สำเร็จ ลองอีกครั้ง" };
+    return { ok: false, error: "ส่งไม่สำเร็จ ลองอีกครั้ง", retry: true };
   }
 }
 

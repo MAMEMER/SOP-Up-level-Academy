@@ -64,14 +64,18 @@ export function ExamSetBuilder({ bank, staff, canSave, create }: Props) {
       const saved = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null") as Draft | null;
       if (saved && Array.isArray(saved.ids)) {
         const base = blankDraft();
-        setDraft({ ...base, ...saved, plan: base.plan.map((row) => saved.plan?.find((r) => r.cat === row.cat) || row) });
+        // ข้อที่ถูกลบหรือย้ายไป "ไม่เอา" หลังเก็บร่าง → เอาออกจากร่าง แล้วบอกแอดมิน
+        const ok = new Set(bank.filter((x) => (x.status || "use") === "use").map((x) => x.id));
+        const ids = saved.ids.filter((id) => ok.has(id));
+        if (ids.length < saved.ids.length) setMsg(`เอาออกจากร่าง ${saved.ids.length - ids.length} ข้อ เพราะถูกลบหรือย้ายไปไม่เอาในคลังแล้ว`);
+        setDraft({ ...base, ...saved, ids, plan: base.plan.map((row) => saved.plan?.find((r) => r.cat === row.cat) || row) });
         if (saved.ids.length || saved.title) setOpen(true);
       }
     } catch {
       /* ignore */
     }
     setLoaded(true);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!loaded) return;
     try {
@@ -116,19 +120,23 @@ export function ExamSetBuilder({ bank, staff, canSave, create }: Props) {
   }, [q, usable, draft.ids]);
 
   async function doSave() {
-    setBusy(true);
     setMsg("");
-    const payload = {
-      title: draft.title,
-      durationMin: draft.durationMin,
-      openFrom: new Date(draft.openFrom).toISOString(),
-      openUntil: new Date(draft.openUntil).toISOString(),
-      assignAll: draft.assignAll,
-      assignees: draft.assignees,
-      questionIds: draft.ids
-    };
+    const from = Date.parse(draft.openFrom);
+    const until = Date.parse(draft.openUntil);
+    if (!Number.isFinite(from) || !Number.isFinite(until)) return setMsg("ใส่วันเวลาเริ่มและปิดให้ครบ");
+    if (until <= from) return setMsg("เวลาปิดต้องหลังเวลาเริ่ม");
+    setBusy(true);
     let res: CreateResult;
     try {
+      const payload = {
+        title: draft.title,
+        durationMin: draft.durationMin,
+        openFrom: new Date(from).toISOString(),
+        openUntil: new Date(until).toISOString(),
+        assignAll: draft.assignAll,
+        assignees: draft.assignees,
+        questionIds: draft.ids
+      };
       res = await create(JSON.stringify(payload));
     } catch {
       res = { ok: false, error: "เชื่อมต่อไม่ได้ ลองอีกครั้ง" };

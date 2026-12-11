@@ -6,9 +6,12 @@ import { BookOpen, Check, ChevronDown, Clock, CloudOff, Cloud, ListChecks, Lock,
 import type { SaveResult, StartResult, SubmitResult, TakePayload } from "../lib/exam-run.ts";
 
 // หน้าทำข้อสอบของพนักงาน. คำตอบเก็บ 2 ที่เสมอ: เครื่องนี้ (localStorage) ทันที + เซิร์ฟเวอร์ (หน่วงสั้นๆ).
-// เวลานับจากเส้นตายของเซิร์ฟเวอร์ ปรับนาฬิกาเครื่องไม่ช่วยให้ได้เวลาเพิ่ม.
+// ส่งไปเฉพาะข้อที่เปลี่ยน พร้อมเลขรอบ (rev) ของเซิร์ฟเวอร์ที่เห็นล่าสุด — ถ้าอีกเครื่อง/อีกแท็บแก้ข้อเดียวกันไปแล้ว
+// เซิร์ฟเวอร์ตอบ stale แล้วหน้านี้โหลดคำตอบล่าสุดจากเซิร์ฟเวอร์ (ไม่เทียบนาฬิกาเครื่อง).
+// เวลานับจากเส้นตายของเซิร์ฟเวอร์ + เวลาเซิร์ฟเวอร์ที่ขอใหม่ตอนเปิดหน้า ปรับนาฬิกาเครื่องไม่ช่วยให้ได้เวลาเพิ่ม.
 
 type Answers = Record<string, number | string>;
+type Value = number | string | null;
 type SaveState = "saved" | "saving" | "pending" | "offline" | "locked";
 
 type Props = {
@@ -21,31 +24,43 @@ type Props = {
   readOnly: boolean;
   initial: TakePayload | null;
   start: (setId: string) => Promise<StartResult>;
-  save: (setId: string, answersJson: string, clientTs: number) => Promise<SaveResult>;
-  submit: (setId: string, answersJson: string, clientTs: number, auto: boolean) => Promise<SubmitResult>;
+  save: (setId: string, patchJson: string, baseRev: number) => Promise<SaveResult>;
+  submit: (setId: string, patchJson: string, baseRev: number, auto: boolean) => Promise<SubmitResult>;
 };
 
-// one key per attempt (deadline is unique per start), so a shared shop phone never mixes two people's answers
-const localKey = (attemptKey: string) => `exam-answers-${attemptKey}`;
+/** What this phone keeps: unsent changes and the server revision they were made on. */
+type LocalDraft = { baseRev: number; pending: Record<string, Value> };
 
-function readLocal(setId: string): { answers: Answers; ts: number } | null {
+// one key per attempt (deadline is unique per start), so a shared shop phone never mixes two people's answers
+const localKey = (attemptKey: string) => `exam-pending-${attemptKey}`;
+
+function readLocal(key: string): LocalDraft | null {
   try {
-    const v = JSON.parse(localStorage.getItem(localKey(setId)) || "null") as { answers?: Answers; ts?: number } | null;
-    return v && v.answers && typeof v.ts === "number" ? { answers: v.answers, ts: v.ts } : null;
+    const v = JSON.parse(localStorage.getItem(localKey(key)) || "null") as LocalDraft | null;
+    return v && v.pending && typeof v.baseRev === "number" ? v : null;
   } catch {
     return null;
   }
 }
-function writeLocal(setId: string, answers: Answers | null, ts = 0) {
+function writeLocal(key: string, draft: LocalDraft | null) {
   try {
-    if (answers) localStorage.setItem(localKey(setId), JSON.stringify({ answers, ts }));
-    else localStorage.removeItem(localKey(setId));
+    if (draft && Object.keys(draft.pending).length) localStorage.setItem(localKey(key), JSON.stringify(draft));
+    else localStorage.removeItem(localKey(key));
   } catch {
     /* private mode */
   }
 }
 
 const isAnswered = (v: number | string | undefined) => (typeof v === "number" ? true : String(v ?? "").trim() !== "");
+
+function applyPending(base: Answers, pending: Record<string, Value>): Answers {
+  const out = { ...base };
+  for (const [qid, v] of Object.entries(pending)) {
+    if (v === null || v === "") delete out[qid];
+    else out[qid] = v;
+  }
+  return out;
+}
 
 function clock(ms: number) {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -80,7 +95,7 @@ export function ExamTake(props: Props) {
     else setError(res.error);
   }
 
-  if (payload) return <Runner payload={payload} readOnly={props.readOnly} save={props.save} submit={props.submit} />;
+  if (payload) return <Runner payload={payload} readOnly={props.readOnly} start={props.start} save={props.save} submit={props.submit} />;
 
   return (
     <div className="staff-eval__wrap exam-take__rules">
@@ -114,59 +129,131 @@ export function ExamTake(props: Props) {
 function Runner({
   payload,
   readOnly,
+  start,
   save,
   submit
 }: {
   payload: TakePayload;
   readOnly: boolean;
+  start: Props["start"];
   save: Props["save"];
   submit: Props["submit"];
 }) {
   const router = useRouter();
   const { setId, questions } = payload;
-  const store = `${setId}-${payload.deadlineAt}`;
   const deadline = Date.parse(payload.deadlineAt);
-  // server clock − browser clock, so the countdown follows the server deadline
-  const offset = useRef(payload.serverNow - Date.now());
-  const [now, setNow] = useState(() => Date.now() + offset.current);
-  const [answers, setAnswers] = useState<Answers>(payload.answers);
+  const store = `${setId}-${payload.deadlineAt}`;
+
+  // ready = synced with the server (fresh clock + latest answers). Everything time-dependent waits for it,
+  // so the server HTML and the first client render match.
+  const [ready, setReady] = useState(false);
+  const offset = useRef(0);
+  const [now, setNow] = useState(0);
+  const [serverAnswers, setServerAnswers] = useState<Answers>(payload.answers);
+  const [pendingView, setPendingView] = useState<Record<string, Value>>({});
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [jumpOpen, setJumpOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
-  const latest = useRef({ answers: payload.answers, ts: payload.clientTs });
-  const dirty = useRef(false);
+  const rev = useRef(payload.rev);
+  const pending = useRef<Record<string, Value>>({});
   const inFlight = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finished = useRef(false);
   const autoFired = useRef(false);
 
+  const answers = useMemo(() => applyPending(serverAnswers, pendingView), [serverAnswers, pendingView]);
+
+  function setPending(next: Record<string, Value>) {
+    pending.current = next;
+    setPendingView(next);
+    writeLocal(store, { baseRev: rev.current, pending: next });
+  }
+
+  /** Loads the attempt from the server; keeps unsent changes only for questions nobody else changed since they were made. */
+  const sync = useCallback(
+    async (localFirst: boolean, message: string) => {
+      const t0 = Date.now();
+      const res = await start(setId).catch(() => null);
+      const t1 = Date.now();
+      if (res && !res.ok && res.done) {
+        finished.current = true;
+        writeLocal(store, null);
+        router.refresh();
+        return;
+      }
+      const fresh = res && res.ok ? res.payload : null;
+      const p = fresh || payload;
+      // server time at the middle of the round trip; without a fresh answer fall back to the page's own time
+      offset.current = fresh ? fresh.serverNow - Math.round((t0 + t1) / 2) : payload.serverNow - t0;
+      setNow(Date.now() + offset.current);
+      const local = localFirst ? readLocal(store) : null;
+      const base = localFirst ? local?.baseRev ?? p.rev : rev.current;
+      // after a stale save the server copy wins: unsent changes are dropped and the latest answers shown
+      const candidate = localFirst ? local?.pending || {} : {};
+      const keep: Record<string, Value> = {};
+      let dropped = 0;
+      for (const [qid, v] of Object.entries(candidate)) {
+        if ((p.answerRev[qid] || 0) > base) dropped++;
+        else keep[qid] = v;
+      }
+      rev.current = p.rev;
+      setServerAnswers(p.answers);
+      setPending(keep);
+      if (dropped || message) setNotice(message || "มีคำตอบใหม่กว่าจากอีกเครื่อง ใช้คำตอบล่าสุดจากเซิร์ฟเวอร์แล้ว");
+      setReady(true);
+      if (localFirst && Object.keys(keep).length) {
+        setSaveState("pending");
+        schedule(300);
+      } else setSaveState("saved");
+    },
+    [start, setId, store, router, payload] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
   const flush = useCallback(async () => {
-    if (readOnly || finished.current || inFlight.current || !dirty.current) return;
+    if (readOnly || finished.current || inFlight.current) return;
+    const sent = pending.current;
+    if (!Object.keys(sent).length) return;
     inFlight.current = true;
-    dirty.current = false;
-    const { answers: a, ts } = latest.current;
     setSaveState("saving");
-    const res = await save(setId, JSON.stringify(a), ts).catch(() => ({ ok: false as const, error: "offline" }));
+    const res = await save(setId, JSON.stringify(sent), rev.current).catch((): SaveResult => ({ ok: false, error: "offline", retry: true }));
     inFlight.current = false;
     if (res.ok) {
-      setSaveState(dirty.current ? "pending" : "saved");
-      if (dirty.current) schedule(300);
+      rev.current = res.rev;
+      // drop what was sent unless it changed again while saving
+      const left: Record<string, Value> = {};
+      for (const [qid, v] of Object.entries(pending.current)) if (sent[qid] !== v) left[qid] = v;
+      setServerAnswers((prev) => applyPending(prev, sent));
+      setPending(left);
+      if (Object.keys(left).length) {
+        setSaveState("pending");
+        schedule(300);
+      } else setSaveState("saved");
       return;
     }
-    if ("locked" in res && res.locked) {
+    if (res.locked) {
       finished.current = true;
       setSaveState("locked");
       setError(res.error);
+      writeLocal(store, null);
       router.refresh();
       return;
     }
-    dirty.current = true;
+    if (res.stale) {
+      await sync(false, res.error);
+      return;
+    }
+    if (res.retry) {
+      setSaveState("offline");
+      schedule(5000);
+      return;
+    }
     setSaveState("offline");
-    schedule(5000);
-  }, [readOnly, save, setId, router]);
+    setError(res.error);
+  }, [readOnly, save, setId, store, router, sync]);
 
   const flushRef = useRef(flush);
   flushRef.current = flush;
@@ -175,29 +262,22 @@ function Runner({
     timer.current = setTimeout(() => void flushRef.current(), ms);
   }
 
-  // restore: answers in this phone that are newer than the server copy win, then get sent up
   useEffect(() => {
-    const local = readLocal(store);
-    if (local && local.ts > payload.clientTs) {
-      latest.current = { answers: local.answers, ts: local.ts };
-      setAnswers(local.answers);
-      dirty.current = true;
-      setSaveState("pending");
-      schedule(500);
-    }
+    void sync(true, "");
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    if (!ready) return;
     const t = setInterval(() => setNow(Date.now() + offset.current), 1000);
     return () => clearInterval(t);
-  }, []);
+  }, [ready]);
 
   useEffect(() => {
     const onHide = () => {
-      if (document.visibilityState === "hidden") void flush();
+      if (document.visibilityState === "hidden") void flushRef.current();
     };
     const onUnload = (e: BeforeUnloadEvent) => {
-      if (dirty.current && !finished.current) e.preventDefault();
+      if (Object.keys(pending.current).length && !finished.current) e.preventDefault();
     };
     document.addEventListener("visibilitychange", onHide);
     window.addEventListener("beforeunload", onUnload);
@@ -206,18 +286,12 @@ function Runner({
       window.removeEventListener("beforeunload", onUnload);
       if (timer.current) clearTimeout(timer.current);
     };
-  }, [flush]);
+  }, []);
 
   function setAnswer(qid: string, value: number | string) {
-    if (readOnly || finished.current) return;
-    setAnswers((prev) => {
-      const next = { ...prev, [qid]: value };
-      const ts = Math.max(Date.now(), latest.current.ts + 1);
-      latest.current = { answers: next, ts };
-      writeLocal(store, next, ts);
-      return next;
-    });
-    dirty.current = true;
+    if (readOnly || finished.current || !ready) return;
+    setPending({ ...pending.current, [qid]: value });
+    setNotice("");
     setSaveState("pending");
     schedule(800);
   }
@@ -228,8 +302,11 @@ function Runner({
       setSubmitting(true);
       setError("");
       if (timer.current) clearTimeout(timer.current);
-      const { answers: a, ts } = latest.current;
-      const res = await submit(setId, JSON.stringify(a), ts, auto).catch(() => ({ ok: false as const, error: "เชื่อมต่อไม่ได้ ลองอีกครั้ง" }));
+      const res = await submit(setId, JSON.stringify(pending.current), rev.current, auto).catch(() => ({
+        ok: false as const,
+        error: "เชื่อมต่อไม่ได้ ลองอีกครั้ง",
+        retry: true
+      }));
       setSubmitting(false);
       if (res.ok) {
         finished.current = true;
@@ -237,24 +314,29 @@ function Runner({
         router.refresh();
         return;
       }
-      setError(auto ? `${res.error} · ระบบจะลองส่งให้อีกครั้ง` : res.error);
-      if (auto) setTimeout(() => void doSubmit(true), 5000);
+      // network / temporary server problem: keep trying at time-out. Anything else (e.g. no longer assigned): stop and show it.
+      if (auto && res.retry) {
+        setError(`${res.error} · ระบบจะลองส่งให้อีกครั้ง`);
+        setTimeout(() => void doSubmit(true), 5000);
+        return;
+      }
+      setError(res.error);
     },
-    [readOnly, submit, setId, router]
+    [readOnly, submit, setId, store, router]
   );
 
-  const remaining = deadline - now;
+  const remaining = ready ? deadline - now : Number.POSITIVE_INFINITY;
   useEffect(() => {
-    if (remaining <= 0 && !autoFired.current && !readOnly) {
+    if (ready && remaining <= 0 && !autoFired.current && !readOnly) {
       autoFired.current = true;
       void doSubmit(true);
     }
-  }, [remaining, readOnly, doSubmit]);
+  }, [ready, remaining, readOnly, doSubmit]);
 
   const answered = useMemo(() => questions.filter((q) => isAnswered(answers[q.qid])).length, [questions, answers]);
   const unanswered = questions.length - answered;
-  const timeUp = remaining <= 0;
-  const locked = readOnly || timeUp || saveState === "locked";
+  const timeUp = ready && remaining <= 0;
+  const locked = readOnly || !ready || timeUp || saveState === "locked";
 
   function jump(i: number) {
     setJumpOpen(false);
@@ -263,9 +345,9 @@ function Runner({
 
   return (
     <div className="exam-take__run">
-      <div className={`exam-take__bar${remaining < 5 * 60_000 ? " is-low" : ""}`}>
-        <span className="exam-take__time" aria-live="off" suppressHydrationWarning>
-          <Timer size={18} aria-hidden /> {timeUp ? "หมดเวลา" : clock(remaining)}
+      <div className={`exam-take__bar${ready && remaining < 5 * 60_000 ? " is-low" : ""}`}>
+        <span className="exam-take__time" aria-live="off">
+          <Timer size={18} aria-hidden /> {!ready ? "--:--" : timeUp ? "หมดเวลา" : clock(remaining)}
         </span>
         <button type="button" className="exam-take__count" aria-expanded={jumpOpen} onClick={() => setJumpOpen((v) => !v)}>
           <ListChecks size={17} aria-hidden /> {answered}/{questions.length}
@@ -273,7 +355,7 @@ function Runner({
         </button>
         <span className={`exam-take__save is-${saveState}`} role="status">
           {saveState === "offline" ? <CloudOff size={15} aria-hidden /> : <Cloud size={15} aria-hidden />}
-          {SAVE_LABEL[saveState]}
+          {ready ? SAVE_LABEL[saveState] : "กำลังโหลดคำตอบล่าสุด…"}
         </span>
         {jumpOpen ? (
           <div className="exam-take__jump" aria-label="ไปที่ข้อ">
@@ -288,6 +370,7 @@ function Runner({
 
       <h2 className="exam-take__title">{payload.title}</h2>
       {readOnly ? <p className="staff-eval__muted">กำลังดูในมุมคนอื่น แก้คำตอบไม่ได้</p> : null}
+      {notice ? <p className="exam-take__notice" role="status">{notice}</p> : null}
 
       {questions.map((q, i) => (
         <section key={q.qid} id={`exam-q-${i}`} className="staff-eval__card exam-take__q">
@@ -336,7 +419,7 @@ function Runner({
             </div>
           </div>
         ) : (
-          <button type="button" className="staff-eval__btn staff-eval__btn--primary exam-take__start" disabled={submitting} onClick={() => setConfirm(true)}>
+          <button type="button" className="staff-eval__btn staff-eval__btn--primary exam-take__start" disabled={submitting || !ready} onClick={() => setConfirm(true)}>
             <Send size={16} aria-hidden /> {submitting ? "กำลังส่ง…" : "ส่งข้อสอบ"}
           </button>
         )

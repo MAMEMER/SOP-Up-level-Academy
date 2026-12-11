@@ -10349,6 +10349,7 @@ a.peer-review__tr:hover,
 .exam-take__rule-list li { display: flex; gap: 10px; align-items: flex-start; font-size: 1rem; line-height: 1.5; }
 .exam-take__rule-list svg { flex: none; margin-top: 3px; color: var(--se-accent); }
 .exam-take__start { width: 100%; justify-content: center; display: inline-flex; align-items: center; gap: 8px; min-height: 52px; font-size: 1.05rem; }
+.exam-take__notice { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--se-warn-soft); color: var(--se-warn); font-size: 0.95rem; }
 .exam-take__error { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--se-risk-soft); color: var(--se-risk); font-size: 0.95rem; }
 .exam-take__run { display: flex; flex-direction: column; gap: 14px; margin-top: 8px; }
 .exam-take__bar { position: sticky; top: 0; z-index: 15; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; margin: 0 -4px; border-radius: 14px; background: rgba(255, 253, 245, 0.96); border: 1px solid var(--se-line); box-shadow: 0 6px 18px rgba(45, 49, 66, 0.08); }

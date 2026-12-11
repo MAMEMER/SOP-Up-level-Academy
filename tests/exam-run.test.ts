@@ -3,6 +3,11 @@ import assert from "node:assert/strict";
 import type { ExamQuestion } from "../lib/exam-bank.ts";
 import {
   GRACE_MS,
+  attemptId,
+  mergeAnswers,
+  mergeGrades,
+  sanitizeGradePatch,
+  sanitizePatch,
   attemptState,
   buildGradePrompt,
   clampEssayScore,
@@ -71,12 +76,14 @@ const attempt = (over: Partial<ExamAttempt> = {}): ExamAttempt => ({
   order: ["e0", "m1", "m0"],
   answers: {},
   savedAt: "",
-  clientTs: 0,
+  rev: 0,
+  answerRev: {},
   submittedAt: null,
   submitMode: null,
   grades: {},
   gradedBy: "",
   gradedAt: null,
+  gradeRev: 0,
   ...over
 });
 
@@ -176,4 +183,42 @@ test("AI grading prompt fences the answer and the reply is clamped", () => {
   const r = parseGradeReply('ok {"score": 14, "reason": "ครบ"}');
   assert.ok(r.ok && r.score === 10 && r.reason === "ครบ");
   assert.equal(parseGradeReply("no json").ok, false);
+});
+
+test("mergeAnswers merges per question and flags questions changed elsewhere after baseRev", () => {
+  const cur = { answers: { m0: 1, e0: "เดิม" } as Record<string, number | string>, answerRev: { m0: 1, e0: 2 }, rev: 2 };
+  // phone A was on rev 1: m1 is new, e0 was changed on rev 2 by phone B → conflict, keeps B's text
+  const r = mergeAnswers(cur, { m1: 3, e0: "จากเครื่องเก่า" }, 1);
+  assert.deepEqual(r.applied, ["m1"]);
+  assert.deepEqual(r.conflicts, ["e0"]);
+  assert.equal(r.answers.e0, "เดิม");
+  assert.equal(r.answers.m1, 3);
+  assert.equal(r.answers.m0, 1);
+  assert.equal(r.rev, 3);
+  assert.equal(r.answerRev.m1, 3);
+  // up to date: clearing an essay
+  const r2 = mergeAnswers(cur, { e0: null }, 2);
+  assert.ok(!("e0" in r2.answers));
+  // nothing applied → revision unchanged
+  assert.equal(mergeAnswers(cur, { e0: "x" }, 0).rev, 2);
+});
+
+test("sanitizePatch keeps only valid changes; blank essay = clear", () => {
+  assert.deepEqual(sanitizePatch({ m0: 9, m1: 2, e0: "  ", zz: 1 }, set), { m1: 2, e0: null });
+});
+
+test("grades merge per essay so two admins don't wipe each other", () => {
+  const two: ExamSet = { ...set, questions: [...set.questions, snapshotQuestion(bank[11])] };
+  const patch = sanitizeGradePatch({ e1: { score: 8, note: " ok " }, m0: { score: 5 } }, two);
+  assert.deepEqual(patch, { e1: { score: 8, note: "ok" } });
+  const merged = mergeGrades({ e0: { score: 6, note: "", by: "แชมป์", at: "t" } }, patch, "เนม", "t2");
+  assert.equal(merged.e0.score, 6);
+  assert.equal(merged.e1.by, "เนม");
+  assert.ok(!("e0" in mergeGrades(merged, sanitizeGradePatch({ e0: { score: "" } }, two), "x", "t")));
+});
+
+test("attemptId never collides between similar staff codes", () => {
+  const ids = ["A.B", "A-B", "A_B", "A B", "A/B", "AB"].map((c) => attemptId("x1", c));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(ids.every((id) => !id.includes("/")));
 });

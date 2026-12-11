@@ -43,13 +43,17 @@ export type ExamAttempt = {
   /** mc → choice index, essay → text */
   answers: Record<string, number | string>;
   savedAt: string;
-  /** browser clock of the newest save — older saves arriving late are ignored */
-  clientTs: number;
+  /** server revision of the answers — +1 on every save that changed something */
+  rev: number;
+  /** per question: the revision that last changed it (to spot edits from another phone/tab) */
+  answerRev: Record<string, number>;
   submittedAt: string | null;
   submitMode: "manual" | "auto" | "expired" | null;
   grades: Record<string, EssayGrade>;
   gradedBy: string;
   gradedAt: string | null;
+  /** +1 on every grade save — a grading draft is only restored if it was made on this revision */
+  gradeRev: number;
 };
 
 /** What the staff browser receives — no answer, no rubric. */
@@ -63,11 +67,14 @@ export type TakePayload = {
   serverNow: number;
   questions: StaffQuestion[];
   answers: Record<string, number | string>;
-  clientTs: number;
+  rev: number;
+  answerRev: Record<string, number>;
 };
 export type StartResult = { ok: true; payload: TakePayload } | { ok: false; error: string; done?: boolean };
-export type SaveResult = { ok: true; savedAt: string } | { ok: false; error: string; locked?: boolean };
-export type SubmitResult = { ok: true } | { ok: false; error: string };
+/** stale = another phone/tab changed one of these questions after `baseRev` → reload from the server */
+export type SaveResult = { ok: true; rev: number } | { ok: false; error: string; locked?: boolean; stale?: boolean; retry?: boolean };
+/** retry = temporary server problem, worth sending again */
+export type SubmitResult = { ok: true } | { ok: false; error: string; retry?: boolean };
 
 export type AttemptState = "not_started" | "in_progress" | "submitted" | "graded";
 
@@ -231,6 +238,78 @@ export function sanitizeAnswers(raw: unknown, set: Pick<ExamSet, "questions">): 
   return out;
 }
 
+/** One change per question; null (or a blank essay) clears that answer. */
+export type AnswerPatch = Record<string, number | string | null>;
+
+export function sanitizePatch(raw: unknown, set: Pick<ExamSet, "questions">): AnswerPatch {
+  const src = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+  const out: AnswerPatch = {};
+  for (const q of set.questions) {
+    if (!Object.prototype.hasOwnProperty.call(src, q.qid)) continue;
+    const v = src[q.qid];
+    if (v === null) out[q.qid] = null;
+    else if (q.type === "mc") {
+      if (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < q.choices.length) out[q.qid] = v;
+    } else if (typeof v === "string") {
+      out[q.qid] = v.trim() ? v.slice(0, MAX_ESSAY_CHARS) : null;
+    }
+  }
+  return out;
+}
+
+/**
+ * Merges a per-question patch made on top of server revision `baseRev`.
+ * A question changed on the server after baseRev (another phone/tab) is a conflict and keeps the server value.
+ */
+export function mergeAnswers(
+  cur: Pick<ExamAttempt, "answers" | "answerRev" | "rev">,
+  patch: AnswerPatch,
+  baseRev: number
+): { answers: Record<string, number | string>; answerRev: Record<string, number>; rev: number; applied: string[]; conflicts: string[] } {
+  const answers = { ...(cur.answers || {}) };
+  const answerRev = { ...(cur.answerRev || {}) };
+  const rev = (cur.rev || 0) + 1;
+  const applied: string[] = [];
+  const conflicts: string[] = [];
+  for (const [qid, v] of Object.entries(patch)) {
+    if ((answerRev[qid] || 0) > baseRev) {
+      conflicts.push(qid);
+      continue;
+    }
+    if (v === null) delete answers[qid];
+    else answers[qid] = v;
+    answerRev[qid] = rev;
+    applied.push(qid);
+  }
+  return { answers, answerRev, rev: applied.length ? rev : cur.rev || 0, applied, conflicts };
+}
+
+export type GradePatch = Record<string, { score: number; note: string } | null>;
+
+/** Grades sent by the admin: only essays in the set; blank score = remove that grade. */
+export function sanitizeGradePatch(raw: unknown, set: Pick<ExamSet, "questions">): GradePatch {
+  const src = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+  const out: GradePatch = {};
+  for (const q of set.questions) {
+    if (q.type !== "essay" || !Object.prototype.hasOwnProperty.call(src, q.qid)) continue;
+    const g = src[q.qid] as { score?: unknown; note?: unknown } | null;
+    const blank = !g || g.score === "" || g.score === null || g.score === undefined;
+    const score = blank ? null : clampEssayScore(g!.score);
+    out[q.qid] = score === null ? null : { score, note: typeof g?.note === "string" ? g.note.trim().slice(0, 500) : "" };
+  }
+  return out;
+}
+
+/** Changes only the essays in the patch — another admin's grades on other essays stay. */
+export function mergeGrades(cur: Record<string, EssayGrade> | undefined, patch: GradePatch, by: string, at: string): Record<string, EssayGrade> {
+  const out = { ...(cur || {}) };
+  for (const [qid, g] of Object.entries(patch)) {
+    if (g === null) delete out[qid];
+    else out[qid] = { score: g.score, note: g.note, by, at };
+  }
+  return out;
+}
+
 export function answeredCount(questions: { qid: string; type: QuestionType }[], answers: Record<string, number | string>): number {
   return questions.filter((q) => (q.type === "mc" ? typeof answers[q.qid] === "number" : String(answers[q.qid] ?? "").trim() !== "")).length;
 }
@@ -332,8 +411,9 @@ export function newSetId(now = Date.now()): string {
   return `x${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/** Set ids never contain "_", and encodeURIComponent is one-to-one, so two codes never share an id. "/" becomes %2F. */
 export function attemptId(setId: string, staffCode: string): string {
-  return `${setId}_${staffCode.replace(/[^A-Za-z0-9ก-๙-]/g, "-")}`;
+  return `${setId}_${encodeURIComponent(staffCode).replace(/\./g, "%2E")}`;
 }
 
 /* ---------------- AI grading suggestion ---------------- */

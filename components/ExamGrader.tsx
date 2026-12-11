@@ -36,36 +36,44 @@ function rowsFrom(grades: Record<string, EssayGrade> | undefined): Record<string
 export function ExamGrader({ name, attemptId, questions, initial, submitted, startedLabel, submittedLabel, canSave, grade, aiGrade }: Props) {
   const router = useRouter();
   const [attempt, setAttempt] = useState(initial);
-  const [rows, setRows] = useState<Record<string, Row>>(() => rowsFrom(initial.grades));
-  const [dirty, setDirty] = useState(false);
+  // only the essays edited here; saved grades come from the server copy
+  const [changed, setChanged] = useState<Record<string, Row>>({});
+  const rows = useMemo(() => ({ ...rowsFrom(attempt.grades), ...changed }), [attempt.grades, changed]);
+  const dirty = Object.keys(changed).length > 0;
   const [ai, setAi] = useState<Record<string, Suggest>>({});
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
 
-  // ร่างคะแนนเก็บในเครื่อง ปิดหน้าไปก็ไม่หาย
+  function writeDraft(next: Record<string, Row> | null, baseRev: number) {
+    try {
+      if (next && Object.keys(next).length) localStorage.setItem(draftKey(attemptId), JSON.stringify({ baseRev, changed: next }));
+      else localStorage.removeItem(draftKey(attemptId));
+    } catch {
+      /* private mode */
+    }
+  }
+
+  // ร่างคะแนนเก็บในเครื่อง ปิดหน้าไปก็ไม่หาย — แต่ใช้เฉพาะเมื่อร่างทำบนคะแนนชุดเดียวกับที่อยู่ในระบบตอนนี้
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(draftKey(attemptId)) || "null") as Record<string, Row> | null;
-      if (saved) {
-        setRows(saved);
-        setDirty(true);
+      const saved = JSON.parse(localStorage.getItem(draftKey(attemptId)) || "null") as { baseRev?: number; changed?: Record<string, Row> } | null;
+      if (!saved?.changed) return;
+      if (saved.baseRev === (initial.gradeRev || 0)) setChanged(saved.changed);
+      else {
+        localStorage.removeItem(draftKey(attemptId));
+        setMsg("คะแนนในระบบถูกแก้หลังจากร่างในเครื่องนี้ จึงไม่ได้ใช้ร่างเก่า");
       }
     } catch {
       /* ignore */
     }
-  }, [attemptId]);
+  }, [attemptId, initial.gradeRev]);
 
   function setRow(qid: string, patch: Partial<Row>) {
-    setRows((prev) => {
-      const next = { ...prev, [qid]: { ...(prev[qid] || { score: "", note: "" }), ...patch } };
-      try {
-        localStorage.setItem(draftKey(attemptId), JSON.stringify(next));
-      } catch {
-        /* private mode */
-      }
+    setChanged((prev) => {
+      const next = { ...prev, [qid]: { ...(prev[qid] || rows[qid] || { score: "", note: "" }), ...patch } };
+      writeDraft(next, attempt.gradeRev || 0);
       return next;
     });
-    setDirty(true);
   }
 
   // live totals from what is typed now (not yet saved)
@@ -87,29 +95,19 @@ export function ExamGrader({ name, attemptId, questions, initial, submitted, sta
   async function save() {
     setBusy(true);
     setMsg("");
-    const res = await grade(attemptId, JSON.stringify(rows)).catch(() => ({ ok: false as const, error: "เชื่อมต่อไม่ได้ ลองอีกครั้ง" }));
+    const res = await grade(attemptId, JSON.stringify(changed)).catch(() => ({ ok: false as const, error: "เชื่อมต่อไม่ได้ ลองอีกครั้ง" }));
     setBusy(false);
     if (!res.ok) return setMsg(res.error);
     setAttempt(res.attempt);
-    setRows(rowsFrom(res.attempt.grades));
-    setDirty(false);
-    try {
-      localStorage.removeItem(draftKey(attemptId));
-    } catch {
-      /* ignore */
-    }
+    setChanged({});
+    writeDraft(null, 0);
     setMsg(res.attempt.gradedAt ? "บันทึกแล้ว ตรวจครบทุกข้อ" : "บันทึกแล้ว ยังมีข้ออธิบายที่ไม่ได้ให้คะแนน");
     router.refresh();
   }
 
   function undoDraft() {
-    setRows(rowsFrom(attempt.grades));
-    setDirty(false);
-    try {
-      localStorage.removeItem(draftKey(attemptId));
-    } catch {
-      /* ignore */
-    }
+    setChanged({});
+    writeDraft(null, 0);
   }
 
   return (

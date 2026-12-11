@@ -153,3 +153,60 @@ export async function mutateAttempt(id: string, fn: (cur: ExamAttempt) => ExamAt
   await writeLocal({ ...data, attempts: data.attempts.map((a) => (a.id === id ? clean(next) : a)) });
   return next;
 }
+
+/* ---------------- light reads for the home banner ---------------- */
+
+export type SetSummary = Pick<ExamSet, "id" | "title" | "durationMin" | "openFrom" | "openUntil" | "assignAll" | "assignees" | "status">;
+export type AttemptSummary = Pick<ExamAttempt, "id" | "setId" | "staffCode" | "deadlineAt" | "submittedAt">;
+
+const SET_FIELDS = ["title", "durationMin", "openFrom", "openUntil", "assignAll", "assignees", "status"] as const;
+const ATTEMPT_FIELDS = ["setId", "staffCode", "deadlineAt", "submittedAt"] as const;
+
+const setSummary = (s: ExamSet): SetSummary => ({
+  id: s.id,
+  title: s.title,
+  durationMin: s.durationMin,
+  openFrom: s.openFrom,
+  openUntil: s.openUntil,
+  assignAll: s.assignAll,
+  assignees: s.assignees,
+  status: s.status
+});
+
+/** Open sets only, without the question snapshots. */
+export async function fetchOpenSetSummaries(): Promise<SetSummary[]> {
+  const mode = storageMode();
+  if (mode === "firestore") {
+    const snap = await adminDb().collection(EXAM_SETS_COLLECTION).where("status", "==", "open").select(...SET_FIELDS).get();
+    return snap.docs.map((doc) => ({ ...(doc.data() as Omit<SetSummary, "id">), id: doc.id }));
+  }
+  if (mode === "local-file") return (await readLocal()).sets.filter((s) => s.status === "open").map(setSummary);
+  return [];
+}
+
+export async function fetchSetSummaries(ids: string[]): Promise<SetSummary[]> {
+  if (!ids.length) return [];
+  const mode = storageMode();
+  if (mode === "firestore") {
+    const db = adminDb();
+    const docs = await db.getAll(...ids.map((id) => db.collection(EXAM_SETS_COLLECTION).doc(id)), { fieldMask: [...SET_FIELDS] });
+    return docs.filter((d) => d.exists).map((doc) => ({ ...(doc.data() as Omit<SetSummary, "id">), id: doc.id }));
+  }
+  if (mode === "local-file") return (await readLocal()).sets.filter((s) => ids.includes(s.id)).map(setSummary);
+  return [];
+}
+
+/** This person's attempts, without answers or grades. */
+export async function fetchAttemptSummaries(staffCode: string): Promise<AttemptSummary[]> {
+  const mode = storageMode();
+  if (mode === "firestore") {
+    const snap = await adminDb().collection(EXAM_ATTEMPTS_COLLECTION).where("staffCode", "==", staffCode).select(...ATTEMPT_FIELDS).get();
+    return snap.docs.map((doc) => ({ ...(doc.data() as Omit<AttemptSummary, "id">), id: doc.id }));
+  }
+  if (mode === "local-file") {
+    return (await readLocal()).attempts
+      .filter((a) => a.staffCode === staffCode)
+      .map((a) => ({ id: a.id, setId: a.setId, staffCode: a.staffCode, deadlineAt: a.deadlineAt, submittedAt: a.submittedAt }));
+  }
+  return [];
+}

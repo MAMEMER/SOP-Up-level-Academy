@@ -8,12 +8,12 @@ import {
   attemptId,
   attemptState,
   buildGradePrompt,
-  clampEssayScore,
   isGraded,
   isSubmitted,
+  mergeGrades,
   parseGradeReply,
+  sanitizeGradePatch,
   totals,
-  type EssayGrade,
   type ExamAttempt,
   type SetQuestion
 } from "../../../../../lib/exam-run.ts";
@@ -47,24 +47,19 @@ async function gradeAction(id: string, gradesJson: string): Promise<GradeResult>
     const set = await fetchSet(attempt.setId);
     if (!set) return { ok: false, error: "ไม่พบชุดข้อสอบ" };
     if (!isSubmitted(attempt, Date.now())) return { ok: false, error: "ยังทำไม่เสร็จ รอส่งหรือหมดเวลาก่อน" };
-    const raw = JSON.parse(gradesJson) as Record<string, { score?: unknown; note?: unknown }>;
+    // only the essays this admin changed — grades another admin saved on other essays stay
+    const patch = sanitizeGradePatch(JSON.parse(gradesJson), set);
+    if (!Object.keys(patch).length) return { ok: true, attempt };
     const now = new Date().toISOString();
-    const grades: Record<string, EssayGrade> = {};
-    for (const q of set.questions) {
-      if (q.type !== "essay") continue;
-      const g = raw?.[q.qid];
-      const score = g && g.score !== "" && g.score !== null && g.score !== undefined ? clampEssayScore(g.score) : null;
-      if (score === null) continue;
-      grades[q.qid] = { score, note: typeof g?.note === "string" ? g.note.trim().slice(0, 500) : "", by: who.by, at: now };
-    }
     const next = await mutateAttempt(attempt.id, (cur) => {
-      const merged = { ...cur, grades, gradedBy: who.by };
+      const merged = { ...cur, grades: mergeGrades(cur.grades, patch, who.by, now), gradedBy: who.by };
       return {
         ...merged,
         // หมดเวลาแต่ยังไม่มีเวลาส่ง → บันทึกให้ชัดว่าส่งตอนหมดเวลา
         submittedAt: cur.submittedAt || cur.deadlineAt,
         submitMode: cur.submitMode || "expired",
-        gradedAt: isGraded(set, merged) ? now : null
+        gradedAt: isGraded(set, merged) ? now : null,
+        gradeRev: (cur.gradeRev || 0) + 1
       };
     });
     if (!next) return { ok: false, error: "ไม่พบการทำข้อสอบนี้" };
