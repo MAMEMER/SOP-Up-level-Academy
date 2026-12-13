@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpen, Check, ChevronDown, Clock, CloudOff, Cloud, ListChecks, Lock, Save, Send, Timer } from "lucide-react";
 import type { SaveResult, StartResult, SubmitResult, TakePayload } from "../lib/exam-run.ts";
+import { QuestionText } from "./QuestionText.tsx";
 
 // หน้าทำข้อสอบของพนักงาน. คำตอบเก็บ 2 ที่เสมอ: เครื่องนี้ (localStorage) ทันที + เซิร์ฟเวอร์ (หน่วงสั้นๆ).
 // ส่งไปเฉพาะข้อที่เปลี่ยน พร้อมเลขรอบ (rev) ของเซิร์ฟเวอร์ที่เห็นล่าสุด — ถ้าอีกเครื่อง/อีกแท็บแก้ข้อเดียวกันไปแล้ว
@@ -375,7 +376,7 @@ function Runner({
       {questions.map((q, i) => (
         <section key={q.qid} id={`exam-q-${i}`} className="staff-eval__card exam-take__q">
           <p className="exam-take__qmeta">ข้อ {i + 1} · {q.type === "mc" ? "เลือกคำตอบ" : "เขียนอธิบาย (10 คะแนน)"}</p>
-          <p className="exam-take__qtext">{q.text}</p>
+          <QuestionText className="exam-take__qtext" text={q.text} type={q.type} />
           {q.type === "mc" ? (
             <div className="exam-take__choices" role="radiogroup" aria-label={`ข้อ ${i + 1}`}>
               {q.choices.map((c, k) => {

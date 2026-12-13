@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Copy, HelpCircle, Pencil, Plus, RotateCcw, Sparkles, Undo2, X } from "lucide-react";
 import { AI_LABEL, bodyOf, EXAM_CATS, exportText, type AiKind, type ExamQuestion, type QuestionBody } from "../lib/exam-bank.ts";
+import { QuestionText } from "./QuestionText.tsx";
 
 type BankResult = { ok: true; question: ExamQuestion } | { ok: false; error: string };
 type AiResult = { ok: true; body: QuestionBody } | { ok: false; error: string };
@@ -290,7 +291,7 @@ function QuestionView({ q, n }: { q: QuestionBody & Partial<ExamQuestion>; n?: n
         {q.note ? <span className="exam-bank__pill exam-bank__pill--note">{q.note}</span> : null}
         {q.by && q.updatedAt ? <span>แก้ล่าสุด {q.by}</span> : null}
       </div>
-      <p className="exam-bank__text">{q.text}</p>
+      <QuestionText className="exam-bank__text" text={q.text} type={q.type} />
       {q.type === "mc" ? (
         <ul className="exam-bank__choices">
           {q.choices.map((c, k) => <li key={k} className={k === q.answer ? "is-right" : ""}>{L[k]}. {c}</li>)}
