@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildAiPrompt, exportText, parseAiReply, sanitizeBody, type QuestionBody } from "../lib/exam-bank.ts";
+import { buildAiPrompt, exportText, parseAiReply, sanitizeBody, splitEssay, type QuestionBody } from "../lib/exam-bank.ts";
 import { readFileSync } from "node:fs";
 const examBankSeed = JSON.parse(readFileSync(new URL("../lib/exam-bank-seed.json", import.meta.url), "utf8")) as (QuestionBody & { id: string })[];
 
@@ -69,4 +69,12 @@ test("parseAiReply turns literal backslash-n from a tool call into line breaks",
   const res = parseAiReply({ text: "ก", choices: [], answer: -1, explain: "1) a (5 คะแนน)\\n2) b (5 คะแนน)" }, essay);
   assert.equal(res.ok, true);
   if (res.ok) assert.equal(res.body.explain, "1) a (5 คะแนน)\n2) b (5 คะแนน)");
+});
+
+test("splitEssay turns old one-line and new multi-line prompts into scenario + points", () => {
+  const old = splitEssay("ลูกค้าเยอะ ตอบให้ครบ: 1) เก็บการ์ดอย่างไร 2) จัดเรื่องลูกค้าอย่างไร (เขียนประโยคจริง) 3) แจ้งใคร");
+  assert.deepEqual(old, { scenario: "ลูกค้าเยอะ", lead: "ตอบให้ครบ", points: ["เก็บการ์ดอย่างไร", "จัดเรื่องลูกค้าอย่างไร (เขียนประโยคจริง)", "แจ้งใคร"] });
+  const neu = splitEssay("ปิดร้านคนเดียว\n\nตอบให้ครบ:\n1) ทำอะไรต่อ\n2) แจ้งใคร");
+  assert.deepEqual(neu, { scenario: "ปิดร้านคนเดียว", lead: "ตอบให้ครบ", points: ["ทำอะไรต่อ", "แจ้งใคร"] });
+  assert.equal(splitEssay("อธิบายวิธีเปิดร้าน"), null);
 });
