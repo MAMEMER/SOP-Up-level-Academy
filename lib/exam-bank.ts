@@ -95,7 +95,13 @@ export const AI_RULES = `คุณช่วยร้าน Up Level (ร้า�
 - หมวดกติกาเกม: ถามแค่กฎพื้นฐานที่ต้องสอนลูกค้าจนเล่นเป็น ใช้คำที่ผู้เล่นเข้าใจ ไม่ถามรายละเอียดที่อ่านจากหน้าการ์ดได้ ถ้าไม่แน่ใจกฎข้อไหน ให้ถามกฎพื้นฐานที่แน่ใจแทน
 ตอบเป็น JSON อย่างเดียว ไม่มีข้อความอื่น รูปแบบ {"text":"คำถาม","choices":["..."],"answer":ตำแหน่งข้อถูกเริ่มที่0,"explain":"เหตุผลสั้นๆ"}
 ถ้าเป็นข้ออธิบาย ให้ choices เป็น [] answer เป็น -1
-- ข้ออธิบาย: text เป็นสถานการณ์จริงที่ละเอียด (ใคร เกิดอะไร ตอนไหน) แล้วต่อด้วย "ตอบให้ครบ: 1) ... 2) ... 3) ..." 3-4 ข้อ เช่น พูดกับลูกค้าว่าอะไร ทำอะไรในระบบ แจ้งใคร กันไม่ให้เกิดซ้ำอย่างไร
+- ข้ออธิบาย: text เป็นสถานการณ์จริงสั้นๆ 2-3 ประโยค (ใคร เกิดอะไร ตอนไหน) แล้วต่อด้วย "ตอบให้ครบ: 1) ... 2) ... 3) ..." 3-4 ข้อ
+- ข้ออธิบาย ห้ามใบ้คำตอบ: ข้อย่อยบอกแค่ว่าต้องตอบเรื่องอะไร เช่น "พูดกับลูกค้าว่าอะไร" "ทำอะไรต่อ" "แจ้งใคร" "กันไม่ให้เกิดซ้ำอย่างไร" ห้ามเขียนวิธีที่ถูกหรือคำสำคัญของคำตอบลงในคำถาม ในสถานการณ์ห้ามบอกว่าอะไรคือปัญหาที่ต้องระวัง ให้พนักงานคิดเอง
+ข้อเท็จจริงของร้าน (ห้ามขัดกับข้อนี้):
+- ร้านไม่รับคืนสินค้าที่เป็น booster box ซองสุ่ม หรือสินค้าสุ่มทุกชนิด ห้ามออกข้อที่สมมติว่ารับคืน/เปลี่ยนได้
+- ร้านทั้ง 2 สาขาอยู่ในอาคาร ไม่โดนแดด ห้ามถามเรื่องแดด ความเสี่ยงจริงคือ บางแคมีบางจุดอยู่ใกล้แอร์ ต้องระวังน้ำแอร์หยดใส่สินค้าและการ์ด
+- สาขาเสนาเฟสท์มีห้องเก็บของ ต้องจัดให้เรียบร้อยและเช็คเป็นประจำ
+- ยกตัวอย่างการ์ดให้ใช้ชุดปัจจุบัน: Pokémon ชุด MA7 พายุคู่คลื่นพลัง (เช่น เมก้าเร็คควอซาex เมก้าลูคาริโอ Zex เมก้ากาเบรียส Zex ไรโคex) และ MA6 (เช่น เก็งกาex มิวทูex แบล็กกีex) · Lorcana ชุด Hyperia City และชุดใหม่ Into the Inkdark · Riftbound ใช้ชื่อแชมเปี้ยนจาก League of Legends เช่น Jinx Yasuo Ahri · Lorcana ใช้ชื่อตัวละครดิสนีย์ ห้ามแต่งชื่อการ์ดหรือชื่อชุดที่ไม่มีในรายการนี้
 - ข้ออธิบาย: explain เป็นเกณฑ์ให้คะแนน บรรทัดละข้อ "1) สิ่งที่คำตอบเต็มต้องมี (x คะแนน)" รวม 10 คะแนน แล้วปิดด้วย "ไม่ได้คะแนน: ..." ห้ามแต่งนโยบาย ราคา ตัวเลขของร้านขึ้นเอง ใช้คำว่า "ตามขั้นตอนของร้าน" แทน`;
 
 const TASKS: Record<AiKind, string> = {
@@ -119,16 +125,61 @@ export function buildAiPrompt(kind: AiKind, base: QuestionBody, hint: string, ex
   return parts.join("\n");
 }
 
-/** Pulls the JSON object out of the model's reply and validates it against the base question's type/category. */
-export function parseAiReply(reply: string, base: QuestionBody): { ok: true; body: QuestionBody } | { ok: false; error: string } {
-  const start = reply.indexOf("{");
-  const end = reply.lastIndexOf("}");
-  if (start < 0 || end <= start) return { ok: false, error: "AI ตอบรูปแบบไม่ถูก ลองอีกครั้ง" };
+/** Tool the model must call — the API then returns the question as an object, so long essay rubrics with line breaks can't break the JSON. */
+export const AI_TOOL = {
+  name: "save_question",
+  description: "ส่งข้อสอบที่เขียนเสร็จแล้ว",
+  input_schema: {
+    type: "object",
+    properties: {
+      text: { type: "string", description: "คำถาม" },
+      choices: { type: "array", items: { type: "string" }, description: "ช้อยส์ (ข้ออธิบายให้เป็น [])" },
+      answer: { type: "integer", description: "ตำแหน่งข้อถูกเริ่มที่ 0 (ข้ออธิบายให้เป็น -1)" },
+      explain: { type: "string", description: "เหตุผล หรือเกณฑ์ให้คะแนนของข้ออธิบาย" }
+    },
+    required: ["text", "choices", "answer", "explain"]
+  }
+} as const;
+
+/** Escapes raw line breaks/tabs that sit inside JSON strings (models often put real newlines in a multi-line rubric). */
+function escapeRawControlChars(json: string): string {
+  let out = "";
+  let inStr = false;
+  let esc = false;
+  for (const ch of json) {
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === '"') inStr = false;
+      else if (ch === "\n") { out += "\\n"; continue; }
+      else if (ch === "\r") continue;
+      else if (ch === "\t") { out += "\\t"; continue; }
+    } else if (ch === '"') inStr = true;
+    out += ch;
+  }
+  return out;
+}
+
+/** Validates the model's answer (a tool-call object, or text containing a JSON object) against the base question's type/category. */
+export function parseAiReply(reply: string | Record<string, unknown>, base: QuestionBody): { ok: true; body: QuestionBody } | { ok: false; error: string } {
   let obj: Record<string, unknown>;
-  try {
-    obj = JSON.parse(reply.slice(start, end + 1)) as Record<string, unknown>;
-  } catch {
-    return { ok: false, error: "AI ตอบรูปแบบไม่ถูก ลองอีกครั้ง" };
+  if (typeof reply === "object" && reply) {
+    obj = reply;
+  } else {
+    const text = String(reply || "");
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start < 0 || end <= start) return { ok: false, error: "AI ตอบรูปแบบไม่ถูก ลองอีกครั้ง" };
+    const raw = text.slice(start, end + 1);
+    try {
+      obj = JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      try {
+        obj = JSON.parse(escapeRawControlChars(raw)) as Record<string, unknown>;
+      } catch {
+        return { ok: false, error: "AI ตอบรูปแบบไม่ถูก ลองอีกครั้ง" };
+      }
+    }
   }
   const res = sanitizeBody({ ...obj, cat: base.cat, type: base.type, topic: base.topic });
   if (!res.ok) return { ok: false, error: `AI ตอบไม่ครบ (${res.error}) ลองอีกครั้ง` };
