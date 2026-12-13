@@ -63,3 +63,10 @@ test("parseAiReply accepts a tool-call object and an essay rubric with raw line 
   assert.equal(res.ok, true);
   if (res.ok) assert.match(res.body.explain, /\n2\) แจ้งหัวหน้า "ตามขั้นตอน"/);
 });
+
+test("parseAiReply turns literal backslash-n from a tool call into line breaks", () => {
+  const essay: QuestionBody = { cat: "งานพื้นฐาน", type: "essay", topic: "", text: "x", choices: [], answer: -1, explain: "" };
+  const res = parseAiReply({ text: "ก", choices: [], answer: -1, explain: "1) a (5 คะแนน)\\n2) b (5 คะแนน)" }, essay);
+  assert.equal(res.ok, true);
+  if (res.ok) assert.equal(res.body.explain, "1) a (5 คะแนน)\n2) b (5 คะแนน)");
+});

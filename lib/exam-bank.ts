@@ -181,6 +181,9 @@ export function parseAiReply(reply: string | Record<string, unknown>, base: Ques
       }
     }
   }
+  // the model sometimes writes "\n" as two characters inside a tool call — turn them back into real line breaks
+  const unescape = (v: unknown) => (typeof v === "string" ? v.replace(/(?:\\r)?\\n/g, "\n") : v);
+  obj = { ...obj, text: unescape(obj.text), explain: unescape(obj.explain) };
   const res = sanitizeBody({ ...obj, cat: base.cat, type: base.type, topic: base.topic });
   if (!res.ok) return { ok: false, error: `AI ตอบไม่ครบ (${res.error}) ลองอีกครั้ง` };
   return res;
