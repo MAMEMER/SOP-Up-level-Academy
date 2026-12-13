@@ -119,16 +119,61 @@ export function buildAiPrompt(kind: AiKind, base: QuestionBody, hint: string, ex
   return parts.join("\n");
 }
 
-/** Pulls the JSON object out of the model's reply and validates it against the base question's type/category. */
-export function parseAiReply(reply: string, base: QuestionBody): { ok: true; body: QuestionBody } | { ok: false; error: string } {
-  const start = reply.indexOf("{");
-  const end = reply.lastIndexOf("}");
-  if (start < 0 || end <= start) return { ok: false, error: "AI ตอบรูปแบบไม่ถูก ลองอีกครั้ง" };
+/** Tool the model must call — the API then returns the question as an object, so long essay rubrics with line breaks can't break the JSON. */
+export const AI_TOOL = {
+  name: "save_question",
+  description: "ส่งข้อสอบที่เขียนเสร็จแล้ว",
+  input_schema: {
+    type: "object",
+    properties: {
+      text: { type: "string", description: "คำถาม" },
+      choices: { type: "array", items: { type: "string" }, description: "ช้อยส์ (ข้ออธิบายให้เป็น [])" },
+      answer: { type: "integer", description: "ตำแหน่งข้อถูกเริ่มที่ 0 (ข้ออธิบายให้เป็น -1)" },
+      explain: { type: "string", description: "เหตุผล หรือเกณฑ์ให้คะแนนของข้ออธิบาย" }
+    },
+    required: ["text", "choices", "answer", "explain"]
+  }
+} as const;
+
+/** Escapes raw line breaks/tabs that sit inside JSON strings (models often put real newlines in a multi-line rubric). */
+function escapeRawControlChars(json: string): string {
+  let out = "";
+  let inStr = false;
+  let esc = false;
+  for (const ch of json) {
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === '"') inStr = false;
+      else if (ch === "\n") { out += "\\n"; continue; }
+      else if (ch === "\r") continue;
+      else if (ch === "\t") { out += "\\t"; continue; }
+    } else if (ch === '"') inStr = true;
+    out += ch;
+  }
+  return out;
+}
+
+/** Validates the model's answer (a tool-call object, or text containing a JSON object) against the base question's type/category. */
+export function parseAiReply(reply: string | Record<string, unknown>, base: QuestionBody): { ok: true; body: QuestionBody } | { ok: false; error: string } {
   let obj: Record<string, unknown>;
-  try {
-    obj = JSON.parse(reply.slice(start, end + 1)) as Record<string, unknown>;
-  } catch {
-    return { ok: false, error: "AI ตอบรูปแบบไม่ถูก ลองอีกครั้ง" };
+  if (typeof reply === "object" && reply) {
+    obj = reply;
+  } else {
+    const text = String(reply || "");
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start < 0 || end <= start) return { ok: false, error: "AI ตอบรูปแบบไม่ถูก ลองอีกครั้ง" };
+    const raw = text.slice(start, end + 1);
+    try {
+      obj = JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      try {
+        obj = JSON.parse(escapeRawControlChars(raw)) as Record<string, unknown>;
+      } catch {
+        return { ok: false, error: "AI ตอบรูปแบบไม่ถูก ลองอีกครั้ง" };
+      }
+    }
   }
   const res = sanitizeBody({ ...obj, cat: base.cat, type: base.type, topic: base.topic });
   if (!res.ok) return { ok: false, error: `AI ตอบไม่ครบ (${res.error}) ลองอีกครั้ง` };

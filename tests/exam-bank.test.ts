@@ -53,3 +53,13 @@ test("seed: 257 questions, unique ids, every one passes sanitize", () => {
 test("exportText marks the right answer", () => {
   assert.match(exportText([base]), /ข\. ข {2}\[ถูก\]/);
 });
+
+test("parseAiReply accepts a tool-call object and an essay rubric with raw line breaks", () => {
+  const essay: QuestionBody = { cat: "งานพื้นฐาน", type: "essay", topic: "", text: "x", choices: [], answer: -1, explain: "" };
+  const fromTool = parseAiReply({ text: "สถานการณ์", choices: [], answer: -1, explain: "1) ก (3 คะแนน)\n2) ข (7 คะแนน)" }, essay);
+  assert.equal(fromTool.ok, true);
+  const raw = '{"text":"สถานการณ์","choices":[],"answer":-1,"explain":"1) ทักลูกค้า (3 คะแนน)\n2) แจ้งหัวหน้า "ตามขั้นตอน" (7 คะแนน)\nไม่ได้คะแนน: เงียบ"}';
+  const res = parseAiReply(raw.replace('"ตามขั้นตอน"', '\\"ตามขั้นตอน\\"'), essay);
+  assert.equal(res.ok, true);
+  if (res.ok) assert.match(res.body.explain, /\n2\) แจ้งหัวหน้า "ตามขั้นตอน"/);
+});
