@@ -146,18 +146,23 @@ async function aiAction(kind: AiKind, basePayload: string, hint: string): Promis
         // Thai essay scenario + 10-point rubric runs well past 1200 tokens; a cut-off reply was the "AI ตอบรูปแบบไม่ถูก" error
         max_tokens: 4000,
         tools: [AI_TOOL],
-        tool_choice: { type: "tool", name: AI_TOOL.name },
+        // "auto", not a forced tool: forced tool_choice is rejected when the model thinks by default; the text fallback still parses
+        tool_choice: { type: "auto" },
         messages: [{ role: "user", content: buildAiPrompt(kind, base, String(hint || ""), existing) }]
       })
     });
-    if (!res.ok) return { ok: false, error: "AI ใช้ไม่ได้ตอนนี้ ลองใหม่อีกครั้ง" };
+    if (!res.ok) {
+      console.error("exam-bank AI", res.status, (await res.text().catch(() => "")).slice(0, 500));
+      return { ok: false, error: "AI ใช้ไม่ได้ตอนนี้ ลองใหม่อีกครั้ง" };
+    }
     const data = (await res.json()) as { stop_reason?: string; content?: { type: string; text?: string; input?: Record<string, unknown> }[] };
     if (data.stop_reason === "max_tokens") return { ok: false, error: "AI เขียนยาวเกินไป ลองอีกครั้ง หรือบอกให้สั้นลง" };
     const call = (data.content || []).find((c) => c.type === "tool_use" && c.input);
     if (call?.input) return parseAiReply(call.input, base);
     const text = (data.content || []).filter((c) => c.type === "text").map((c) => c.text || "").join("");
     return parseAiReply(text, base);
-  } catch {
+  } catch (e) {
+    console.error("exam-bank AI", e);
     return { ok: false, error: "AI ใช้ไม่ได้ตอนนี้ ลองใหม่อีกครั้ง" };
   }
 }
