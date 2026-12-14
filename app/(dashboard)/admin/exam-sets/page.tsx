@@ -9,12 +9,14 @@ import {
   attemptId,
   attemptState,
   newSetId,
+  parsePassRules,
   sanitizeSetInput,
   snapshotQuestion,
   type AttemptState,
   type ExamSet
 } from "../../../../lib/exam-run.ts";
-import { fetchAttempts, fetchSet, fetchSets, saveSet } from "../../../../lib/exam-run-store.ts";
+import { ExamRulesPanel } from "../../../../components/ExamRulesPanel.tsx";
+import { fetchPassRules, savePassRules, fetchAttempts, fetchSet, fetchSets, saveSet } from "../../../../lib/exam-run-store.ts";
 import { ExamSetBuilder } from "../../../../components/ExamSetBuilder.tsx";
 
 // ชุดข้อสอบออนไลน์ — แอดมินสุ่มข้อจากคลัง (เฉพาะข้อที่ใช้) แล้วส่งให้พนักงานทำบน /exam.
@@ -31,6 +33,21 @@ async function editor(): Promise<Editor> {
   if (user.role !== "admin") return { ok: false, error: "เฉพาะแอดมิน" };
   if (!canWrite(user)) return { ok: false, error: "กำลังดูในมุมคนอื่น บันทึกไม่ได้" };
   return { ok: true, by: user.actualName || user.actualEmail || "แอดมิน" };
+}
+
+async function saveRulesAction(input: unknown): Promise<string> {
+  "use server";
+  const who = await editor();
+  if (!who.ok) return who.error;
+  const rules = parsePassRules(input);
+  if (!rules) return "กรอกเกณฑ์ทุกหมวดตั้งแต่ 0 ถึง 100";
+  try {
+    await savePassRules(rules);
+    revalidatePath("/admin/exam-sets");
+    return "";
+  } catch {
+    return "บันทึกไม่ได้ ลองอีกครั้ง";
+  }
 }
 
 async function createSetAction(payload: string): Promise<CreateSetResult> {
@@ -98,10 +115,11 @@ const STATE_TONE: Record<AttemptState, string> = { not_started: "", in_progress:
 export default async function ExamSetsPage() {
   const user = await requireUser();
   if (user.role !== "admin") redirect("/");
-  const [sets, attempts, bank] = await Promise.all([
+  const [sets, attempts, bank, rules] = await Promise.all([
     fetchSets().catch(() => []),
     fetchAttempts().catch(() => []),
-    fetchQuestions().catch(() => [])
+    fetchQuestions().catch(() => []),
+    fetchPassRules()
   ]);
   const byId = new Map(attempts.map((a) => [a.id, a]));
   const staff = employeeDirectory.map((e) => ({ code: e.code, name: displayNameFor(e.code) }));
@@ -119,6 +137,7 @@ export default async function ExamSetsPage() {
         </div>
       </section>
 
+      {writable ? <ExamRulesPanel initial={rules} save={saveRulesAction} /> : null}
       <ExamSetBuilder bank={bank} staff={staff} canSave={writable} create={createSetAction} />
 
       <section className="staff-eval__sec">

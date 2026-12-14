@@ -17,7 +17,7 @@ import {
   type ExamAttempt,
   type SetQuestion
 } from "../../../../../lib/exam-run.ts";
-import { fetchAttempt, fetchAttempts, fetchSet, mutateAttempt, saveSet } from "../../../../../lib/exam-run-store.ts";
+import { fetchPassRules, fetchAttempt, fetchAttempts, fetchSet, mutateAttempt, saveSet } from "../../../../../lib/exam-run-store.ts";
 import { ExamGrader } from "../../../../../components/ExamGrader.tsx";
 
 // ตรวจข้อสอบออนไลน์ — ปรนัยตรวจอัตโนมัติ, ข้ออธิบายแอดมินให้ 0–10 (AI เสนอได้ แต่แอดมินต้องกดยืนยันเอง).
@@ -147,7 +147,7 @@ export default async function ExamSetDetailPage({ params, searchParams }: PagePr
   const sp = searchParams ? await searchParams : {};
   const set = await fetchSet(id).catch(() => null);
   if (!set) notFound();
-  const attempts = await fetchAttempts({ setId: set.id }).catch(() => []);
+  const [attempts, rules] = await Promise.all([fetchAttempts({ setId: set.id }).catch(() => []), fetchPassRules()]);
   const byCode = new Map(attempts.map((a) => [a.staffCode, a]));
   const now = Date.now();
   const writable = canWrite(user);
@@ -235,6 +235,7 @@ export default async function ExamSetDetailPage({ params, searchParams }: PagePr
       {selected ? (
         selAttempt ? (
           <ExamGrader
+            rules={rules}
             key={selAttempt.id}
             name={selected.name}
             attemptId={attemptId(set.id, selected.code)}

@@ -10,8 +10,8 @@ import {
 } from "../../../../lib/staff-eval-criteria.ts";
 import { fetchStaffEvals, saveStaffEval, staffEvalId, type StaffEvalRecord } from "../../../../lib/staff-eval-store.ts";
 import { StaffEvalForm, type ExamResultRow } from "../../../../components/StaffEvalForm.tsx";
-import { attemptState, totals } from "../../../../lib/exam-run.ts";
-import { fetchAttempts, fetchSets } from "../../../../lib/exam-run-store.ts";
+import { attemptState, examResult } from "../../../../lib/exam-run.ts";
+import { fetchPassRules, fetchAttempts, fetchSets } from "../../../../lib/exam-run-store.ts";
 
 // แบบประเมินพนักงาน ชั่วคราว / ประจำ (ร่าง 8 ธ.ค. 69) — เห็นเฉพาะแอดมิน.
 // เกณฑ์ทั้งหมดอยู่ใน lib/staff-eval-criteria.ts · ไม่ผูก KPI / เงินเดือน.
@@ -84,21 +84,18 @@ export default async function StaffEvalPage({ searchParams }: PageProps) {
   const initialHistory = initialStaff ? await fetchStaffEvals(initialStaff).catch(() => []) : [];
 
   // ผลสอบข้อเขียนออนไลน์ — แสดงอย่างเดียว ไม่เข้าคะแนนประเมิน / KPI / เงินเดือน
-  const [examSets, examAttempts] = await Promise.all([fetchSets().catch(() => []), fetchAttempts().catch(() => [])]);
+  const [rules, examSets, examAttempts] = await Promise.all([fetchPassRules(), fetchSets().catch(() => []), fetchAttempts().catch(() => [])]);
   const setById = new Map(examSets.map((s) => [s.id, s]));
   const examResults: Record<string, ExamResultRow[]> = {};
   const now = Date.now();
   for (const a of examAttempts) {
     const set = setById.get(a.setId);
-    if (!set || attemptState(set, a, now) !== "graded") continue;
-    const t = totals(set, a);
+    if (!set || !["graded", "submitted"].includes(attemptState(set, a, now))) continue;
     (examResults[a.staffCode] ||= []).push({
       setId: set.id,
       title: set.title,
       date: a.submittedAt || a.deadlineAt,
-      percent: t.percent,
-      raw: t.raw,
-      max: t.max,
+      result: examResult(set, a, rules),
       href: `/admin/exam-sets/${set.id}?staff=${encodeURIComponent(a.staffCode)}`
     });
   }

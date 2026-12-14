@@ -10450,3 +10450,17 @@ a.peer-review__tr:hover,
 .qtext__lead { font-size: 0.9rem; font-weight: 600; color: var(--color-orange, #2f80ed); }
 .qtext__points { margin: 0; padding-left: 1.4rem; display: grid; gap: 0.3rem; font-weight: 400; }
 .qtext__points li { padding-left: 0.2rem; overflow-wrap: anywhere; }
+
+.exam-sets__rules, .exam-take__scores { scroll-margin-top: 96px; min-width: 0; margin-block: 12px; }
+.exam-sets__rules summary { cursor: pointer; min-height: 44px; padding-block: 10px; font-weight: 500; }
+.exam-sets__rules fieldset { border: 0; margin: 0; padding: 0; min-width: 0; max-width: 36rem; }
+.exam-sets__rules fieldset > div, .exam-sets__rules label { display: flex; gap: 8px; align-items: center; }
+.exam-sets__rules fieldset > div { padding-block: 6px; border-top: 1px solid var(--se-line); }
+.exam-sets__rules label { min-height: 44px; justify-content: space-between; }
+.exam-sets__rules label:first-child { flex: 1; min-width: 0; }
+.exam-sets__rules input[type=number] { font: inherit; font-size: 16px; width: 5rem; min-height: 44px; border: 1px solid var(--se-line); border-radius: 8px; padding: 6px; }
+.exam-sets__rules button { margin-top: 8px; }
+.exam-take__scores table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: .9rem; }
+.exam-take__scores :is(td, th) { padding: 8px 3px; text-align: right; border-bottom: 1px solid var(--se-line); }
+.exam-take__scores th:first-child { text-align: left; overflow-wrap: anywhere; }
+.exam-take__scores small { display: block; color: var(--se-muted); font-weight: 400; }

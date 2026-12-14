@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { ExamQuestion } from "../lib/exam-bank.ts";
 import {
   GRACE_MS,
+  defaultPassRules, examResult, parsePassRules, scoreByCategory,
   attemptId,
   mergeAnswers,
   mergeGrades,
@@ -221,4 +222,43 @@ test("attemptId never collides between similar staff codes", () => {
   const ids = ["A.B", "A-B", "A_B", "A B", "A/B", "AB"].map((c) => attemptId("x1", c));
   assert.equal(new Set(ids).size, ids.length);
   assert.ok(ids.every((id) => !id.includes("/")));
+});
+
+const mixed = { questions: [...set.questions, snapshotQuestion(q("advanced", "งานขั้นสูง", "mc"))] };
+const scored = (score: number) => attempt({
+  answers: { m0: 2, m1: 2 },
+  grades: { e0: { score, note: "", by: "", at: "" } }
+});
+
+test("category scores weight essays by points and include unanswered MC", () => {
+  assert.deepEqual(scoreByCategory(mixed, scored(8.5)), [
+    { cat: "งานพื้นฐาน", mcRight: 2, mcTotal: 2, essayPoints: 8.5, essayMax: 10, percent: 87.5 },
+    { cat: "งานขั้นสูง", mcRight: 0, mcTotal: 1, essayPoints: 0, essayMax: 0, percent: 0 }
+  ]);
+});
+
+test("a low category blocks a passing overall score only when critical", () => {
+  const rules = defaultPassRules();
+  assert.equal(examResult(mixed, scored(10), rules).passed, true);
+  rules.categories["งานขั้นสูง"].critical = true;
+  assert.equal(examResult(mixed, scored(10), rules).passed, false);
+  rules.categories["งานขั้นสูง"].minPercent = 0;
+  assert.equal(examResult(mixed, scored(10), rules).passed, true);
+  rules.minPercent = 95;
+  assert.equal(examResult(mixed, scored(10), rules).passed, false);
+});
+
+test("missing essay is pending even below the cutoff, a graded zero is final", () => {
+  const pending = examResult(mixed, attempt(), defaultPassRules());
+  assert.equal(pending.passed, null);
+  assert.deepEqual(pending.categories.map(c => c.passed), [null, false]);
+  assert.equal(examResult(mixed, scored(0), defaultPassRules()).passed, false);
+});
+
+test("rules require complete categories, boolean flags and percentages in range", () => {
+  const rules = defaultPassRules();
+  assert.deepEqual(parsePassRules(rules), rules);
+  assert.equal(parsePassRules({ ...rules, categories: {} }), null);
+  assert.equal(parsePassRules({ ...rules, minPercent: 101 }), null);
+  assert.equal(parsePassRules({ ...rules, categories: { ...rules.categories, งานพื้นฐาน: { minPercent: 60, critical: "false" } } }), null);
 });

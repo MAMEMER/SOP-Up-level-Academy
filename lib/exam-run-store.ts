@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Query } from "firebase-admin/firestore";
 import { adminDb, hasAdminCredentials } from "./firebase-admin.ts";
+import { defaultPassRules, parsePassRules, type ExamPassRules } from "./exam-run.ts";
 import type { ExamAttempt, ExamSet } from "./exam-run.ts";
 
 // ข้อสอบออนไลน์ — ชุดข้อสอบ (sop_exam_sets) + การทำข้อสอบของแต่ละคน (sop_exam_attempts, id `${setId}_${staffCode}`).
@@ -14,7 +15,7 @@ export const EXAM_ATTEMPTS_COLLECTION = "sop_exam_attempts";
 const LOCAL_STORE = join(process.cwd(), ".data", "exam-run.json");
 const runningOnVercel = Boolean(process.env.VERCEL);
 
-type LocalData = { sets: ExamSet[]; attempts: ExamAttempt[] };
+type LocalData = { rules?: ExamPassRules; sets: ExamSet[]; attempts: ExamAttempt[] };
 
 function storageMode(): "firestore" | "local-file" | "unavailable" {
   if (hasAdminCredentials()) return "firestore";
@@ -30,7 +31,7 @@ function requireWritable() {
 async function readLocal(): Promise<LocalData> {
   try {
     const data = JSON.parse(await readFile(LOCAL_STORE, "utf8")) as Partial<LocalData>;
-    return { sets: data.sets || [], attempts: data.attempts || [] };
+    return { rules: data.rules, sets: data.sets || [], attempts: data.attempts || [] };
   } catch {
     return { sets: [], attempts: [] };
   }
@@ -43,6 +44,26 @@ async function writeLocal(data: LocalData) {
 
 /** Firestore rejects undefined. */
 const clean = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+const rulesDoc = () => adminDb().collection("sop_exam_config").doc("pass_rules");
+
+export async function fetchPassRules(): Promise<ExamPassRules> {
+  const mode = storageMode();
+  const raw = mode === "firestore" ? (await rulesDoc().get()).data()
+    : mode === "local-file" ? (await readLocal()).rules : undefined;
+  if (!raw) return defaultPassRules();
+  const rules = parsePassRules(raw);
+  if (!rules) throw new Error("invalid_exam_pass_rules");
+  return rules;
+}
+
+export async function savePassRules(rules: ExamPassRules) {
+  if (requireWritable() === "firestore") {
+    await rulesDoc().set(clean(rules));
+    return;
+  }
+  await writeLocal({ ...await readLocal(), rules });
+}
 
 /* ---------------- sets ---------------- */
 

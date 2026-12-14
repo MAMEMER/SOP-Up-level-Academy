@@ -3,12 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, CheckCircle2, Sparkles, XCircle } from "lucide-react";
-import { totals, ESSAY_MAX, type EssayGrade, type ExamAttempt, type SetQuestion } from "../lib/exam-run.ts";
+import { ExamResultTable } from "./ExamResultTable.tsx";
+import { examResult, clampEssayScore, type ExamPassRules, type EssayGrade, type ExamAttempt, type SetQuestion } from "../lib/exam-run.ts";
 
 type GradeResult = { ok: true; attempt: ExamAttempt } | { ok: false; error: string };
 type AiGradeResult = { ok: true; score: number; reason: string } | { ok: false; error: string };
 
 type Props = {
+  rules: ExamPassRules;
   name: string;
   attemptId: string;
   questions: SetQuestion[];
@@ -33,7 +35,7 @@ function rowsFrom(grades: Record<string, EssayGrade> | undefined): Record<string
   return out;
 }
 
-export function ExamGrader({ name, attemptId, questions, initial, submitted, startedLabel, submittedLabel, canSave, grade, aiGrade }: Props) {
+export function ExamGrader({ rules, name, attemptId, questions, initial, submitted, startedLabel, submittedLabel, canSave, grade, aiGrade }: Props) {
   const router = useRouter();
   const [attempt, setAttempt] = useState(initial);
   // only the essays edited here; saved grades come from the server copy
@@ -77,14 +79,15 @@ export function ExamGrader({ name, attemptId, questions, initial, submitted, sta
   }
 
   // live totals from what is typed now (not yet saved)
-  const live = useMemo(() => {
+  const result = useMemo(() => {
     const grades: Record<string, EssayGrade> = {};
     for (const [qid, r] of Object.entries(rows)) {
       const n = Number(r.score);
-      if (r.score.trim() !== "" && Number.isFinite(n)) grades[qid] = { score: Math.min(ESSAY_MAX, Math.max(0, n)), note: r.note, by: "", at: "" };
+      if (r.score.trim() !== "" && Number.isFinite(n)) grades[qid] = { score: clampEssayScore(n)!, note: r.note, by: "", at: "" };
     }
-    return totals({ questions }, { answers: attempt.answers || {}, grades });
-  }, [rows, questions, attempt.answers]);
+    return examResult({ questions }, { answers: attempt.answers || {}, grades }, rules);
+  }, [rows, questions, attempt.answers, rules]);
+  const live = result.overall;
 
   async function askAi(qid: string) {
     setAi((p) => ({ ...p, [qid]: { loading: true } }));
@@ -114,7 +117,7 @@ export function ExamGrader({ name, attemptId, questions, initial, submitted, sta
     <section className="staff-eval__sec exam-grade">
       <p className="eyebrow">คำตอบของ {name}</p>
       <div className="staff-eval__card staff-eval__sum">
-        <div className="staff-eval__big">{live.percent}<small> %</small></div>
+        {result.passed !== null ? <div className="staff-eval__big">{live.percent}<small> %</small></div> : null}
         <div>
           <b>{live.raw} / {live.max} คะแนน</b>
           <div className="staff-eval__parts">
@@ -124,6 +127,7 @@ export function ExamGrader({ name, attemptId, questions, initial, submitted, sta
           <p className="staff-eval__muted">เริ่ม {startedLabel}{submittedLabel ? ` · ส่ง ${submittedLabel}` : " · ยังทำอยู่"}{attempt.submitMode === "auto" || attempt.submitMode === "expired" ? " (หมดเวลา ระบบส่งให้)" : ""}</p>
         </div>
       </div>
+      {submitted ? <ExamResultTable result={result} /> : null}
       {!submitted ? <p className="staff-eval__muted">ยังทำไม่เสร็จ ตรวจได้หลังส่งหรือหมดเวลา</p> : null}
 
       {questions.map((q, i) => {

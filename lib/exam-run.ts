@@ -3,6 +3,7 @@
 // พนักงานไม่เคยได้รับเฉลย (answer) หรือเกณฑ์ให้คะแนน (explain) — ตัดทิ้งที่เซิร์ฟเวอร์ด้วย toStaffQuestions.
 // ไม่ผูก KPI / เงินเดือน.
 
+import { EXAM_CATS } from "./exam-bank.ts";
 import type { ExamQuestion, QuestionBody, QuestionType } from "./exam-bank.ts";
 
 /** A question frozen into a set. `qid` is the bank id it was copied from. */
@@ -369,6 +370,69 @@ export function totals(set: Pick<ExamSet, "questions">, attempt: Pick<ExamAttemp
     percent: max ? Math.round((raw / max) * 1000) / 10 : 0
   };
 }
+
+export type ExamPassRules = {
+  minPercent: number;
+  categories: Record<string, { minPercent: number; critical: boolean }>;
+};
+
+const defaultCategory = { minPercent: 60, critical: false };
+
+export function defaultPassRules(): ExamPassRules {
+  return {
+    minPercent: 70,
+    categories: Object.fromEntries(EXAM_CATS.map(cat => [cat, { ...defaultCategory }]))
+  };
+}
+
+export function parsePassRules(input: unknown): ExamPassRules | null {
+  const valid = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 100;
+  const value = input as Partial<ExamPassRules> | null;
+  if (!valid(value?.minPercent)) return null;
+  const rules = defaultPassRules();
+  rules.minPercent = value.minPercent;
+  for (const cat of EXAM_CATS) {
+    const rule = value.categories?.[cat];
+    if (!valid(rule?.minPercent) || typeof rule.critical !== "boolean") return null;
+    rules.categories[cat] = { minPercent: rule.minPercent, critical: rule.critical };
+  }
+  return rules;
+}
+
+type ScoredAttempt = Pick<ExamAttempt, "answers" | "grades">;
+
+function categoryTotals(set: Pick<ExamSet, "questions">, attempt: ScoredAttempt) {
+  const groups = new Map<string, SetQuestion[]>();
+  for (const question of set.questions) {
+    const group = groups.get(question.cat) ?? [];
+    group.push(question);
+    groups.set(question.cat, group);
+  }
+  return Array.from(groups, ([cat, questions]) => {
+    const t = totals({ questions }, attempt);
+    return {
+      score: { cat, mcRight: t.mcCorrect, mcTotal: t.mcTotal, essayPoints: t.essayPoints, essayMax: t.essayMax, percent: t.percent },
+      pending: t.essayGraded < t.essayCount
+    };
+  });
+}
+
+export function scoreByCategory(set: Pick<ExamSet, "questions">, attempt: ScoredAttempt) {
+  return categoryTotals(set, attempt).map(row => row.score);
+}
+
+export function examResult(set: Pick<ExamSet, "questions">, attempt: ScoredAttempt, rules: ExamPassRules) {
+  const overall = totals(set, attempt);
+  const categories = categoryTotals(set, attempt).map(({ score, pending }) => {
+    const rule = rules.categories[score.cat] ?? defaultCategory;
+    return { ...score, ...rule, passed: pending ? null : score.percent >= rule.minPercent };
+  });
+  const passed = overall.essayGraded < overall.essayCount ? null :
+    overall.percent >= rules.minPercent && categories.every(row => !row.critical || row.passed);
+  return { overall, categories, minPercent: rules.minPercent, passed };
+}
+
+export type ExamResult = ReturnType<typeof examResult>;
 
 export function clampEssayScore(v: unknown): number | null {
   const n = typeof v === "number" ? v : Number(v);

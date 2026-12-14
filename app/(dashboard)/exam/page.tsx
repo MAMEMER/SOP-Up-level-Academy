@@ -10,6 +10,7 @@ import {
   isAssigned,
   isExpired,
   isGraded,
+  examResult,
   mergeAnswers,
   sanitizePatch,
   scoreMc,
@@ -24,7 +25,8 @@ import {
   type SubmitResult,
   type TakePayload
 } from "../../../lib/exam-run.ts";
-import { createAttemptOnce, fetchAttempt, fetchAttempts, fetchSet, fetchSets, mutateAttempt } from "../../../lib/exam-run-store.ts";
+import { ExamResultTable } from "../../../components/ExamResultTable.tsx";
+import { fetchPassRules, createAttemptOnce, fetchAttempt, fetchAttempts, fetchSet, fetchSets, mutateAttempt } from "../../../lib/exam-run-store.ts";
 import { ExamTake } from "../../../components/ExamTake.tsx";
 
 // ข้อสอบออนไลน์ของพนักงาน — ทำบนมือถือ บันทึกอัตโนมัติ หมดเวลาส่งเอง.
@@ -245,7 +247,8 @@ export default async function ExamPage({ searchParams }: PageProps) {
     }
     const graded = attempt ? isGraded(chosen, attempt) : false;
     const showScore = chosen.released && graded && attempt;
-    const t = attempt ? totals(chosen, attempt) : null;
+    const result = showScore ? examResult(chosen, showScore, await fetchPassRules()) : null;
+    const t = result?.overall;
     const perQ = attempt ? scoreMc(chosen, attempt.answers || {}).perQ : {};
     const ordered = attempt ? toStaffQuestions(chosen, attempt.order) : [];
     return (
@@ -255,9 +258,9 @@ export default async function ExamPage({ searchParams }: PageProps) {
           <CheckCircle2 size={40} className="exam-take__done-icon" aria-hidden />
           <h2>ส่งข้อสอบแล้ว ขอบคุณ</h2>
           <p className="staff-eval__muted">{chosen.title}{attempt?.submittedAt ? ` · ส่งเมื่อ ${thaiDateTime(attempt.submittedAt)}` : ""}</p>
-          {!showScore ? <p className="staff-eval__muted">แอดมินกำลังตรวจ เมื่อประกาศผลแล้วคะแนนจะขึ้นที่หน้านี้</p> : null}
+          {!showScore ? <p className="staff-eval__muted">{graded ? "รอประกาศผล" : "รอตรวจข้อเขียน"} เมื่อประกาศผลแล้วคะแนนจะขึ้นที่หน้านี้</p> : null}
         </div>
-        {showScore && t ? (
+        {showScore && t && result ? (
           <>
             <div className="staff-eval__card staff-eval__sum">
               <div className="staff-eval__big">{t.percent}<small> %</small></div>
@@ -269,6 +272,7 @@ export default async function ExamPage({ searchParams }: PageProps) {
                 </div>
               </div>
             </div>
+            <ExamResultTable result={result} />
             <div className="staff-eval__card">
               <b>ผลรายข้อ</b>
               <ol className="exam-take__result">

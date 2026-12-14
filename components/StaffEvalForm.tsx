@@ -1,5 +1,7 @@
 "use client";
 
+import { ExamResultTable } from "./ExamResultTable.tsx";
+import type { ExamResult } from "../lib/exam-run.ts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   developmentSteps,
@@ -63,7 +65,7 @@ function LevelTag({ r }: { r: SkillResult }) {
 }
 
 /** ผลสอบข้อเขียนออนไลน์ที่ตรวจแล้ว — แสดงอย่างเดียว ไม่เข้าคะแนนประเมิน */
-export type ExamResultRow = { setId: string; title: string; date: string; percent: number; raw: number; max: number; href: string };
+export type ExamResultRow = { setId: string; title: string; date: string; result: ExamResult; href: string };
 
 function examDate(iso: string) {
   const d = new Date(iso);
@@ -310,13 +312,14 @@ export function StaffEvalForm({
                   <a href={r.href}>
                     <span className="staff-eval__pname">{r.title}</span>
                     <small>{examDate(r.date)}</small>
-                    <b>{r.percent}%</b>
+                    {r.result.passed !== null ? <b>{r.result.overall.percent}%</b> : null}
                   </a>
+                  <ExamResultTable result={r.result} />
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="staff-eval__muted">ยังไม่มีผลสอบที่ตรวจแล้ว</p>
+            <p className="staff-eval__muted">ยังไม่มีข้อสอบที่ส่งแล้ว</p>
           )}
         </div>
       ) : null}
