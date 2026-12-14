@@ -47,7 +47,7 @@ async function saveAction(id: string | null, payload: string): Promise<BankResul
     if (id && !cur) return { ok: false, error: "ไม่พบข้อนี้ อาจถูกลบไปแล้ว" };
     const question: ExamQuestion = cur
       ? { ...cur, ...res.body, note: "", prev: bodyOf(cur), by: who.by, updatedAt: now }
-      : { ...res.body, id: newQuestionId(), status: "use", seq: Date.now(), note: "", by: who.by, updatedAt: now };
+      : { ...res.body, id: newQuestionId(), status: (raw as { review?: boolean }).review === true ? "review" : "use", seq: Date.now(), note: "", by: who.by, updatedAt: now };
     await saveQuestion(question);
     return { ok: true, question };
   } catch {
@@ -123,7 +123,8 @@ async function aiAction(kind: AiKind, basePayload: string, hint: string): Promis
   }
   const base: QuestionBody = {
     cat: String(raw.cat || ""),
-    type: raw.type === "essay" ? "essay" : "mc",
+    type: raw.type === "chain" || raw.type === "essay" ? raw.type : "mc",
+    essayPrompt: String(raw.essayPrompt || "").slice(0, 1500),
     topic: String(raw.topic || "").slice(0, 80),
     text: String(raw.text || "").slice(0, 1500),
     choices: Array.isArray(raw.choices) ? raw.choices.map(String).slice(0, 6) : [],

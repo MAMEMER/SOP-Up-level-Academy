@@ -10,8 +10,9 @@ export const EXAM_CATS = [
   "กติกาเกมพื้นฐาน (สอนลูกค้าให้เล่นเป็น)"
 ] as const;
 
-export type QuestionType = "mc" | "essay";
-export type QuestionStatus = "use" | "drop";
+export type QuestionType = "mc" | "essay" | "chain";
+export const questionLabel = { mc: "ปรนัย", essay: "อธิบาย", chain: "เลือกแล้วอธิบาย" };
+export type QuestionStatus = "use" | "drop" | "review";
 
 /** The editable part of a question — what a person or the AI changes. */
 export type QuestionBody = {
@@ -22,6 +23,7 @@ export type QuestionBody = {
   choices: string[];
   /** index of the correct choice; -1 for essay */
   answer: number;
+  essayPrompt?: string;
   explain: string;
 };
 
@@ -50,16 +52,16 @@ const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice
 /** Cleans a body coming from the browser or the AI. Returns an error message instead of a body when it can't be saved. */
 export function sanitizeBody(raw: unknown): { ok: true; body: QuestionBody } | { ok: false; error: string } {
   const src = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const type: QuestionType = src.type === "essay" ? "essay" : "mc";
+  const type: QuestionType = src.type === "chain" || src.type === "essay" ? src.type : "mc";
   const cat = str(src.cat, 80);
   const text = str(src.text, MAX_TEXT);
   if (!text) return { ok: false, error: "ใส่คำถามก่อน" };
   if (!(EXAM_CATS as readonly string[]).includes(cat)) return { ok: false, error: "เลือกหมวดก่อน" };
   let choices: string[] = [];
   let answer = -1;
-  if (type === "mc") {
+  if (type !== "essay") {
     const rawChoices = Array.isArray(src.choices) ? src.choices : [];
-    const rawAnswer = typeof src.answer === "number" ? src.answer : Number(src.answer);
+    const rawAnswer = typeof src.answer === "string" && src.answer.trim() ? Number(src.answer) : src.answer;
     // drop blank choices but keep the answer pointing at the same choice
     rawChoices.slice(0, MAX_CHOICES).forEach((c, i) => {
       const v = str(c, MAX_CHOICE);
@@ -70,11 +72,15 @@ export function sanitizeBody(raw: unknown): { ok: true; body: QuestionBody } | {
     if (choices.length < 2) return { ok: false, error: "ปรนัยต้องมีช้อยส์อย่างน้อย 2 ข้อ" };
     if (answer < 0) return { ok: false, error: "เลือกข้อที่ถูกก่อน (กดวงกลมหน้าช้อยส์)" };
   }
-  return { ok: true, body: { cat, type, topic: str(src.topic, 80), text, choices, answer, explain: str(src.explain, MAX_TEXT) } };
+  const essayPrompt = str(src.essayPrompt, MAX_TEXT);
+  if (type === "chain" && (!essayPrompt || !str(src.explain, MAX_TEXT))) {
+    return { ok: false, error: "ใส่คำถามอธิบายและเกณฑ์ให้คะแนนให้ครบ" };
+  }
+  return { ok: true, body: { cat, type, ...(type === "chain" ? { essayPrompt } : {}), topic: str(src.topic, 80), text, choices, answer, explain: str(src.explain, MAX_TEXT) } };
 }
 
 export function bodyOf(q: QuestionBody): QuestionBody {
-  return { cat: q.cat, type: q.type, topic: q.topic || "", text: q.text, choices: [...(q.choices || [])], answer: q.answer ?? -1, explain: q.explain || "" };
+  return { ...(q.type === "chain" ? { essayPrompt: q.essayPrompt || "" } : {}), cat: q.cat, type: q.type, topic: q.topic || "", text: q.text, choices: [...(q.choices || [])], answer: q.answer ?? -1, explain: q.explain || "" };
 }
 
 export function newQuestionId(now = Date.now()): string {
@@ -93,25 +99,20 @@ export const AI_RULES = `คุณช่วยร้าน Up Level (ร้า�
 - ทุกช้อยส์ยาวและละเอียดพอๆ กัน ข้อถูกต้องไม่ยาวกว่าข้ออื่น ห้ามเดาได้จากความยาว
 - ห้ามช้อยส์ที่อ้างถึงช้อยส์อื่น เช่น "ถูกทุกข้อ" "ผิดทุกข้อ" "ถูกเฉพาะข้อ ก." "ถูกทั้ง ก. และ ข." สุ่มตำแหน่งข้อถูก
 - หมวดกติกาเกม: ถามแค่กฎพื้นฐานที่ต้องสอนลูกค้าจนเล่นเป็น ใช้คำที่ผู้เล่นเข้าใจ ไม่ถามรายละเอียดที่อ่านจากหน้าการ์ดได้ ถ้าไม่แน่ใจกฎข้อไหน ให้ถามกฎพื้นฐานที่แน่ใจแทน
-ส่งคำตอบด้วยเครื่องมือ save_question (ถ้าใช้เครื่องมือไม่ได้ ให้ตอบเป็น JSON อย่างเดียว ไม่มีข้อความอื่น) รูปแบบ {"text":"คำถาม","choices":["..."],"answer":ตำแหน่งข้อถูกเริ่มที่0,"explain":"เหตุผลสั้นๆ"}
+ส่งคำตอบด้วยเครื่องมือ save_question (ถ้าใช้เครื่องมือไม่ได้ ให้ตอบเป็น JSON อย่างเดียว ไม่มีข้อความอื่น) รูปแบบ {"text":"คำถาม","essayPrompt":"คำถามเขียนต่อเฉพาะ chain","choices":["..."],"answer":ตำแหน่งข้อถูกเริ่มที่0,"explain":"เหตุผลสั้นๆ"}
 ถ้าเป็นข้ออธิบาย ให้ choices เป็น [] answer เป็น -1
-- ข้ออธิบาย: text เขียนเป็นบรรทัดแบบนี้เท่านั้น
-  สถานการณ์จริงสั้นๆ 2-3 ประโยค (ใคร เกิดอะไร ตอนไหน)
-  (บรรทัดว่าง)
-  ตอบให้ครบ:
-  1) คำถามย่อยสั้นๆ บรรทัดเดียว
-  2) ...
-  มี 3-4 ข้อย่อย แต่ละข้อขึ้นบรรทัดใหม่ (ใช้ \n)
-- ข้ออธิบาย ห้ามใบ้คำตอบ: ข้อย่อยเป็นคำถามสั้นๆ อย่างเดียว เช่น "พูดกับลูกค้าว่าอะไร" "ทำอะไรต่อ" "แจ้งใคร" "กันไม่ให้เกิดซ้ำอย่างไร" ห้ามมีวงเล็บยกตัวอย่าง ห้ามมีคำว่า "เช่น" ห้ามบอกขั้นตอนหรือคำสำคัญของคำตอบ ในสถานการณ์ห้ามบอกว่าอะไรคือปัญหาที่ต้องระวัง ให้พนักงานคิดเอง
+- ข้ออธิบาย: text เป็นสถานการณ์สั้นๆ แล้วถามหนึ่งคำถาม
+- เลือกแล้วอธิบาย (chain): text เป็นสถานการณ์และคำถามปรนัย 4 ช้อยส์ (2 คะแนน) ใส่คำถามเขียนต่อใน essayPrompt
+- ทั้งข้ออธิบายและ chain ถามเขียนสั้นๆ คำถามเดียว ลงท้าย "(ตอบอย่างน้อย N อย่าง)" แทน N ด้วยจำนวนจริง ห้ามมีรายการ ข้อย่อย ตัวอย่าง คำว่า "เช่น" วงเล็บอื่น หรือคำใบ้ในโจทย์
 ข้อเท็จจริงของร้าน (ห้ามขัดกับข้อนี้):
 - ร้านไม่รับคืนสินค้าที่เป็น booster box ซองสุ่ม หรือสินค้าสุ่มทุกชนิด ห้ามออกข้อที่สมมติว่ารับคืน/เปลี่ยนได้
 - ร้านทั้ง 2 สาขาอยู่ในอาคาร ไม่โดนแดด ห้ามถามเรื่องแดด ความเสี่ยงจริงคือ บางแคมีบางจุดอยู่ใกล้แอร์ ต้องระวังน้ำแอร์หยดใส่สินค้าและการ์ด
 - สาขาเสนาเฟสท์มีห้องเก็บของ ต้องจัดให้เรียบร้อยและเช็คเป็นประจำ
 - ยกตัวอย่างการ์ดให้ใช้ชุดปัจจุบัน: Pokémon ชุด MA7 พายุคู่คลื่นพลัง (เช่น เมก้าเร็คควอซาex เมก้าลูคาริโอ Zex เมก้ากาเบรียส Zex ไรโคex) และ MA6 (เช่น เก็งกาex มิวทูex แบล็กกีex) · Lorcana ชุด Hyperia City และชุดใหม่ Into the Inkdark · Riftbound ใช้ชื่อแชมเปี้ยนจาก League of Legends เช่น Jinx Yasuo Ahri · Lorcana ใช้ชื่อตัวละครดิสนีย์ ห้ามแต่งชื่อการ์ดหรือชื่อชุดที่ไม่มีในรายการนี้
-- ข้ออธิบาย: explain เป็นเกณฑ์ให้คะแนน บรรทัดละข้อ "1) สิ่งที่คำตอบเต็มต้องมี (x คะแนน)" รวม 10 คะแนน แล้วปิดด้วย "ไม่ได้คะแนน: ..." ห้ามแต่งนโยบาย ราคา ตัวเลขของร้านขึ้นเอง ใช้คำว่า "ตามขั้นตอนของร้าน" แทน`;
+- ข้ออธิบายและ chain: explain เป็นเกณฑ์ให้คะแนน บรรทัดละข้อ "1) สิ่งที่คำตอบเต็มต้องมี (x คะแนน)" รวม 10 คะแนนสำหรับข้ออธิบาย หรือ 8 คะแนนสำหรับส่วนเขียนของ chain แล้วปิดด้วย "ไม่ได้คะแนน: ..." ห้ามแต่งนโยบาย ราคา ตัวเลขของร้านขึ้นเอง ใช้คำว่า "ตามขั้นตอนของร้าน" แทน`;
 
 const TASKS: Record<AiKind, string> = {
-  simple: "เขียนข้อนี้ใหม่ให้อ่านง่ายขึ้นและสั้นลง ความหมายและข้อที่ถูกเหมือนเดิม ปรับคำในช้อยส์ให้อ่านง่ายด้วย ถ้าเป็นข้ออธิบาย จัดเป็นบรรทัดตามรูปแบบ และตัดส่วนที่ใบ้คำตอบในคำถามออก (วงเล็บยกตัวอย่าง คำว่า เช่น ขั้นตอนที่บอกไว้) เกณฑ์ให้คะแนนคงเดิม",
+  simple: "เขียนข้อนี้ใหม่ให้อ่านง่ายขึ้นและสั้นลง ความหมายและข้อที่ถูกเหมือนเดิม ปรับคำในช้อยส์ให้อ่านง่ายด้วย ถ้าเป็นข้ออธิบายหรือ chain ให้ถามเขียนคำถามเดียวตามรูปแบบ และตัดส่วนที่ใบ้คำตอบในคำถามออก (วงเล็บยกตัวอย่าง คำว่า เช่น ขั้นตอนที่บอกไว้) เกณฑ์ให้คะแนนคงเดิม",
   choices: "คงคำถามเดิม ปรับช้อยส์ผิดให้ดูเป็นไปได้จริงและยาวใกล้เคียงข้อถูก ถ้าข้อถูกยาวกว่าข้ออื่นให้ย่อลง ถ้ามีช้อยส์อ้างข้ออื่นให้เขียนเป็นเนื้อหาจริงแทน ข้อถูกยังถูกเหมือนเดิม",
   redo: "ออกข้อใหม่แทนข้อนี้ เรื่องเดียวกันหรือใกล้เคียง ไม่ซ้ำคำถามเดิม",
   add: "ออกข้อใหม่ 1 ข้อในหมวดที่กำหนด ไม่ซ้ำกับข้อที่มีอยู่แล้ว"
@@ -122,7 +123,7 @@ export const AI_LABEL: Record<AiKind, string> = { simple: "อ่านง่า
 export function buildAiPrompt(kind: AiKind, base: QuestionBody, hint: string, existing: string[] = []): string {
   const parts = [AI_RULES, "", `งาน: ${TASKS[kind]}`];
   if (kind === "add") {
-    parts.push(`หมวด: ${base.cat}${base.topic ? ` · หัวข้อ: ${base.topic}` : ""} · ประเภท: ${base.type === "mc" ? "ปรนัย" : "ข้ออธิบาย"}`);
+    parts.push(`หมวด: ${base.cat}${base.topic ? ` · หัวข้อ: ${base.topic}` : ""} · ประเภท: ${base.type === "chain" ? "เลือกแล้วอธิบาย (chain)" : base.type === "mc" ? "ปรนัย" : "ข้ออธิบาย"}`);
     if (existing.length) parts.push("ข้อที่มีอยู่แล้วในหมวดนี้:", ...existing.slice(0, 20).map((t) => `- ${t}`));
   } else {
     parts.push(`ข้อเดิม (JSON): ${JSON.stringify(bodyOf(base))}`);
@@ -141,6 +142,7 @@ export const AI_TOOL = {
       text: { type: "string", description: "คำถาม" },
       choices: { type: "array", items: { type: "string" }, description: "ช้อยส์ (ข้ออธิบายให้เป็น [])" },
       answer: { type: "integer", description: "ตำแหน่งข้อถูกเริ่มที่ 0 (ข้ออธิบายให้เป็น -1)" },
+      essayPrompt: { type: "string", description: "คำถามเขียนต่อสำหรับ chain" },
       explain: { type: "string", description: "เหตุผล หรือเกณฑ์ให้คะแนนของข้ออธิบาย" }
     },
     required: ["text", "choices", "answer", "explain"]
@@ -189,7 +191,7 @@ export function parseAiReply(reply: string | Record<string, unknown>, base: Ques
   }
   // the model sometimes writes "\n" as two characters inside a tool call — turn them back into real line breaks
   const unescape = (v: unknown) => (typeof v === "string" ? v.replace(/(?:\\r)?\\n/g, "\n") : v);
-  obj = { ...obj, text: unescape(obj.text), explain: unescape(obj.explain) };
+  obj = { ...obj, text: unescape(obj.text), essayPrompt: unescape(obj.essayPrompt), explain: unescape(obj.explain) };
   const res = sanitizeBody({ ...obj, cat: base.cat, type: base.type, topic: base.topic });
   if (!res.ok) return { ok: false, error: `AI ตอบไม่ครบ (${res.error}) ลองอีกครั้ง` };
   return res;
@@ -227,7 +229,8 @@ export function exportText(list: QuestionBody[]): string {
   return list
     .map((q, i) => {
       const lines = [`${i + 1}. ${q.text}`];
-      if (q.type === "mc") q.choices.forEach((c, k) => lines.push(`   ${L[k]}. ${c}${k === q.answer ? "  [ถูก]" : ""}`));
+      if (q.type !== "essay") q.choices.forEach((c, k) => lines.push(`   ${L[k]}. ${c}${k === q.answer ? "  [ถูก]" : ""}`));
+      if (q.type === "chain") lines.push(q.essayPrompt || "");
       if (q.explain) lines.push(`   (${q.type === "mc" ? "เหตุผล" : "แนวคำตอบ"}: ${q.explain})`);
       return lines.join("\n");
     })

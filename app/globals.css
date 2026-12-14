@@ -10407,7 +10407,7 @@ a.peer-review__tr:hover,
 .exam-sets__builder { gap: 14px; }
 .exam-sets__builder input[type="text"], .exam-sets__builder input[type="number"], .exam-sets__builder input[type="datetime-local"] { min-height: 44px; font-size: 16px; padding: 8px 12px; border: 1px solid var(--se-line); border-radius: 10px; background: #fff; color: var(--se-ink); width: 100%; min-width: 0; font-family: inherit; }
 .exam-sets__grid3 { display: grid; grid-template-columns: 140px repeat(2, minmax(0, 1fr)); gap: 10px; }
-.exam-sets__plan { display: grid; grid-template-columns: minmax(0, 1fr) 88px 88px; gap: 6px 8px; align-items: center; }
+.exam-sets__plan { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 88px); gap: 6px 8px; align-items: center; }
 .exam-sets__plan-h { font-size: 0.8rem; color: var(--se-muted); }
 .exam-sets__plan-cat { font-size: 0.92rem; line-height: 1.35; overflow-wrap: anywhere; }
 .exam-sets__plan-in { display: flex; flex-direction: column; gap: 2px; }
@@ -10423,7 +10423,7 @@ a.peer-review__tr:hover,
 .exam-sets__match small { display: block; }
 @media (max-width: 600px) {
   .exam-sets__grid3 { grid-template-columns: 1fr; }
-  .exam-sets__plan { grid-template-columns: minmax(0, 1fr) 72px 72px; }
+  .exam-sets__plan { grid-template-columns: minmax(0, 1fr) repeat(3, 56px); }
 }
 
 .exam-grade__head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -10464,3 +10464,9 @@ a.peer-review__tr:hover,
 .exam-take__scores :is(td, th) { padding: 8px 3px; text-align: right; border-bottom: 1px solid var(--se-line); }
 .exam-take__scores th:first-child { text-align: left; overflow-wrap: anywhere; }
 .exam-take__scores small { display: block; color: var(--se-muted); font-weight: 400; }
+
+.exam-chain { display: grid; gap: 8px; margin: 12px 0; overflow-wrap: anywhere; }
+.exam-chain button, .exam-sets__plan-in input { min-height: 44px; }
+.exam-sets__plan-in input { min-width: 0; width: 100%; font-size: 16px; }
+.exam-sets__plan-h { overflow-wrap: anywhere; }
+.exam-bank__radio { display: grid; place-items: center; min-height: 44px; cursor: pointer; }

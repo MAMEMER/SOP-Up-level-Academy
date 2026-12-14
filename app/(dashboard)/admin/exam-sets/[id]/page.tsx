@@ -12,6 +12,8 @@ import {
   isSubmitted,
   mergeGrades,
   parseGradeReply,
+  chainCorrect,
+  writtenMax,
   sanitizeGradePatch,
   totals,
   type ExamAttempt,
@@ -48,7 +50,7 @@ async function gradeAction(id: string, gradesJson: string): Promise<GradeResult>
     if (!set) return { ok: false, error: "ไม่พบชุดข้อสอบ" };
     if (!isSubmitted(attempt, Date.now())) return { ok: false, error: "ยังทำไม่เสร็จ รอส่งหรือหมดเวลาก่อน" };
     // only the essays this admin changed — grades another admin saved on other essays stay
-    const patch = sanitizeGradePatch(JSON.parse(gradesJson), set);
+    const patch = sanitizeGradePatch(JSON.parse(gradesJson), set, attempt.answers);
     if (!Object.keys(patch).length) return { ok: true, attempt };
     const now = new Date().toISOString();
     const next = await mutateAttempt(attempt.id, (cur) => {
@@ -93,9 +95,10 @@ async function aiGradeAction(id: string, qid: string): Promise<AiGradeResult> {
   try {
     const attempt = await fetchAttempt(String(id));
     const set = attempt ? await fetchSet(attempt.setId) : null;
-    const q = set?.questions.find((x) => x.qid === qid && x.type === "essay");
+    const q = set?.questions.find((x) => x.qid === qid && x.type !== "mc");
     if (!attempt || !q) return { ok: false, error: "ไม่พบข้อนี้" };
-    const answer = String(attempt.answers?.[qid] ?? "").trim();
+    const value = attempt.answers?.[qid];
+    const answer = (chainCorrect(q, value) ? value.essay : typeof value === "string" ? value : "").trim();
     if (!answer) return { ok: true, score: 0, reason: "ไม่ได้ตอบ" };
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
@@ -109,7 +112,7 @@ async function aiGradeAction(id: string, qid: string): Promise<AiGradeResult> {
     if (!res.ok) return { ok: false, error: "AI ใช้ไม่ได้ตอนนี้ ลองใหม่อีกครั้ง" };
     const data = (await res.json()) as { content?: { type: string; text?: string }[] };
     const text = (data.content || []).filter((c) => c.type === "text").map((c) => c.text || "").join("");
-    return parseGradeReply(text);
+    return parseGradeReply(text, writtenMax(q.type));
   } catch {
     return { ok: false, error: "AI ใช้ไม่ได้ตอนนี้ ลองใหม่อีกครั้ง" };
   }

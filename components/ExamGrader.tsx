@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, CheckCircle2, Sparkles, XCircle } from "lucide-react";
 import { ExamResultTable } from "./ExamResultTable.tsx";
-import { examResult, clampEssayScore, type ExamPassRules, type EssayGrade, type ExamAttempt, type SetQuestion } from "../lib/exam-run.ts";
+import { chainCorrect, writtenMax, examResult, clampEssayScore, type ExamPassRules, type EssayGrade, type ExamAttempt, type SetQuestion } from "../lib/exam-run.ts";
 
 type GradeResult = { ok: true; attempt: ExamAttempt } | { ok: false; error: string };
 type AiGradeResult = { ok: true; score: number; reason: string } | { ok: false; error: string };
@@ -131,13 +131,16 @@ export function ExamGrader({ rules, name, attemptId, questions, initial, submitt
       {!submitted ? <p className="staff-eval__muted">ยังทำไม่เสร็จ ตรวจได้หลังส่งหรือหมดเวลา</p> : null}
 
       {questions.map((q, i) => {
-        const ans = attempt.answers?.[q.qid];
-        if (q.type === "mc") {
+        const value = attempt.answers?.[q.qid];
+        const correct = chainCorrect(q, value);
+        const max = writtenMax(q.type);
+        const ans = typeof value === "object" ? value.choice : value;
+        if (q.type === "mc" || (q.type === "chain" && (!correct || !value.essay.trim()))) {
           const right = ans === q.answer;
           return (
             <div key={q.qid} className="staff-eval__card exam-grade__q">
               <div className="exam-grade__head">
-                <span className="exam-bank__meta">ข้อ {i + 1} · {q.cat} · ปรนัย</span>
+                <span className="exam-bank__meta">ข้อ {i + 1} · {q.cat} · {q.type === "mc" ? "ปรนัย" : right ? "เลือกถูก ไม่ได้เขียนต่อ 2/10" : "เลือกแล้วอธิบาย 0/10"}</span>
                 {right ? (
                   <span className="staff-eval__st staff-eval__st--ok"><CheckCircle2 size={14} aria-hidden /> ถูก</span>
                 ) : (
@@ -161,13 +164,14 @@ export function ExamGrader({ rules, name, attemptId, questions, initial, submitt
         return (
           <div key={q.qid} className="staff-eval__card exam-grade__q">
             <div className="exam-grade__head">
-              <span className="exam-bank__meta">ข้อ {i + 1} · {q.cat} · อธิบาย 10 คะแนน</span>
-              <span className="staff-eval__st">{attempt.grades?.[q.qid] ? `${attempt.grades[q.qid].score}/10` : "ยังไม่ตรวจ"}</span>
+              <span className="exam-bank__meta">ข้อ {i + 1} · {q.cat} · อธิบาย {max} คะแนน</span>
+              <span className="staff-eval__st">{attempt.grades?.[q.qid] ? `${attempt.grades[q.qid].score}/${max}` : "ยังไม่ตรวจ"}</span>
             </div>
             <p className="exam-bank__text">{q.text}</p>
+            {correct && <><p>เลือกถูก 2 คะแนน · {q.choices[value.choice]}</p><p>{q.essayPrompt}</p></>}
             <div className="exam-grade__answer">
               <small>คำตอบ</small>
-              <p>{String(ans ?? "").trim() || "(ไม่ได้ตอบ)"}</p>
+              <p>{String(correct ? value.essay : ans ?? "").trim() || "(ไม่ได้ตอบ)"}</p>
             </div>
             <details className="exam-grade__rubric" open>
               <summary>เกณฑ์ให้คะแนน</summary>
@@ -175,8 +179,8 @@ export function ExamGrader({ rules, name, attemptId, questions, initial, submitt
             </details>
             <div className="exam-grade__inputs">
               <label className="staff-eval__field">
-                <span>คะแนน (0–10)</span>
-                <input type="number" inputMode="decimal" min={0} max={10} step={0.5} value={r.score} disabled={!canSave || !submitted} onChange={(e) => setRow(q.qid, { score: e.target.value })} />
+                <span>คะแนน (0–{max})</span>
+                <input type="number" inputMode="decimal" min={0} max={max} step={0.5} value={r.score} disabled={!canSave || !submitted} onChange={(e) => setRow(q.qid, { score: e.target.value })} />
               </label>
               <label className="staff-eval__field">
                 <span>หมายเหตุ (พนักงานเห็นเมื่อประกาศผล)</span>
@@ -196,7 +200,7 @@ export function ExamGrader({ rules, name, attemptId, questions, initial, submitt
                   <p className="exam-take__error">{s.error}</p>
                 ) : (
                   <>
-                    <b>AI เสนอ {s.score}/10</b>
+                    <b>AI เสนอ {s.score}/{max}</b>
                     <p className="staff-eval__muted">{s.reason}</p>
                     <p className="staff-eval__muted">ยังไม่บันทึก กดใช้คะแนนนี้แล้วกดบันทึกคะแนนด้านล่าง</p>
                     <div className="staff-eval__bar">

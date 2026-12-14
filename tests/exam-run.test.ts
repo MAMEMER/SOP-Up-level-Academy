@@ -262,3 +262,58 @@ test("rules require complete categories, boolean flags and percentages in range"
   assert.equal(parsePassRules({ ...rules, minPercent: 101 }), null);
   assert.equal(parsePassRules({ ...rules, categories: { ...rules.categories, งานพื้นฐาน: { minPercent: 60, critical: "false" } } }), null);
 });
+
+const chain: ExamQuestion = { ...q("c", "งานพื้นฐาน", "mc"), type: "chain", essayPrompt: "ทำอย่างไร (ตอบอย่างน้อย 2 อย่าง)" };
+const chainSet = { questions: [snapshotQuestion(chain)] };
+
+test("chain snapshot retains the key but staff see only the questions and choices", () => {
+  const [staff] = toStaffQuestions(chainSet, ["c"]);
+  assert.equal(chainSet.questions[0].answer, 2);
+  assert.deepEqual(staff.choices, chain.choices);
+  assert.equal(staff.essayPrompt, chain.essayPrompt);
+  assert.ok(!("answer" in staff || "explain" in staff));
+});
+
+test("wrong choice ignores a forged success flag, essay and grade and cannot be changed or cleared", () => {
+  const answers = sanitizeAnswers({ c: { choice: 1, correct: true, essay: "ตอบ" } }, chainSet);
+  assert.deepEqual(answers.c, { choice: 1, correct: false, essay: "" });
+  const attempt = { answers, grades: { c: { score: 8, note: "", by: "", at: "" } } };
+  const { overall, passed } = examResult(chainSet, attempt, defaultPassRules());
+  assert.equal(overall.raw, 0);
+  assert.equal(overall.max, 10);
+  assert.equal(passed, false);
+  for (const c of [null, { choice: 2 }]) {
+    const result = mergeAnswers({ answers, answerRev: { c: 1 }, rev: 1 }, sanitizePatch({ c }, chainSet), 1);
+    assert.deepEqual(result.conflicts, ["c"]);
+    assert.deepEqual(result.answers, answers);
+  }
+});
+
+test("chain awards 2 then up to 8 in both overall and category totals", () => {
+  const answers = sanitizeAnswers({ c: { choice: 2 } }, chainSet);
+  assert.equal(totals(chainSet, { answers, grades: {} }).raw, 2);
+  const next = mergeAnswers({ answers, answerRev: {}, rev: 0 }, sanitizePatch({ c: { choice: 2, essay: "ตอบ" } }, chainSet), 0);
+  assert.equal(examResult(chainSet, { ...next, grades: {} }, defaultPassRules()).passed, null);
+  const grades = mergeGrades({}, sanitizeGradePatch({ c: { score: 10 } }, chainSet), "admin", "");
+  assert.equal(grades.c.score, 8);
+  const result = examResult(chainSet, { ...next, grades }, defaultPassRules());
+  assert.equal(result.overall.raw, 10);
+  assert.equal(result.categories[0].percent, 100);
+  assert.equal(result.categories[0].essayMax, 10);
+  assert.match(buildGradePrompt(chain, "ตอบ"), /เต็ม 8 คะแนน/);
+  assert.deepEqual(parseGradeReply('{"score":10}', 8), { ok: true, score: 8, reason: "" });
+});
+
+test("review questions cannot enter a set through pick or swap", () => {
+  const pool: ExamQuestion[] = [chain, { ...chain, id: "draft", status: "review" }];
+  const plan = [{ cat: chain.cat, mc: 0, essay: 0, chain: 2 }];
+  assert.deepEqual(pickQuestions(pool, plan, "seed").picked, [chain]);
+  assert.equal(swapCandidate(pool, ["c"], chain, "seed"), null);
+});
+
+test("chain requires confirmation before writing and prevents grading a wrong choice", () => {
+  const first = mergeAnswers({ answers: {}, answerRev: {}, rev: 0 }, sanitizePatch({ c: { choice: 2, essay: "ก่อนยืนยัน" } }, chainSet), 0);
+  assert.deepEqual(first.answers.c, { choice: 2, correct: true, essay: "" });
+  const wrong = sanitizeAnswers({ c: { choice: 0 } }, chainSet);
+  assert.deepEqual(sanitizeGradePatch({ c: { score: 8 } }, chainSet, wrong), {});
+});

@@ -78,3 +78,13 @@ test("splitEssay turns old one-line and new multi-line prompts into scenario + p
   assert.deepEqual(neu, { scenario: "ปิดร้านคนเดียว", lead: "ตอบให้ครบ", points: ["ทำอะไรต่อ", "แจ้งใคร"] });
   assert.equal(splitEssay("อธิบายวิธีเปิดร้าน"), null);
 });
+
+test("chain keeps the written prompt and rubric and requires a valid choice", () => {
+  const chain: QuestionBody = { ...base, type: "chain", essayPrompt: "ทำอย่างไร (ตอบอย่างน้อย 2 อย่าง)", explain: "ครบ 8 คะแนน" };
+  assert.deepEqual(sanitizeBody(chain), { ok: true, body: chain });
+  assert.equal(sanitizeBody({ ...chain, essayPrompt: " " }).ok, false);
+  assert.equal(sanitizeBody({ ...chain, answer: 4 }).ok, false);
+  assert.equal(sanitizeBody({ ...chain, explain: "" }).ok, false);
+  assert.deepEqual(parseAiReply({ ...chain }, chain), { ok: true, body: chain });
+  assert.match(buildAiPrompt("add", chain, ""), /เลือกแล้วอธิบาย/);
+});

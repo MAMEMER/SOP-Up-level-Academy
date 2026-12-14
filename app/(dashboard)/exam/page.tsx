@@ -138,7 +138,7 @@ async function saveAction(setId: string, patchJson: string, baseRev: number): Pr
     if (!res || outcome === "mine") return { ok: false, error: "ยังไม่ได้เริ่มทำข้อสอบ" };
     if (outcome === "locked") return { ok: false, error: "หมดเวลาหรือส่งแล้ว ระบบเก็บคำตอบล่าสุดที่บันทึกได้ไว้แล้ว", locked: true };
     if (outcome === "stale") return { ok: false, error: "มีการแก้คำตอบจากอีกเครื่องหรืออีกแท็บ โหลดคำตอบล่าสุดให้แล้ว ตรวจอีกครั้ง", stale: true };
-    return { ok: true, rev: res.rev || 0 };
+    return { ok: true, rev: res.rev || 0, answers: res.answers };
   } catch {
     return { ok: false, error: "บันทึกไม่สำเร็จ", retry: true };
   }
@@ -278,6 +278,8 @@ export default async function ExamPage({ searchParams }: PageProps) {
               <ol className="exam-take__result">
                 {ordered.map((q, i) => {
                   const g = attempt.grades?.[q.qid];
+                  const value = attempt.answers[q.qid];
+                  const chainScore = typeof value === "object" && value.correct ? 2 + (value.essay.trim() ? g?.score || 0 : 0) : 0;
                   return (
                     <li key={q.qid}>
                       <span className="exam-take__rn">{i + 1}</span>
@@ -289,9 +291,9 @@ export default async function ExamPage({ searchParams }: PageProps) {
                           <span className="staff-eval__st staff-eval__st--low"><XCircle size={14} aria-hidden /> ผิด</span>
                         )
                       ) : (
-                        <span className="staff-eval__st">{g ? `${g.score}/10` : "-"}</span>
+                        <span className="staff-eval__st">{q.type === "chain" ? `${chainScore}/10` : g ? `${g.score}/10` : "-"}</span>
                       )}
-                      {q.type === "essay" && g?.note ? <small className="exam-take__note">{g.note}</small> : null}
+                      {q.type !== "mc" && g?.note ? <small className="exam-take__note">{g.note}</small> : null}
                     </li>
                   );
                 })}

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpen, Check, ChevronDown, Clock, CloudOff, Cloud, ListChecks, Lock, Save, Send, Timer } from "lucide-react";
-import type { SaveResult, StartResult, SubmitResult, TakePayload } from "../lib/exam-run.ts";
+import type { Answer, SaveResult, StartResult, SubmitResult, TakePayload } from "../lib/exam-run.ts";
 import { QuestionText } from "./QuestionText.tsx";
 
 // หน้าทำข้อสอบของพนักงาน. คำตอบเก็บ 2 ที่เสมอ: เครื่องนี้ (localStorage) ทันที + เซิร์ฟเวอร์ (หน่วงสั้นๆ).
@@ -11,8 +11,8 @@ import { QuestionText } from "./QuestionText.tsx";
 // เซิร์ฟเวอร์ตอบ stale แล้วหน้านี้โหลดคำตอบล่าสุดจากเซิร์ฟเวอร์ (ไม่เทียบนาฬิกาเครื่อง).
 // เวลานับจากเส้นตายของเซิร์ฟเวอร์ + เวลาเซิร์ฟเวอร์ที่ขอใหม่ตอนเปิดหน้า ปรับนาฬิกาเครื่องไม่ช่วยให้ได้เวลาเพิ่ม.
 
-type Answers = Record<string, number | string>;
-type Value = number | string | null;
+type Answers = Record<string, Answer>;
+type Value = Answer | null;
 type SaveState = "saved" | "saving" | "pending" | "offline" | "locked";
 
 type Props = {
@@ -52,7 +52,7 @@ function writeLocal(key: string, draft: LocalDraft | null) {
   }
 }
 
-const isAnswered = (v: number | string | undefined) => (typeof v === "number" ? true : String(v ?? "").trim() !== "");
+const isAnswered = (v: Answer | undefined) => typeof v === "object" ? !v.correct || !!v.essay.trim() : typeof v === "number" || !!v?.trim();
 
 function applyPending(base: Answers, pending: Record<string, Value>): Answers {
   const out = { ...base };
@@ -150,6 +150,7 @@ function Runner({
   const [ready, setReady] = useState(false);
   const offset = useRef(0);
   const [now, setNow] = useState(0);
+  const [selected, setSelected] = useState<Record<string, number>>({});
   const [serverAnswers, setServerAnswers] = useState<Answers>(payload.answers);
   const [pendingView, setPendingView] = useState<Record<string, Value>>({});
   const [saveState, setSaveState] = useState<SaveState>("saved");
@@ -227,7 +228,7 @@ function Runner({
       // drop what was sent unless it changed again while saving
       const left: Record<string, Value> = {};
       for (const [qid, v] of Object.entries(pending.current)) if (sent[qid] !== v) left[qid] = v;
-      setServerAnswers((prev) => applyPending(prev, sent));
+      setServerAnswers(res.answers);
       setPending(left);
       if (Object.keys(left).length) {
         setSaveState("pending");
@@ -289,12 +290,12 @@ function Runner({
     };
   }, []);
 
-  function setAnswer(qid: string, value: number | string) {
+  function setAnswer(qid: string, value: Answer) {
     if (readOnly || finished.current || !ready) return;
     setPending({ ...pending.current, [qid]: value });
     setNotice("");
     setSaveState("pending");
-    schedule(800);
+    schedule(typeof value === "object" && !value.correct ? 0 : 800);
   }
 
   const doSubmit = useCallback(
@@ -373,35 +374,55 @@ function Runner({
       {readOnly ? <p className="staff-eval__muted">กำลังดูในมุมคนอื่น แก้คำตอบไม่ได้</p> : null}
       {notice ? <p className="exam-take__notice" role="status">{notice}</p> : null}
 
-      {questions.map((q, i) => (
-        <section key={q.qid} id={`exam-q-${i}`} className="staff-eval__card exam-take__q">
-          <p className="exam-take__qmeta">ข้อ {i + 1} · {q.type === "mc" ? "เลือกคำตอบ" : "เขียนอธิบาย (10 คะแนน)"}</p>
-          <QuestionText className="exam-take__qtext" text={q.text} type={q.type} />
-          {q.type === "mc" ? (
-            <div className="exam-take__choices" role="radiogroup" aria-label={`ข้อ ${i + 1}`}>
-              {q.choices.map((c, k) => {
-                const on = answers[q.qid] === k;
-                return (
-                  <button key={k} type="button" role="radio" aria-checked={on} disabled={locked} className={on ? "is-on" : undefined} onClick={() => setAnswer(q.qid, k)}>
-                    <span className="exam-take__dot" aria-hidden>{on ? <Check size={14} /> : null}</span>
-                    <span>{c}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <textarea
-              className="exam-take__essay"
-              aria-label={`คำตอบข้อ ${i + 1}`}
-              placeholder="พิมพ์คำตอบที่นี่"
-              value={String(answers[q.qid] ?? "")}
-              disabled={locked}
-              maxLength={6000}
-              onChange={(e) => setAnswer(q.qid, e.target.value)}
-            />
-          )}
-        </section>
-      ))}
+      {questions.map((q, i) => {
+        const value = answers[q.qid];
+        const chain = typeof value === "object" ? value : null;
+        const saved = serverAnswers[q.qid];
+        const confirmed = typeof saved === "object" ? saved : null;
+        const choice = q.type === "chain" ? chain?.choice ?? selected[q.qid] : value;
+        return (
+          <section key={q.qid} id={`exam-q-${i}`} className="staff-eval__card exam-take__q">
+            <p className="exam-take__qmeta">ข้อ {i + 1} · {q.type === "mc" ? "เลือกคำตอบ" : q.type === "chain" ? "เลือก 2 คะแนน แล้วอธิบาย 8 คะแนน" : "เขียนอธิบาย (10 คะแนน)"}</p>
+            <QuestionText className="exam-take__qtext" text={q.text} type={q.type} />
+            {q.type !== "essay" ? (
+              <div className="exam-take__choices" role="radiogroup" aria-label={`ข้อ ${i + 1}`}>
+                {q.choices.map((c, k) => {
+                  const on = choice === k;
+                  return (
+                    <button key={k} type="button" role="radio" aria-checked={on} disabled={locked || !!chain} className={on ? "is-on" : undefined} onClick={() => q.type === "chain" ? setSelected(prev => ({ ...prev, [q.qid]: k })) : setAnswer(q.qid, k)}>
+                      <span className="exam-take__dot" aria-hidden>{on ? <Check size={14} /> : null}</span>
+                      <span>{c}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+            {q.type === "chain" && (
+              <div className="exam-chain" role="status">
+                {!chain ? <>
+                  <span>ยืนยันแล้วเปลี่ยนตัวเลือกไม่ได้</span>
+                  <button type="button" className="staff-eval__btn staff-eval__btn--primary" disabled={locked || typeof choice !== "number"}
+                    onClick={() => setAnswer(q.qid, { choice: selected[q.qid], correct: false, essay: "" })}>ยืนยันคำตอบ</button>
+                </> : !confirmed ? "กำลังยืนยันคำตอบ…" : confirmed.correct ? <>
+                  <span>เลือกถูก ได้ 2 คะแนน</span>
+                  <p className="exam-take__qtext">{q.essayPrompt}</p>
+                </> : "ข้อนี้ได้ 0 คะแนน ไม่ต้องเขียนต่อ"}
+              </div>
+            )}
+            {q.type !== "mc" && (
+              <textarea
+                className="exam-take__essay"
+                aria-label={`คำตอบข้อ ${i + 1}`}
+                placeholder={q.type === "chain" && !confirmed?.correct ? "" : "พิมพ์คำตอบที่นี่"}
+                value={chain?.essay ?? (typeof value === "string" ? value : "")}
+                disabled={locked || (q.type === "chain" && !confirmed?.correct)}
+                maxLength={6000}
+                onChange={(e) => setAnswer(q.qid, chain ? { ...chain, essay: e.target.value } : e.target.value)}
+              />
+            )}
+          </section>
+        );
+      })}
 
       {error ? <p className="exam-take__error" role="alert">{error}</p> : null}
 

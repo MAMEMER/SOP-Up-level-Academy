@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, RotateCcw, Shuffle, Trash2, X } from "lucide-react";
-import { EXAM_CATS, type ExamQuestion } from "../lib/exam-bank.ts";
+import { questionLabel, type QuestionType, EXAM_CATS, type ExamQuestion } from "../lib/exam-bank.ts";
 import { DEFAULT_DURATION_MIN, pickQuestions, swapCandidate, type PickPlan } from "../lib/exam-run.ts";
 
 type CreateResult = { ok: true; id: string } | { ok: false; error: string };
@@ -44,7 +44,7 @@ function blankDraft(): Draft {
     openUntil: localInput(now + 7 * 24 * 3600_000),
     assignAll: true,
     assignees: [],
-    plan: EXAM_CATS.map((cat) => ({ cat, mc: 0, essay: 0 })),
+    plan: EXAM_CATS.map((cat) => ({ cat, mc: 0, essay: 0, chain: 0 })),
     ids: []
   };
 }
@@ -87,13 +87,13 @@ export function ExamSetBuilder({ bank, staff, canSave, create }: Props) {
 
   const usable = useMemo(() => bank.filter((x) => (x.status || "use") === "use"), [bank]);
   const byId = useMemo(() => new Map(bank.map((x) => [x.id, x])), [bank]);
-  const avail = (cat: string, type: "mc" | "essay") => usable.filter((x) => x.cat === cat && x.type === type).length;
+  const avail = (cat: string, type: QuestionType) => usable.filter((x) => x.cat === cat && x.type === type).length;
   const chosen = draft.ids.map((id) => byId.get(id)).filter(Boolean) as ExamQuestion[];
   const mcCount = chosen.filter((x) => x.type === "mc").length;
   const essayCount = chosen.length - mcCount;
 
   const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }));
-  const setPlan = (cat: string, type: "mc" | "essay", v: string) =>
+  const setPlan = (cat: string, type: QuestionType, v: string) =>
     setDraft((d) => ({ ...d, plan: d.plan.map((r) => (r.cat === cat ? { ...r, [type]: Math.max(0, Math.min(200, Math.floor(Number(v) || 0))) } : r)) }));
 
   function roll() {
@@ -225,8 +225,9 @@ export function ExamSetBuilder({ bank, staff, canSave, create }: Props) {
           <span className="exam-sets__plan-h">หมวด</span>
           <span className="exam-sets__plan-h">ปรนัย</span>
           <span className="exam-sets__plan-h">อธิบาย</span>
+          <span className="exam-sets__plan-h">เลือกแล้วอธิบาย</span>
           {draft.plan.map((row) => (
-            <PlanRow key={row.cat} row={row} availMc={avail(row.cat, "mc")} availEssay={avail(row.cat, "essay")} onChange={setPlan} />
+            <PlanRow key={row.cat} row={row} availMc={avail(row.cat, "mc")} availEssay={avail(row.cat, "essay")} availChain={avail(row.cat, "chain")} onChange={setPlan} />
           ))}
         </div>
       </div>
@@ -241,7 +242,7 @@ export function ExamSetBuilder({ bank, staff, canSave, create }: Props) {
           <div className="exam-bank__stats">
             <span>รวม {chosen.length} ข้อ</span>
             <span>ปรนัย {mcCount}</span>
-            <span>อธิบาย {essayCount}</span>
+            <span>อธิบายรวมแบบเลือกก่อน {essayCount}</span>
             <span>คะแนนเต็ม {mcCount + essayCount * 10}</span>
           </div>
           <ol className="exam-sets__preview">
@@ -249,7 +250,7 @@ export function ExamSetBuilder({ bank, staff, canSave, create }: Props) {
               <li key={x.id}>
                 <span className="exam-take__rn">{i + 1}</span>
                 <span className="exam-sets__ptext">
-                  <small className="exam-bank__meta">{x.cat} · {x.type === "mc" ? "ปรนัย" : "อธิบาย"}</small>
+                  <small className="exam-bank__meta">{x.cat} · {questionLabel[x.type]}</small>
                   <span>{x.text}</span>
                 </span>
                 <span className="exam-sets__pbtn">
@@ -270,7 +271,7 @@ export function ExamSetBuilder({ bank, staff, canSave, create }: Props) {
         {matches.map((x) => (
           <button key={x.id} type="button" className="exam-sets__match" onClick={() => add(x.id)}>
             <Plus size={16} aria-hidden />
-            <span><small className="exam-bank__meta">{x.cat} · {x.type === "mc" ? "ปรนัย" : "อธิบาย"}</small>{x.text}</span>
+            <span><small className="exam-bank__meta">{x.cat} · {questionLabel[x.type]}</small>{x.text}</span>
           </button>
         ))}
         {q.trim() && !matches.length ? <p className="staff-eval__muted">ไม่เจอข้อที่ตรง</p> : null}
@@ -290,12 +291,14 @@ function PlanRow({
   row,
   availMc,
   availEssay,
+  availChain,
   onChange
 }: {
   row: PickPlan[number];
   availMc: number;
   availEssay: number;
-  onChange: (cat: string, type: "mc" | "essay", v: string) => void;
+  availChain: number;
+  onChange: (cat: string, type: QuestionType, v: string) => void;
 }) {
   return (
     <>
@@ -307,6 +310,10 @@ function PlanRow({
       <label className="exam-sets__plan-in">
         <input type="number" inputMode="numeric" min={0} max={availEssay} value={row.essay || ""} placeholder="0" aria-label={`${row.cat} อธิบาย`} onChange={(e) => onChange(row.cat, "essay", e.target.value)} />
         <small>มี {availEssay}</small>
+      </label>
+      <label className="exam-sets__plan-in">
+        <input type="number" inputMode="numeric" min={0} max={availChain} value={row.chain || ""} placeholder="0" aria-label={`${row.cat} เลือกแล้วอธิบาย`} onChange={(e) => onChange(row.cat, "chain", e.target.value)} />
+        <small>มี {availChain}</small>
       </label>
     </>
   );
