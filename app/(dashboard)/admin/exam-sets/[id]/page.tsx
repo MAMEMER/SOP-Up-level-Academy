@@ -5,7 +5,7 @@ import { canWrite, requireUser } from "../../../../../lib/auth.ts";
 import { displayNameFor, employeeDirectory } from "../../../../../lib/employee-directory.ts";
 import {
   ATTEMPT_STATE_LABEL,
-  attemptId,
+  history, bestAttempt, questionCount, forAttempt,
   attemptState,
   buildGradePrompt,
   isGraded,
@@ -50,7 +50,7 @@ async function gradeAction(id: string, gradesJson: string): Promise<GradeResult>
     if (!set) return { ok: false, error: "ไม่พบชุดข้อสอบ" };
     if (!isSubmitted(attempt, Date.now())) return { ok: false, error: "ยังทำไม่เสร็จ รอส่งหรือหมดเวลาก่อน" };
     // only the essays this admin changed — grades another admin saved on other essays stay
-    const patch = sanitizeGradePatch(JSON.parse(gradesJson), set, attempt.answers);
+    const patch = sanitizeGradePatch(JSON.parse(gradesJson), forAttempt(set, attempt), attempt.answers);
     if (!Object.keys(patch).length) return { ok: true, attempt };
     const now = new Date().toISOString();
     const next = await mutateAttempt(attempt.id, (cur) => {
@@ -95,10 +95,11 @@ async function aiGradeAction(id: string, qid: string): Promise<AiGradeResult> {
   try {
     const attempt = await fetchAttempt(String(id));
     const set = attempt ? await fetchSet(attempt.setId) : null;
-    const q = set?.questions.find((x) => x.qid === qid && x.type !== "mc");
+    const q = (attempt?.questions ?? set?.questions)?.find((x) => x.qid === qid && x.type !== "mc");
     if (!attempt || !q) return { ok: false, error: "ไม่พบข้อนี้" };
     const value = attempt.answers?.[qid];
-    const answer = (chainCorrect(q, value) ? value.essay : typeof value === "string" ? value : "").trim();
+    const right = chainCorrect(q, value);
+    const answer = (typeof value === "object" ? value.essay : typeof value === "string" ? value : "").trim();
     if (!answer) return { ok: true, score: 0, reason: "ไม่ได้ตอบ" };
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
@@ -106,13 +107,13 @@ async function aiGradeAction(id: string, qid: string): Promise<AiGradeResult> {
       body: JSON.stringify({
         model: "claude-sonnet-5-5",
         max_tokens: 400,
-        messages: [{ role: "user", content: buildGradePrompt(q, answer) }]
+        messages: [{ role: "user", content: buildGradePrompt(q, answer, right) }]
       })
     });
     if (!res.ok) return { ok: false, error: "AI ใช้ไม่ได้ตอนนี้ ลองใหม่อีกครั้ง" };
     const data = (await res.json()) as { content?: { type: string; text?: string }[] };
     const text = (data.content || []).filter((c) => c.type === "text").map((c) => c.text || "").join("");
-    return parseGradeReply(text, writtenMax(q.type));
+    return parseGradeReply(text, writtenMax(q.type, right));
   } catch {
     return { ok: false, error: "AI ใช้ไม่ได้ตอนนี้ ลองใหม่อีกครั้ง" };
   }
@@ -141,7 +142,7 @@ function thaiDateTime(iso: string | null | undefined) {
   return new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }).format(d);
 }
 
-type PageProps = { params: Promise<{ id: string }>; searchParams?: Promise<{ staff?: string }> };
+type PageProps = { params: Promise<{ id: string }>; searchParams?: Promise<{ staff?: string; round?: string }> };
 
 export default async function ExamSetDetailPage({ params, searchParams }: PageProps) {
   const user = await requireUser();
@@ -151,7 +152,7 @@ export default async function ExamSetDetailPage({ params, searchParams }: PagePr
   const set = await fetchSet(id).catch(() => null);
   if (!set) notFound();
   const [attempts, rules] = await Promise.all([fetchAttempts({ setId: set.id }).catch(() => []), fetchPassRules()]);
-  const byCode = new Map(attempts.map((a) => [a.staffCode, a]));
+
   const now = Date.now();
   const writable = canWrite(user);
 
@@ -159,16 +160,19 @@ export default async function ExamSetDetailPage({ params, searchParams }: PagePr
   // คนที่เคยทำแต่ถูกเอาออกจากรายชื่อทีหลัง ก็ยังโชว์
   for (const a of attempts) if (!codes.includes(a.staffCode)) codes.push(a.staffCode);
   const rows = codes.map((code) => {
-    const a = byCode.get(code) || null;
-    return { code, name: displayNameFor(code), attempt: a, state: attemptState(set, a, now) };
+    const rounds = history(attempts, set.id, code);
+    const best = bestAttempt(set, rounds, now);
+    const a = best ?? rounds[0];
+    return { code, rounds, best, name: displayNameFor(code), attempt: a, state: attemptState(set, a, now) };
   });
 
   const selected = sp.staff ? rows.find((r) => r.code === sp.staff) : undefined;
-  const selAttempt = selected?.attempt || null;
+  const selAttempt = selected?.rounds.find(a => a.id === sp.round) ?? selected?.attempt;
+  const questions = selAttempt?.questions ?? set.questions;
   const ordered: SetQuestion[] = selAttempt
-    ? (selAttempt.order.map((qid) => set.questions.find((q) => q.qid === qid)).filter(Boolean) as SetQuestion[])
+    ? (selAttempt.order.map((qid) => questions.find((q) => q.qid === qid)).filter(Boolean) as SetQuestion[])
     : [];
-  if (selAttempt) for (const q of set.questions) if (!ordered.includes(q)) ordered.push(q);
+  if (selAttempt) for (const q of questions) if (!ordered.includes(q)) ordered.push(q);
   const gradedCount = rows.filter((r) => r.state === "graded").length;
 
   return (
@@ -179,7 +183,7 @@ export default async function ExamSetDetailPage({ params, searchParams }: PagePr
           <p className="eyebrow">ตรวจข้อสอบออนไลน์</p>
           <h2>{set.title}</h2>
           <p>
-            {set.questions.length} ข้อ · {set.durationMin} นาที · เริ่มได้ {thaiDateTime(set.openFrom)} – {thaiDateTime(set.openUntil)} · สร้างโดย {set.createdBy}
+            {questionCount(set)} ข้อ · {set.durationMin} นาที · เริ่มได้ {thaiDateTime(set.openFrom)} – {thaiDateTime(set.openUntil)} · สร้างโดย {set.createdBy}
           </p>
         </div>
       </section>
@@ -235,13 +239,20 @@ export default async function ExamSetDetailPage({ params, searchParams }: PagePr
         </ul>
       </section>
 
+      {selected && <section className="exam-history">
+        <h3>ประวัติสอบ · {selected.name}</h3>
+        {selected.rounds.map(a => <Link key={a.id} href={`?staff=${encodeURIComponent(selected.code)}&round=${encodeURIComponent(a.id)}`} aria-current={selAttempt === a ? "page" : undefined}>
+          <span>{thaiDateTime(a.startedAt)}</span>
+          <b>{attemptState(set, a, now) === "graded" ? `${selected.best === a ? "ดีที่สุด " : ""}${totals(set, a).percent}%` : ATTEMPT_STATE_LABEL[attemptState(set, a, now)]}</b>
+        </Link>)}
+      </section>}
       {selected ? (
         selAttempt ? (
           <ExamGrader
             rules={rules}
             key={selAttempt.id}
             name={selected.name}
-            attemptId={attemptId(set.id, selected.code)}
+            attemptId={selAttempt.id}
             questions={ordered}
             initial={selAttempt}
             submitted={isSubmitted(selAttempt, now)}

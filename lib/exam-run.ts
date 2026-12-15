@@ -1,5 +1,5 @@
 // ข้อสอบออนไลน์ (/admin/exam-sets + /exam) — pure logic shared by the pages, the store and tests.
-// ชุดข้อสอบ = สำเนาข้อจากคลัง ณ ตอนสร้าง (แก้คลังทีหลังไม่กระทบชุดที่สร้างแล้ว).
+// ชุดใหม่เก็บแผนสุ่ม รอบสอบเก็บสำเนาข้อและลำดับตัวเลือก ชุดเดิมยังใช้รายการเดิม
 // พนักงานไม่เคยได้รับเฉลย (answer) หรือเกณฑ์ให้คะแนน (explain) — ตัดทิ้งที่เซิร์ฟเวอร์ด้วย toStaffQuestions.
 // ไม่ผูก KPI / เงินเดือน.
 
@@ -20,6 +20,7 @@ export type ExamSet = {
   /** true = every staff member in the directory */
   assignAll: boolean;
   assignees: string[];
+  plan?: PickPlan;
   questions: SetQuestion[];
   /** closed = nobody can start (attempts already running keep their own deadline) */
   status: "open" | "closed";
@@ -32,7 +33,7 @@ export type ExamSet = {
 
 export type EssayGrade = { score: number; note: string; by: string; at: string };
 
-export type ChainAnswer = { choice: number; correct: boolean; essay: string };
+export type ChainAnswer = { choice: number; correct?: boolean; essay: string };
 export type Answer = number | string | ChainAnswer;
 
 export type ExamAttempt = {
@@ -42,6 +43,7 @@ export type ExamAttempt = {
   email: string;
   startedAt: string;
   deadlineAt: string;
+  questions?: SetQuestion[];
   /** question ids in the order this person sees them */
   order: string[];
   /** mc → choice index, essay → text, chain → locked choice and written answer */
@@ -65,6 +67,7 @@ export type StaffQuestion = { qid: string; cat: string; type: QuestionType; text
 
 /** What /exam sends to the browser when an attempt is running. */
 export type TakePayload = {
+  attemptId: string;
   setId: string;
   title: string;
   deadlineAt: string;
@@ -132,7 +135,7 @@ export function shuffle<T>(list: readonly T[], seed: string): T[] {
 
 export type PickPlan = { cat: string; mc: number; essay: number; chain?: number }[];
 
-const usable = (q: ExamQuestion) => (q.status || "use") === "use";
+const usable = (q: ExamQuestion) => q.status === "use";
 
 /** Random pick per category/type from status "use" only. `short` lists where the bank had fewer than asked. */
 export function pickQuestions(bank: ExamQuestion[], plan: PickPlan, seed: string): { picked: ExamQuestion[]; short: string[] } {
@@ -247,7 +250,7 @@ export function sanitizePatch(raw: unknown, set: Pick<ExamSet, "questions">): An
       const { choice, essay } = (v || {}) as Partial<ChainAnswer>;
       if (typeof choice !== "number" || !Number.isInteger(choice) || choice < 0 || choice >= q.choices.length) continue;
       const correct = choice === q.answer;
-      out[q.qid] = { choice, correct, essay: correct && typeof essay === "string" ? essay.slice(0, MAX_ESSAY_CHARS) : "" };
+      out[q.qid] = { choice, correct, essay: typeof essay === "string" ? essay.slice(0, MAX_ESSAY_CHARS) : "" };
     } else if (q.type === "mc") {
       if (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < q.choices.length) out[q.qid] = v;
     } else if (typeof v === "string") {
@@ -288,9 +291,11 @@ export function mergeAnswers(
   return { answers, answerRev, rev: applied.length ? rev : cur.rev || 0, applied, conflicts };
 }
 
-export const writtenMax = (type?: QuestionType) => type === "chain" ? 8 : ESSAY_MAX;
+export const CHAIN_WRONG_WRITTEN_MAX = 4;
+export const writtenMax = (type?: QuestionType, right = true) =>
+  type === "chain" ? (right ? 8 : CHAIN_WRONG_WRITTEN_MAX) : ESSAY_MAX;
 
-export function chainCorrect(q: SetQuestion, value: Answer | undefined): value is ChainAnswer {
+export function chainCorrect(q: SetQuestion, value: Answer | undefined): boolean {
   return q.type === "chain" && typeof value === "object" && value.choice === q.answer;
 }
 
@@ -304,11 +309,11 @@ export function sanitizeGradePatch(raw: unknown, set: Pick<ExamSet, "questions">
     if (q.type === "mc" || !Object.prototype.hasOwnProperty.call(src, q.qid)) continue;
     if (q.type === "chain" && answers) {
       const value = answers[q.qid];
-      if (!chainCorrect(q, value) || !value.essay.trim()) continue;
+      if (typeof value !== "object" || !value.essay.trim()) continue;
     }
     const g = src[q.qid] as { score?: unknown; note?: unknown } | null;
     const blank = !g || g.score === "" || g.score === null || g.score === undefined;
-    const score = blank ? null : clampEssayScore(g!.score, writtenMax(q.type));
+    const score = blank ? null : clampEssayScore(g!.score, writtenMax(q.type, !answers || chainCorrect(q, answers[q.qid])));
     out[q.qid] = score === null ? null : { score, note: typeof g?.note === "string" ? g.note.trim().slice(0, 500) : "" };
   }
   return out;
@@ -327,7 +332,7 @@ export function mergeGrades(cur: Record<string, EssayGrade> | undefined, patch: 
 export function answeredCount(questions: { qid: string; type: QuestionType }[], answers: Record<string, Answer>): number {
   return questions.filter(q => {
     const v = answers[q.qid];
-    if (q.type === "chain") return typeof v === "object" && (!v.correct || !!v.essay.trim());
+    if (q.type === "chain") return typeof v === "object" && !!v.essay.trim();
     return q.type === "mc" ? typeof v === "number" : typeof v === "string" && !!v.trim();
   }).length;
 }
@@ -361,7 +366,8 @@ export type ExamTotals = {
 };
 
 /** คะแนนรวม = ปรนัยข้อละ 1 + ข้ออธิบายข้อละ 0–10. เปอร์เซ็นต์ = รวม / เต็ม × 100. */
-export function totals(set: Pick<ExamSet, "questions">, attempt: Pick<ExamAttempt, "answers" | "grades">): ExamTotals {
+export function totals(set: Pick<ExamSet, "questions">, attempt: ScoredAttempt): ExamTotals {
+  set = forAttempt(set, attempt);
   const mc = scoreMc(set, attempt.answers || {});
   const essays = set.questions.filter(q => q.type !== "mc");
   let essayPoints = 0;
@@ -370,11 +376,11 @@ export function totals(set: Pick<ExamSet, "questions">, attempt: Pick<ExamAttemp
     const id = q.qid;
     if (q.type === "chain") {
       const value = attempt.answers?.[id];
-      if (!chainCorrect(q, value)) {
+      if (typeof value !== "object") {
         essayGraded++;
         continue;
       }
-      essayPoints += 2;
+      if (chainCorrect(q, value)) essayPoints += 2;
       if (!value.essay.trim()) {
         essayGraded++;
         continue;
@@ -382,7 +388,7 @@ export function totals(set: Pick<ExamSet, "questions">, attempt: Pick<ExamAttemp
     }
     const g = attempt.grades?.[id];
     if (g && typeof g.score === "number") {
-      essayPoints += clampEssayScore(g.score, writtenMax(q.type)) ?? 0;
+      essayPoints += clampEssayScore(g.score, writtenMax(q.type, chainCorrect(q, attempt.answers[id]))) ?? 0;
       essayGraded++;
     }
   }
@@ -429,9 +435,10 @@ export function parsePassRules(input: unknown): ExamPassRules | null {
   return rules;
 }
 
-type ScoredAttempt = Pick<ExamAttempt, "answers" | "grades">;
+type ScoredAttempt = Pick<ExamAttempt, "answers" | "grades" | "questions">;
 
 function categoryTotals(set: Pick<ExamSet, "questions">, attempt: ScoredAttempt) {
+  set = forAttempt(set, attempt);
   const groups = new Map<string, SetQuestion[]>();
   for (const question of set.questions) {
     const group = groups.get(question.cat) ?? [];
@@ -439,7 +446,7 @@ function categoryTotals(set: Pick<ExamSet, "questions">, attempt: ScoredAttempt)
     groups.set(question.cat, group);
   }
   return Array.from(groups, ([cat, questions]) => {
-    const t = totals({ questions }, attempt);
+    const t = totals({ questions }, { answers: attempt.answers, grades: attempt.grades });
     return {
       score: { cat, mcRight: t.mcCorrect, mcTotal: t.mcTotal, essayPoints: t.essayPoints, essayMax: t.essayMax, percent: t.percent },
       pending: t.essayGraded < t.essayCount
@@ -479,6 +486,7 @@ export type SetInput = {
   openUntil: string;
   assignAll: boolean;
   assignees: string[];
+  plan?: PickPlan;
   questionIds: string[];
 };
 
@@ -497,8 +505,15 @@ export function sanitizeSetInput(raw: unknown, staffCodes: string[]): { ok: true
   const assignees = Array.isArray(src.assignees) ? [...new Set(src.assignees.map(String).filter((c) => known.has(c)))] : [];
   if (!assignAll && !assignees.length) return { ok: false, error: "เลือกคนสอบอย่างน้อย 1 คน หรือเลือกทุกคน" };
   const questionIds = Array.isArray(src.questionIds) ? [...new Set(src.questionIds.map(String))].slice(0, 300) : [];
-  if (!questionIds.length) return { ok: false, error: "ยังไม่มีข้อสอบในชุด" };
-  return { ok: true, input: { title, durationMin, openFrom: new Date(from).toISOString(), openUntil: new Date(until).toISOString(), assignAll, assignees: assignAll ? [] : assignees, questionIds } };
+  const plan = src.plan as PickPlan | undefined;
+  if (plan !== undefined && (!Array.isArray(plan) || plan.some(row => !row || !EXAM_CATS.some(cat => cat === row.cat)
+    || [row.mc, row.essay, row.chain ?? 0].some(n => !Number.isInteger(n) || n < 0 || n > 300))
+    || new Set(plan.map(r => r.cat)).size !== plan.length || planCount(plan) < 1 || planCount(plan) > 300)) {
+    return { ok: false, error: "ตรวจจำนวนข้อแต่ละหมวด รวม 1–300 ข้อ" };
+  }
+  const cleanPlan = plan?.map(({ cat, mc, essay, chain }) => ({ cat, mc, essay, chain: chain ?? 0 }));
+  if (!plan && !questionIds.length) return { ok: false, error: "ยังไม่มีข้อสอบในชุด" };
+  return { ok: true, input: { ...(cleanPlan ? { plan: cleanPlan } : {}), title, durationMin, openFrom: new Date(from).toISOString(), openUntil: new Date(until).toISOString(), assignAll, assignees: assignAll ? [] : assignees, questionIds } };
 }
 
 export function newSetId(now = Date.now()): string {
@@ -506,14 +521,15 @@ export function newSetId(now = Date.now()): string {
 }
 
 /** Set ids never contain "_", and encodeURIComponent is one-to-one, so two codes never share an id. "/" becomes %2F. */
-export function attemptId(setId: string, staffCode: string): string {
-  return `${setId}_${encodeURIComponent(staffCode).replace(/\./g, "%2E")}`;
+export function attemptId(setId: string, staffCode: string, round = 1): string {
+  const first = `${setId}_${encodeURIComponent(staffCode).replace(/\./g, "%2E")}`;
+  return round === 1 ? first : `${first}:${round}`;
 }
 
 /* ---------------- AI grading suggestion ---------------- */
 
-export function buildGradePrompt(q: Pick<SetQuestion, "text" | "explain" | "essayPrompt"> & Partial<Pick<SetQuestion, "type" | "choices" | "answer">>, answer: string): string {
-  const max = writtenMax(q.type);
+export function buildGradePrompt(q: Pick<SetQuestion, "text" | "explain" | "essayPrompt"> & Partial<Pick<SetQuestion, "type" | "choices" | "answer">>, answer: string, right = true): string {
+  const max = writtenMax(q.type, right);
   return [
     `คุณช่วยแอดมินร้าน Up Level ตรวจข้อสอบอธิบายของพนักงานหน้าร้าน (ร้านการ์ดเกม) เต็ม ${max} คะแนน`,
     "ตีความง่ายๆ ตอบมาถูกทาง ใช้คำของตัวเองก็ได้คะแนน ไม่จับผิดคำ ให้คะแนนน้อยเฉพาะผิดทาง อันตรายต่อร้าน หรือตอบน้อยกว่าที่ขอ",
@@ -523,7 +539,7 @@ export function buildGradePrompt(q: Pick<SetQuestion, "text" | "explain" | "essa
     `ตอบเป็น JSON อย่างเดียว: {"score":ตัวเลข 0-${max} ทีละ 0.5,"reason":"เหตุผลภาษาไทย 1 บรรทัด สั้นๆ บอกว่าขาดอะไร"}`,
     "",
     `คำถาม: ${q.text}`,
-    ...(q.type === "chain" ? [`เลือกถูกแล้ว: ${q.choices?.[q.answer ?? -1] || ""} ตรวจเฉพาะส่วนเขียน: ${q.essayPrompt}`] : []),
+    ...(q.type === "chain" ? [`${right ? "เลือกถูก" : "เลือกผิด ให้คะแนนเหตุผลได้บางส่วน"} คำตอบที่ถูก: ${q.choices?.[q.answer ?? -1] || ""} ตรวจเฉพาะส่วนเขียน: ${q.essayPrompt}`] : []),
     `เกณฑ์ให้คะแนน:\n${q.explain || "(ไม่มีเกณฑ์ ให้ดูว่าตอบตรงคำถามและครบตามจำนวนที่ขอหรือไม่)"}`,
     `<answer>\n${answer.replace(/<\/?answer>/gi, "").slice(0, MAX_ESSAY_CHARS)}\n</answer>`
   ].join("\n");
@@ -542,4 +558,67 @@ export function parseGradeReply(reply: string, max = ESSAY_MAX): { ok: true; sco
   } catch {
     return { ok: false, error: "AI ตอบรูปแบบไม่ถูก ลองอีกครั้ง" };
   }
+}
+
+const planCount = (plan: PickPlan) => plan.reduce((n, r) => n + r.mc + r.essay + (r.chain ?? 0), 0);
+export const questionCount = (set: ExamSet) => set.plan ? planCount(set.plan) : set.questions.length;
+
+export function drawAttempt(set: Pick<ExamSet, "questions" | "plan">, bank: ExamQuestion[], seed: string) {
+  const draw = set.plan && pickQuestions(bank, set.plan, seed);
+  if (draw?.short.length) return null;
+  const pool = draw ? draw.picked.map(snapshotQuestion) : set.questions;
+  if (!pool.length) return null;
+  return shuffle(pool, seed).map(q => {
+    if (q.type === "essay") return q;
+    const indices = shuffle(q.choices.map((_, i) => i), `${seed}:choices:${q.qid}`);
+    return { ...q, choices: indices.map(i => q.choices[i]), answer: indices.indexOf(q.answer) };
+  });
+}
+
+export function forAttempt<T extends Pick<ExamSet, "questions">>(set: T, attempt: ScoredAttempt): T {
+  return attempt.questions ? { ...set, questions: attempt.questions } : set;
+}
+
+export function staffAnswers(answers: ExamAttempt["answers"]) {
+  return Object.fromEntries(Object.entries(answers).map(([id, a]) =>
+    [id, typeof a === "object" ? { choice: a.choice, essay: a.essay } : a]));
+}
+
+export function history(rows: ExamAttempt[], setId: string, code: string) {
+  return rows.filter(a => a.setId === setId && a.staffCode === code)
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+}
+
+export function bestAttempt(set: ExamSet, rows: ExamAttempt[], now: number) {
+  let best: ExamAttempt | undefined;
+  let high = -1;
+  for (const a of rows) {
+    if (a.setId !== set.id || !isSubmitted(a, now)) continue;
+    const t = totals(set, a);
+    if (t.essayGraded === t.essayCount && t.percent > high) {
+      high = t.percent;
+      best = a;
+    }
+  }
+  return best;
+}
+
+export type ExamShift = { start: number; end: number };
+export function startBlock(now: number, duration: number, shifts: ExamShift[] | null, last?: ExamAttempt) {
+  if (!shifts) return "ตรวจตารางกะไม่ได้ ลองใหม่อีกครั้ง";
+  let next = last ? Date.parse(last.submittedAt || last.deadlineAt) + 3600000 : now;
+  next = Math.max(now, next);
+  const buffer = Math.max(60, duration) * 60000;
+  let reason = "";
+  for (const { start, end } of [...shifts].sort((a, b) => a.start - b.start)) {
+    if (next >= end || next < start - buffer) continue;
+    reason ||= now >= start ? "อยู่ในกะ ทำข้อสอบไม่ได้" : now >= start - buffer
+      ? "ใกล้เข้ากะ เริ่มได้หลังเลิกกะ" : "ติดกะถัดไป";
+    next = end;
+  }
+  if (next <= now) return "";
+  const day = (ms: number) => new Date(ms + 7 * 3600000).toISOString().slice(0, 10);
+  const at = Math.ceil(next / 60000) * 60000;
+  const time = new Date(at).toLocaleTimeString("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit" });
+  return [reason, "เริ่มสอบได้อีกครั้ง", day(now) === day(at) ? "" : "พรุ่งนี้", time].filter(Boolean).join(" ");
 }

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ExamQuestion } from "../lib/exam-bank.ts";
 import {
-  GRACE_MS,
+  GRACE_MS, drawAttempt, startBlock, bestAttempt, staffAnswers,
   defaultPassRules, examResult, parsePassRules, scoreByCategory,
   attemptId,
   mergeAnswers,
@@ -274,12 +274,14 @@ test("chain snapshot retains the key but staff see only the questions and choice
   assert.ok(!("answer" in staff || "explain" in staff));
 });
 
-test("wrong choice ignores a forged success flag, essay and grade and cannot be changed or cleared", () => {
+test("wrong choice caps reasoning at four and cannot be changed or cleared", () => {
   const answers = sanitizeAnswers({ c: { choice: 1, correct: true, essay: "ตอบ" } }, chainSet);
-  assert.deepEqual(answers.c, { choice: 1, correct: false, essay: "" });
+  assert.deepEqual(answers.c, { choice: 1, correct: false, essay: "ตอบ" });
   const attempt = { answers, grades: { c: { score: 8, note: "", by: "", at: "" } } };
   const { overall, passed } = examResult(chainSet, attempt, defaultPassRules());
-  assert.equal(overall.raw, 0);
+  assert.equal(overall.raw, 4);
+  assert.deepEqual(staffAnswers(answers), { c: { choice: 1, essay: "ตอบ" } });
+  assert.equal(sanitizeGradePatch({ c: { score: 8 } }, chainSet, answers).c?.score, 4);
   assert.equal(overall.max, 10);
   assert.equal(passed, false);
   for (const c of [null, { choice: 2 }]) {
@@ -311,9 +313,78 @@ test("review questions cannot enter a set through pick or swap", () => {
   assert.equal(swapCandidate(pool, ["c"], chain, "seed"), null);
 });
 
-test("chain requires confirmation before writing and prevents grading a wrong choice", () => {
+test("chain requires confirmation before writing and prevents grading blank reasoning", () => {
   const first = mergeAnswers({ answers: {}, answerRev: {}, rev: 0 }, sanitizePatch({ c: { choice: 2, essay: "ก่อนยืนยัน" } }, chainSet), 0);
   assert.deepEqual(first.answers.c, { choice: 2, correct: true, essay: "" });
   const wrong = sanitizeAnswers({ c: { choice: 0 } }, chainSet);
   assert.deepEqual(sanitizeGradePatch({ c: { score: 8 } }, chainSet, wrong), {});
+});
+
+test("attempt draws follow the plan, freeze keys and shuffle both choice types", () => {
+  const plan = [{ cat: chain.cat, mc: 5, chain: 1, essay: 2 }];
+  const pool = [...bank, chain, ...["draft", "review"].map(status => ({ ...chain, id: status, status } as ExamQuestion))];
+  const draw = (seed: string) => drawAttempt({ questions: [], plan }, pool, seed)!;
+  const first = draw("one");
+  assert.deepEqual(first, draw("one"));
+  assert.notDeepEqual(first.map(q => q.qid), draw("two").map(q => q.qid));
+  assert.deepEqual(["mc", "chain", "essay"].map(type => first.filter(q => q.type === type).length), [5, 1, 2]);
+  assert.equal(drawAttempt({ questions: [], plan: [{ ...plan[0], chain: 2 }] }, pool, "a"), null);
+  for (const type of ["chain", "mc"]) {
+    const choices = [...first, ...draw("two")].filter(q => q.type === type);
+    assert.ok(choices.some(q => q.answer !== 2));
+    for (const q of choices) assert.equal(q.choices[q.answer], "c");
+  }
+  const staff = toStaffQuestions({ questions: first }, []);
+  assert.ok(staff.every(q => !("answer" in q) && !("explain" in q)));
+  assert.equal(drawAttempt(set, [], "fixed")?.length, set.questions.length);
+});
+
+test("shift gate handles overnight boundaries, longer exams and unavailable schedule", () => {
+  const start = Date.parse("2026-12-12T22:00:00+07:00");
+  const end = start + 9 * 3600000;
+  const shifts = [{ start, end }];
+  assert.match(startBlock(end - 1, 60, shifts), /อยู่ในกะ/);
+  assert.ok(startBlock(start - 59 * 60000, 60, shifts));
+  assert.equal(startBlock(start - 61 * 60000, 60, shifts), "");
+  assert.ok(startBlock(start - 61 * 60000, 90, shifts));
+  assert.equal(startBlock(end, 60, shifts), "");
+  assert.ok(startBlock(start, 60, null));
+});
+
+test("cooldown uses submission or expiry and highest graded snapshot wins", () => {
+  const now = Date.parse(attempt().deadlineAt);
+  const good = attempt({ questions: [set.questions[0]], answers: { m0: 2 }, submittedAt: new Date(now - 60000).toISOString() });
+  for (const last of [good, attempt()]) {
+    const ended = Date.parse(last.submittedAt || last.deadlineAt);
+    assert.ok(startBlock(ended + 59 * 60000, 60, [], last));
+    assert.equal(startBlock(ended + 60 * 60000, 60, [], last), "");
+  }
+  const pending = attempt({ submittedAt: good.submittedAt });
+  assert.equal(bestAttempt(set, [pending, good, { ...good, answers: {} }], now), good);
+  assert.equal(bestAttempt(set, [pending], now), undefined);
+  assert.equal(examResult(set, good, defaultPassRules()).categories[0].percent, 100);
+});
+
+test("plans accept counts only and reject invalid or repeated categories", () => {
+  const row = { cat: chain.cat, mc: 1, chain: 2, essay: 0 };
+  const parse = (plan: unknown) => sanitizeSetInput({ ...set, plan }, ["ICE"]);
+  const valid = parse([{ ...row, extra: "unused" }]);
+  assert.ok(valid.ok);
+  assert.deepEqual(valid.input.plan, [row]);
+  for (const bad of [[], [row, row], [{ ...row, chain: -1 }], [{ ...row, mc: 300 }], [{ ...row, cat: "unknown" }]]) {
+    assert.equal(parse(bad).ok, false);
+  }
+});
+
+test("retakes use distinct ids without changing the legacy first id", () => {
+  assert.equal(attemptId("s1", "ICE", 1), "s1_ICE");
+  assert.notEqual(attemptId("s1", "ICE", 2), attemptId("s1", "ICE:2"));
+  assert.notEqual(attemptId("s1", "ICE", 2), attemptId("s1", "ICE", 3));
+});
+
+test("a pending retake defers until the next shift ends if cooldown enters its buffer", () => {
+  const now = Date.parse("2026-12-15T10:00:00+07:00");
+  const last = attempt({ submittedAt: new Date(now).toISOString() });
+  assert.match(startBlock(now, 60, [{ start: now + 90 * 60000, end: now + 10 * 3600000 }], last), /20:00/);
+  assert.equal(startBlock(now + 3600000, 60, [], last), "");
 });

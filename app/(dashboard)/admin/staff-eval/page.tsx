@@ -10,7 +10,7 @@ import {
 } from "../../../../lib/staff-eval-criteria.ts";
 import { fetchStaffEvals, saveStaffEval, staffEvalId, type StaffEvalRecord } from "../../../../lib/staff-eval-store.ts";
 import { StaffEvalForm, type ExamResultRow } from "../../../../components/StaffEvalForm.tsx";
-import { attemptState, examResult } from "../../../../lib/exam-run.ts";
+import { history, bestAttempt, examResult } from "../../../../lib/exam-run.ts";
 import { fetchPassRules, fetchAttempts, fetchSets } from "../../../../lib/exam-run-store.ts";
 
 // แบบประเมินพนักงาน ชั่วคราว / ประจำ (ร่าง 8 ธ.ค. 69) — เห็นเฉพาะแอดมิน.
@@ -88,9 +88,14 @@ export default async function StaffEvalPage({ searchParams }: PageProps) {
   const setById = new Map(examSets.map((s) => [s.id, s]));
   const examResults: Record<string, ExamResultRow[]> = {};
   const now = Date.now();
-  for (const a of examAttempts) {
-    const set = setById.get(a.setId);
-    if (!set || !["graded", "submitted"].includes(attemptState(set, a, now))) continue;
+  const seen = new Set<string>();
+  for (const row of examAttempts) {
+    const set = setById.get(row.setId);
+    const key = JSON.stringify([row.staffCode, row.setId]);
+    if (!set || seen.has(key)) continue;
+    seen.add(key);
+    const a = bestAttempt(set, history(examAttempts, set.id, row.staffCode), now);
+    if (!a) continue;
     (examResults[a.staffCode] ||= []).push({
       setId: set.id,
       title: set.title,

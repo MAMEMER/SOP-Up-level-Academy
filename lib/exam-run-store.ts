@@ -6,7 +6,7 @@ import { adminDb, hasAdminCredentials } from "./firebase-admin.ts";
 import { defaultPassRules, parsePassRules, type ExamPassRules } from "./exam-run.ts";
 import type { ExamAttempt, ExamSet } from "./exam-run.ts";
 
-// ข้อสอบออนไลน์ — ชุดข้อสอบ (sop_exam_sets) + การทำข้อสอบของแต่ละคน (sop_exam_attempts, id `${setId}_${staffCode}`).
+// ข้อสอบออนไลน์ — ชุดข้อสอบ (sop_exam_sets) + การทำข้อสอบของแต่ละคน (sop_exam_attempts, รอบแรกใช้ id เดิม รอบถัดไปต่อท้ายด้วยเลขรอบ).
 // เขียนด้วย service account เหมือน exam-bank-store. ไม่ผูก KPI / เงินเดือน.
 
 export const EXAM_SETS_COLLECTION = "sop_exam_sets";

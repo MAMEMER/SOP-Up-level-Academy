@@ -133,9 +133,9 @@ export function ExamGrader({ rules, name, attemptId, questions, initial, submitt
       {questions.map((q, i) => {
         const value = attempt.answers?.[q.qid];
         const correct = chainCorrect(q, value);
-        const max = writtenMax(q.type);
+        const max = writtenMax(q.type, correct);
         const ans = typeof value === "object" ? value.choice : value;
-        if (q.type === "mc" || (q.type === "chain" && (!correct || !value.essay.trim()))) {
+        if (q.type === "mc" || (q.type === "chain" && (typeof value !== "object" || !value.essay.trim()))) {
           const right = ans === q.answer;
           return (
             <div key={q.qid} className="staff-eval__card exam-grade__q">
@@ -168,10 +168,21 @@ export function ExamGrader({ rules, name, attemptId, questions, initial, submitt
               <span className="staff-eval__st">{attempt.grades?.[q.qid] ? `${attempt.grades[q.qid].score}/${max}` : "ยังไม่ตรวจ"}</span>
             </div>
             <p className="exam-bank__text">{q.text}</p>
-            {correct && <><p>เลือกถูก 2 คะแนน · {q.choices[value.choice]}</p><p>{q.essayPrompt}</p></>}
+            {q.type === "chain" && <>
+              <p>{correct ? "เลือกถูก 2 คะแนน" : "เลือกผิด 0 คะแนน"} · เขียนได้สูงสุด {max} คะแนน</p>
+              <ul className="exam-bank__choices">
+                {q.choices.map((c, k) => (
+                  <li key={k} className={`${k === q.answer ? "is-right" : ""}${k === ans && k !== q.answer ? " exam-grade__wrong" : ""}`}>
+                    {L[k]}. {c}
+                    {k === ans ? " · คำตอบที่เลือก" : ""}
+                  </li>
+                ))}
+              </ul>
+              <p>{q.essayPrompt}</p>
+            </>}
             <div className="exam-grade__answer">
               <small>คำตอบ</small>
-              <p>{String(correct ? value.essay : ans ?? "").trim() || "(ไม่ได้ตอบ)"}</p>
+              <p>{String(typeof value === "object" ? value.essay : ans ?? "").trim() || "(ไม่ได้ตอบ)"}</p>
             </div>
             <details className="exam-grade__rubric" open>
               <summary>เกณฑ์ให้คะแนน</summary>

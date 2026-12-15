@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, RotateCcw, Shuffle, Trash2, X } from "lucide-react";
+import { Plus, Shuffle, Trash2, X } from "lucide-react";
 import { questionLabel, type QuestionType, EXAM_CATS, type ExamQuestion } from "../lib/exam-bank.ts";
-import { DEFAULT_DURATION_MIN, pickQuestions, swapCandidate, type PickPlan } from "../lib/exam-run.ts";
+import { DEFAULT_DURATION_MIN, pickQuestions, type PickPlan } from "../lib/exam-run.ts";
 
 type CreateResult = { ok: true; id: string } | { ok: false; error: string };
 
@@ -54,7 +54,7 @@ export function ExamSetBuilder({ bank, staff, canSave, create }: Props) {
   const [draft, setDraft] = useState<Draft>(blankDraft);
   const [loaded, setLoaded] = useState(false);
   const [short, setShort] = useState<string[]>([]);
-  const [q, setQ] = useState("");
+
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [open, setOpen] = useState(false);
@@ -65,7 +65,7 @@ export function ExamSetBuilder({ bank, staff, canSave, create }: Props) {
       if (saved && Array.isArray(saved.ids)) {
         const base = blankDraft();
         // ข้อที่ถูกลบหรือย้ายไป "ไม่เอา" หลังเก็บร่าง → เอาออกจากร่าง แล้วบอกแอดมิน
-        const ok = new Set(bank.filter((x) => (x.status || "use") === "use").map((x) => x.id));
+        const ok = new Set(bank.filter((x) => x.status === "use").map((x) => x.id));
         const ids = saved.ids.filter((id) => ok.has(id));
         if (ids.length < saved.ids.length) setMsg(`เอาออกจากร่าง ${saved.ids.length - ids.length} ข้อ เพราะถูกลบหรือย้ายไปไม่เอาในคลังแล้ว`);
         setDraft({ ...base, ...saved, ids, plan: base.plan.map((row) => saved.plan?.find((r) => r.cat === row.cat) || row) });
@@ -85,16 +85,20 @@ export function ExamSetBuilder({ bank, staff, canSave, create }: Props) {
     }
   }, [draft, loaded]);
 
-  const usable = useMemo(() => bank.filter((x) => (x.status || "use") === "use"), [bank]);
+  const usable = useMemo(() => bank.filter((x) => x.status === "use"), [bank]);
   const byId = useMemo(() => new Map(bank.map((x) => [x.id, x])), [bank]);
   const avail = (cat: string, type: QuestionType) => usable.filter((x) => x.cat === cat && x.type === type).length;
   const chosen = draft.ids.map((id) => byId.get(id)).filter(Boolean) as ExamQuestion[];
+  const total = draft.plan.reduce((sum, row) => sum + row.mc + row.essay + (row.chain || 0), 0);
   const mcCount = chosen.filter((x) => x.type === "mc").length;
   const essayCount = chosen.length - mcCount;
 
   const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }));
-  const setPlan = (cat: string, type: QuestionType, v: string) =>
-    setDraft((d) => ({ ...d, plan: d.plan.map((r) => (r.cat === cat ? { ...r, [type]: Math.max(0, Math.min(200, Math.floor(Number(v) || 0))) } : r)) }));
+  const setPlan = (cat: string, type: QuestionType, v: string) => {
+    setShort([]);
+    setMsg("");
+    setDraft((d) => ({ ...d, ids: [], plan: d.plan.map((r) => (r.cat === cat ? { ...r, [type]: Math.max(0, Math.min(200, Math.floor(Number(v) || 0))) } : r)) }));
+  };
 
   function roll() {
     const res = pickQuestions(bank, draft.plan, String(Date.now()));
@@ -102,23 +106,6 @@ export function ExamSetBuilder({ bank, staff, canSave, create }: Props) {
     setShort(res.short);
     setMsg(res.picked.length ? `สุ่มได้ ${res.picked.length} ข้อ` : "ยังไม่ได้ใส่จำนวนข้อ");
   }
-  function swap(id: string) {
-    const cur = byId.get(id);
-    if (!cur) return;
-    const next = swapCandidate(bank, draft.ids, cur, `${id}:${Date.now()}`);
-    if (!next) return setMsg("หมวดนี้ไม่มีข้ออื่นให้สลับแล้ว");
-    patch({ ids: draft.ids.map((x) => (x === id ? next.id : x)) });
-  }
-  const remove = (id: string) => patch({ ids: draft.ids.filter((x) => x !== id) });
-  const add = (id: string) => !draft.ids.includes(id) && patch({ ids: [...draft.ids, id] });
-
-  const matches = useMemo(() => {
-    const needle = q.trim();
-    if (!needle) return [];
-    const taken = new Set(draft.ids);
-    return usable.filter((x) => !taken.has(x.id) && `${x.text} ${x.topic} ${x.choices.join(" ")}`.includes(needle)).slice(0, 8);
-  }, [q, usable, draft.ids]);
-
   async function doSave() {
     setMsg("");
     const from = Date.parse(draft.openFrom);
@@ -135,7 +122,7 @@ export function ExamSetBuilder({ bank, staff, canSave, create }: Props) {
         openUntil: new Date(until).toISOString(),
         assignAll: draft.assignAll,
         assignees: draft.assignees,
-        questionIds: draft.ids
+        plan: draft.plan
       };
       res = await create(JSON.stringify(payload));
     } catch {
@@ -220,7 +207,7 @@ export function ExamSetBuilder({ bank, staff, canSave, create }: Props) {
       </div>
 
       <div className="staff-eval__field">
-        <span>จำนวนข้อต่อหมวด (สุ่มจากข้อที่ใช้)</span>
+        <span>กำหนดจำนวนข้อแต่ละหมวด ระบบสุ่มใหม่เมื่อเริ่มสอบทุกครั้ง</span>
         <div className="exam-sets__plan">
           <span className="exam-sets__plan-h">หมวด</span>
           <span className="exam-sets__plan-h">ปรนัย</span>
@@ -232,7 +219,7 @@ export function ExamSetBuilder({ bank, staff, canSave, create }: Props) {
         </div>
       </div>
       <div className="staff-eval__bar">
-        <button type="button" className="staff-eval__btn staff-eval__btn--primary" onClick={roll}><Shuffle size={17} aria-hidden /> สุ่มข้อ</button>
+        <button type="button" className="staff-eval__btn staff-eval__btn--primary" onClick={roll}><Shuffle size={17} aria-hidden /> ดูตัวอย่างสุ่ม</button>
         <button type="button" className="staff-eval__btn" onClick={() => { setDraft(blankDraft()); setShort([]); setMsg("ล้างร่างแล้ว"); }}><Trash2 size={17} aria-hidden /> ล้างร่าง</button>
       </div>
       {short.length ? <p className="exam-take__error">ข้อไม่พอ: {short.join(" · ")}</p> : null}
@@ -253,34 +240,16 @@ export function ExamSetBuilder({ bank, staff, canSave, create }: Props) {
                   <small className="exam-bank__meta">{x.cat} · {questionLabel[x.type]}</small>
                   <span>{x.text}</span>
                 </span>
-                <span className="exam-sets__pbtn">
-                  <button type="button" className="staff-eval__btn" aria-label="สลับเป็นข้ออื่น" title="สลับเป็นข้ออื่น" onClick={() => swap(x.id)}><RotateCcw size={16} aria-hidden /></button>
-                  <button type="button" className="staff-eval__btn exam-bank__drop" aria-label="เอาออก" title="เอาออก" onClick={() => remove(x.id)}><X size={16} aria-hidden /></button>
-                </span>
               </li>
             ))}
           </ol>
         </>
       ) : null}
 
-      <div className="staff-eval__field">
-        <span>เพิ่มข้อเฉพาะ (ค้นจากคลัง)</span>
-        <div className="exam-bank__search">
-          <input type="search" placeholder="พิมพ์คำในข้อสอบ" value={q} onChange={(e) => setQ(e.target.value)} />
-        </div>
-        {matches.map((x) => (
-          <button key={x.id} type="button" className="exam-sets__match" onClick={() => add(x.id)}>
-            <Plus size={16} aria-hidden />
-            <span><small className="exam-bank__meta">{x.cat} · {questionLabel[x.type]}</small>{x.text}</span>
-          </button>
-        ))}
-        {q.trim() && !matches.length ? <p className="staff-eval__muted">ไม่เจอข้อที่ตรง</p> : null}
-      </div>
-
       {msg ? <p className="staff-eval__muted" role="status">{msg}</p> : null}
       <div className="staff-eval__bar">
-        <button type="button" className="staff-eval__btn staff-eval__btn--primary" disabled={busy || !chosen.length} onClick={() => void doSave()}>
-          {busy ? "กำลังบันทึก…" : `บันทึกชุดข้อสอบ (${chosen.length} ข้อ)`}
+        <button type="button" className="staff-eval__btn staff-eval__btn--primary" disabled={busy || !total} onClick={() => void doSave()}>
+          {busy ? "กำลังบันทึก…" : `บันทึกชุดข้อสอบ (${total} ข้อ)`}
         </button>
       </div>
     </div>

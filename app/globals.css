@@ -10470,3 +10470,27 @@ a.peer-review__tr:hover,
 .exam-sets__plan-in input { min-width: 0; width: 100%; font-size: 16px; }
 .exam-sets__plan-h { overflow-wrap: anywhere; }
 .exam-bank__radio { display: grid; place-items: center; min-height: 44px; cursor: pointer; }
+
+.exam-history a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 48px;
+  border-bottom: 1px solid var(--se-line);
+  color: var(--se-ink);
+}
+.exam-history a[aria-current], .exam-history a:hover { color: var(--se-accent); }
+.exam-take button, .exam-sets button, .exam-take .back-link { min-height: 44px; }
+.exam-sets input:not([type=checkbox]), .exam-take textarea { font-size: 16px; min-height: 44px; }
+.exam-take__rt, .exam-take__item-body { overflow-wrap: anywhere; }
+.exam-take__item { display: flex; border-top: 1px solid var(--se-line); padding: 16px 0; }
+.exam-take__item-body .staff-eval__muted { display: block; line-height: 1.5; }
+.exam-take__item:hover .exam-take__item-title { text-decoration: underline; }
+.exam-take__item-body > span:last-child { color: var(--se-muted); }
+.exam-take__list { gap: 0; padding-bottom: 64px; }
+@media (min-width: 900px) {
+  .exam-take__list { max-width: 900px; }
+}
+.exam-take > .board-hero { padding-top: 16px; margin-top: 0; }
