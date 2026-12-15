@@ -16,6 +16,8 @@ export type PlanDoc = {
   staffCode: string;
   assignment: ShiftAssignment;
   startTime?: string;
+  /** ชื่อพนักงานสำรอง/ทดลองงานของวันนั้น — ใช้กับแถว "สำรอง" ที่ยังไม่มี staffCode จริงในระบบ */
+  reserveName?: string;
   updatedAt: string;
   updatedBy: string;
 };
@@ -150,6 +152,7 @@ export async function savePlanCell(input: {
   staffCode: string;
   assignment: ShiftAssignment;
   startTime?: string;
+  reserveName?: string;
   updatedBy: string;
 }): Promise<void> {
   await post({ action: "savePlanCell", ...input });

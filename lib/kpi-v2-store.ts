@@ -1,3 +1,4 @@
+import { isReserveStaff } from "./shift-schedule.ts";
 import "server-only";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -67,7 +68,7 @@ export async function fetchMonthShiftCells(period: string): Promise<ShiftCellLit
   // บางเดือนเก่าไม่มีฟิลด์ month — ถ้าว่างลองอ่านทั้งคอลเลกชันแล้วกรองตามวันที่
   const source = cells.length ? cells : await restListCollection<ShiftDoc>("schedule_shifts").catch(() => [] as ShiftDoc[]);
   return source
-    .filter((cell) => cell.staffCode && cell.workDate?.startsWith(period) && (cell.assignment === "s1" || cell.assignment === "s2"))
+    .filter((cell) => cell.staffCode && !isReserveStaff(cell.staffCode) && cell.workDate?.startsWith(period) && (cell.assignment === "s1" || cell.assignment === "s2"))
     .map((cell) => ({ staffCode: cell.staffCode!, workDate: cell.workDate!, branch: cell.branch || "bangkae" }));
 }
 

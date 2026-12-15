@@ -1,3 +1,4 @@
+import { isReserveStaff } from "./shift-schedule.ts";
 import "server-only";
 import { adminDb, hasAdminCredentials } from "./firebase-admin.ts";
 import { cardStoreWorkflow } from "./card-store-workflow.ts";
@@ -71,7 +72,7 @@ export async function loadManHours(branch: string, month: string): Promise<ManHo
   const cells: ShiftCell[] = [];
   for (const snap of cellsSnap.docs) {
     const data = snap.data() as { staffCode?: string; workDate?: string; assignment?: ShiftAssignment };
-    if (data.staffCode && data.workDate && data.assignment && isWorkingAssignment(data.assignment)) {
+    if (data.staffCode && !isReserveStaff(data.staffCode) && data.workDate && data.assignment && isWorkingAssignment(data.assignment)) {
       cells.push({ staffCode: data.staffCode, workDate: data.workDate, shift: data.assignment });
     }
   }
