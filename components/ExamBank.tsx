@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Copy, HelpCircle, Pencil, Plus, RotateCcw, Sparkles, Undo2, X } from "lucide-react";
 import { lintQuestion, questionLabel, type QuestionType, AI_LABEL, bodyOf, EXAM_CATS, exportText, type AiKind, type ExamQuestion, type QuestionBody } from "../lib/exam-bank.ts";
+import { ChoicePoolReview } from "./ChoicePoolReview.tsx";
+import type { PoolAction } from "../lib/exam-bank.ts";
 import { QuestionText } from "./QuestionText.tsx";
 
 type BankResult = { ok: true; question: ExamQuestion } | { ok: false; error: string };
@@ -16,6 +18,7 @@ type Props = {
   setStatus: (id: string, status: "use" | "drop") => Promise<BankResult>;
   undo: (id: string) => Promise<BankResult>;
   importSeed: () => Promise<ImportResult>;
+  poolAction: (id: string, version: string, action: PoolAction) => Promise<BankResult>;
   variants: (id: string, version: string, action: "generate" | "bulk" | number) => Promise<BankResult>;
   rewrite: (id: string, version: string) => Promise<BankResult>;
   ai: (kind: AiKind, base: string, hint: string) => Promise<AiResult>;
@@ -46,7 +49,7 @@ function writeDraft(id: string, body: Draft | null) {
   }
 }
 
-export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, ai, rewrite, variants }: Props) {
+export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, ai, rewrite, variants, poolAction }: Props) {
   const [list, setList] = useState<ExamQuestion[]>(initial);
   const [cat, setCat] = useState("");
   const [type, setType] = useState("");
@@ -95,7 +98,10 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
   }, [list, cat, type, status, q]);
 
   const flagged = list.filter(x => lintQuestion(x).length);
-  const filtered = status === "lint" ? matching.filter(x => lintQuestion(x).length) : matching;
+  const [poolFilter, setPoolFilter] = useState("");
+  const filtered = (status === "lint" ? matching.filter(x => lintQuestion(x).length) : matching).filter(x =>
+    !poolFilter || (x.type === "mc" && (poolFilter === "review" ? x.pool?.status === "review" : !x.pool))
+  );
   const using = list.filter((x) => (x.status || "use") === "use");
   const rewritten = new Set(list.filter(x => x.status !== "drop").map(x => x.rewriteOf));
   const targets = using.filter(x => lintQuestion(x).length && !rewritten.has(x.id));
@@ -123,13 +129,15 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
     setBulk(false);
   }
 
-  async function generateMissing() {
-    if (!confirm(`สร้างแบบอื่นให้ ${missing.length} ข้อ มีค่าใช้ AI เปิดหน้านี้ไว้จนเสร็จ`)) return;
+  const missingPools = using.filter(x => x.type === "mc" && !x.pool);
+  async function generateMissing(pools = false) {
+    const queue = pools ? missingPools : missing;
+    if (!confirm(`${pools ? "สร้างกองช้อยส์" : "สร้างแบบอื่น"}ให้ ${queue.length} ข้อ มีค่าใช้ AI เปิดหน้านี้ไว้จนเสร็จ`)) return;
     setBulk(true);
     let count = 0;
-    for (const [i, x] of missing.entries()) {
-      setProgress(`กำลังสร้าง ${i + 1}/${missing.length}`);
-      const res = await variants(x.id, x.updatedAt, "bulk").catch(() => ({ ok: false as const, error: "เชื่อมต่อไม่ได้" }));
+    for (const [i, x] of queue.entries()) {
+      setProgress(`กำลังสร้าง ${i + 1}/${queue.length}`);
+      const res = await (pools ? poolAction(x.id, x.updatedAt, "generate") : variants(x.id, x.updatedAt, "bulk")).catch(() => ({ ok: false as const, error: "เชื่อมต่อไม่ได้" }));
       if (res.ok) {
         upsert(res.question);
         count++;
@@ -140,7 +148,7 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
         return;
       }
     }
-    setProgress(`สร้างแล้ว ${count} จาก ${missing.length} ข้อ`);
+    setProgress(`สร้างแล้ว ${count} จาก ${queue.length} ข้อ`);
     setBulk(false);
   }
 
@@ -158,6 +166,7 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
   }
 
   async function saveEdit(id: string, body: Draft) {
+    if (list.find(x => x.id === id)?.pool && !confirm("แก้ต้นฉบับแล้วกองช้อยส์เดิมจะถูกล้าง บันทึกต่อไหม?")) return;
     const ok = await run(id, () => save(id === NEW ? null : id, JSON.stringify(body)), body.review ? "บันทึกไว้ในรอตรวจแล้ว" : id === NEW ? "เพิ่มข้อแล้ว" : "บันทึกแล้ว");
     if (!ok) return;
     writeDraft(id, null);
@@ -176,6 +185,7 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
     const p = props[id];
     if (!p?.body) return;
     const body = id === NEW ? { ...p.body, review: true, topic: p.hint.slice(0, 80) } : p.body;
+    if (list.find(x => x.id === id)?.pool && !confirm("แก้ต้นฉบับแล้วกองช้อยส์เดิมจะถูกล้าง บันทึกต่อไหม?")) return;
     const ok = await run(id, () => save(id === NEW ? null : id, JSON.stringify(body)), id === NEW ? "บันทึกไว้ในรอตรวจแล้ว" : "บันทึกแล้ว · กดย้อนได้ถ้าเปลี่ยนใจ");
     if (ok) {
       closeProp(id);
@@ -255,9 +265,17 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
 
       {canSave && <div className="staff-eval__bar">
         <button className="staff-eval__btn exam-bank__ai" style={{ minHeight: 44 }} disabled={bulk || !targets.length} onClick={rewriteAll}>ให้ AI เขียนใหม่ทุกข้อที่ต้องแก้ ({targets.length})</button>
-        <button className="staff-eval__btn" disabled={bulk || !missing.length} onClick={generateMissing}>สร้างแบบอื่นทุกข้อที่ยังไม่มี ({missing.length})</button>
+        <button className="staff-eval__btn" disabled={bulk || !missing.length} onClick={() => generateMissing()}>สร้างแบบอื่นทุกข้อที่ยังไม่มี ({missing.length})</button>
+        <button className="staff-eval__btn" disabled={bulk || !missingPools.length} onClick={() => generateMissing(true)}>สร้างกองช้อยส์ทุกข้อที่ยังไม่มี ({missingPools.length})</button>
         <span role="status">{progress}</span>
       </div>}
+
+      <div className="staff-eval__bar pool-filters">
+        {(["review", "missing"] as const).map(value => <button key={value} className="staff-eval__btn"
+          aria-pressed={poolFilter === value} onClick={() => { setPoolFilter(poolFilter === value ? "" : value); resetShown(); }}>
+          {value === "review" ? "มีกองรออนุมัติ" : "ยังไม่มีกอง"}
+        </button>)}
+      </div>
 
       {!list.length ? (
         <div className="staff-eval__card">
@@ -310,6 +328,10 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
           return (
             <div key={x.id} className={`staff-eval__card exam-bank__q${st === "drop" ? " exam-bank__q--drop" : ""}`}>
               <QuestionView q={x} n={i + 1} />
+              {x.type === "mc" && x.pool && <ChoicePoolReview
+                pool={x.pool} draftKey={`pool:${x.id}:${x.updatedAt}`} canSave={canSave} busy={bulk || !!busy[x.id]}
+                submit={action => run(x.id, () => poolAction(x.id, x.updatedAt, action), action === "active" ? "เปิดใช้แล้ว" : "บันทึกแล้ว · รออนุมัติ")}
+              />}
               {!!x.variants?.length && <details className="exam-variants">
                 <summary>คำถามแบบอื่น ({x.variants.length})</summary>
                 {x.variants.map((v, index) => <section key={v.text}>
@@ -322,12 +344,14 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
               </details>}
               {canSave ? (
                 <div className="staff-eval__bar">
+                  {x.type === "mc" && !x.pool && <button className="staff-eval__btn exam-bank__ai" disabled={bulk || busy[x.id]}
+                    onClick={() => run(x.id, () => poolAction(x.id, x.updatedAt, "generate"), "สร้างกองแล้ว · รออนุมัติ")}>สร้างกองช้อยส์</button>}
                   <button className="staff-eval__btn exam-bank__ai" disabled={bulk || busy[x.id]} onClick={() => run(x.id, () => variants(x.id, x.updatedAt, "generate"), "บันทึกแบบที่ผ่านการตรวจแล้ว")}>{busy[x.id] ? "กำลังบันทึก" : "สร้างคำถามแบบอื่น"}</button>
                   <button type="button" className="staff-eval__btn" onClick={() => setEditing(x.id)}><Pencil size={16} /> แก้เอง</button>
                   <button type="button" className="staff-eval__btn exam-bank__ai" disabled={p?.loading} onClick={() => askAi(x.id, "simple", bodyOf(x), "")}>อ่านง่ายขึ้น</button>
                   {x.type !== "essay" ? <button type="button" className="staff-eval__btn exam-bank__ai" disabled={p?.loading} onClick={() => askAi(x.id, "choices", bodyOf(x), "")}>ปรับช้อยส์</button> : null}
                   <button type="button" className="staff-eval__btn exam-bank__ai" disabled={p?.loading} onClick={() => askAi(x.id, "redo", bodyOf(x), "")}><RotateCcw size={16} /> ทำมาใหม่</button>
-                  {x.prev ? <button type="button" className="staff-eval__btn" disabled={busy[x.id]} onClick={() => run(x.id, () => undo(x.id), "ย้อนแล้ว")}><Undo2 size={16} /> ย้อน</button> : null}
+                  {x.prev ? <button type="button" className="staff-eval__btn" disabled={busy[x.id]} onClick={() => (!x.pool || confirm("ย้อนแล้วกองช้อยส์เดิมจะถูกล้าง ย้อนต่อไหม?")) && run(x.id, () => undo(x.id), "ย้อนแล้ว")}><Undo2 size={16} /> ย้อน</button> : null}
                   {st === "review" && <button type="button" className="staff-eval__btn staff-eval__btn--primary" disabled={busy[x.id]} onClick={() => run(x.id, () => setStatus(x.id, "use"), "นำข้อนี้ไปใช้แล้ว")}>ใช้ข้อนี้</button>}
                   {st === "drop" ? (
                     <button type="button" className="staff-eval__btn" disabled={busy[x.id]} onClick={() => run(x.id, () => setStatus(x.id, "use"), "เอากลับมาแล้ว")}>เอากลับมา</button>

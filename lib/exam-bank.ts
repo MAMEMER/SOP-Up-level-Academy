@@ -31,6 +31,7 @@ export type QuestionVariant = Pick<QuestionBody, "text" | "choices" | "essayProm
 
 export type ExamQuestion = QuestionBody & {
   rewriteOf?: string;
+  pool?: ChoicePool;
   variants?: QuestionVariant[];
   id: string;
   status: QuestionStatus;
@@ -115,6 +116,13 @@ export const CHOICE_RULES = `- ปรนัยและขั้นเลือ�
 - ตัวเลือกยาวและละเอียดใกล้เคียงกัน ข้อถูกต้องไม่ยาวที่สุดหรือละเอียดที่สุด
 - ระบบสลับลำดับตัวเลือก ห้ามอ้างถึงข้ออื่น เช่น ถูกเฉพาะข้อ ก. ทั้ง ก และ ค ห้ามใช้ถูกทุกข้อ ผิดทุกข้อ ไม่มีข้อถูก หรือคำที่มีความหมายเดียวกัน`;
 
+export const SHOP_FACTS = `ข้อเท็จจริงของร้าน (ห้ามขัดกับข้อนี้):
+- ร้านไม่รับคืนสินค้าที่เป็น booster box ซองสุ่ม หรือสินค้าสุ่มทุกชนิด ห้ามออกข้อที่สมมติว่ารับคืน/เปลี่ยนได้
+- ร้านทั้ง 2 สาขาอยู่ในอาคาร ไม่โดนแดด ห้ามถามเรื่องแดด ความเสี่ยงจริงคือ บางแคมีบางจุดอยู่ใกล้แอร์ ต้องระวังน้ำแอร์หยดใส่สินค้าและการ์ด
+- สาขาเสนาเฟสท์มีห้องเก็บของ ต้องจัดให้เรียบร้อยและเช็คเป็นประจำ
+- ยกตัวอย่างการ์ดให้ใช้ชุดปัจจุบัน: Pokémon ชุด MA7 พายุคู่คลื่นพลัง (เช่น เมก้าเร็คควอซาex เมก้าลูคาริโอ Zex เมก้ากาเบรียส Zex ไรโคex) และ MA6 (เช่น เก็งกาex มิวทูex แบล็กกีex) · Lorcana ชุด Hyperia City และชุดใหม่ Into the Inkdark · Riftbound ใช้ชื่อแชมเปี้ยนจาก League of Legends เช่น Jinx Yasuo Ahri · Lorcana ใช้ชื่อตัวละครดิสนีย์ ห้ามแต่งชื่อการ์ดหรือชื่อชุดที่ไม่มีในรายการนี้
+- ข้ออธิบายและ chain: explain เป็นเกณฑ์ให้คะแนน บรรทัดละข้อ "1) สิ่งที่คำตอบเต็มต้องมี (x คะแนน)" รวม 10 คะแนนสำหรับข้ออธิบาย หรือ 8 คะแนนสำหรับส่วนเขียนของ chain แล้วปิดด้วย "ไม่ได้คะแนน: ..." ห้ามแต่งนโยบาย ราคา ตัวเลขของร้านขึ้นเอง ใช้คำว่า "ตามขั้นตอนของร้าน" แทน`;
+
 export const AI_RULES = `คุณช่วยร้าน Up Level (ร้านการ์ดเกม Pokémon TCG, Lorcana, Riftbound มี 2 สาขา บางแค และเสนาเฟสท์) ทำข้อสอบพนักงานหน้าร้าน
 กฎ:
 - ภาษาไทยง่าย ประโยคสั้น อ่านครั้งเดียวเข้าใจ ใช้คำที่พนักงานใช้จริง ศัพท์เกมใช้ภาษาอังกฤษได้ถ้าคนในวงการใช้แบบนั้น
@@ -128,12 +136,7 @@ ${CHOICE_RULES}
 - ข้ออธิบาย: text เป็นสถานการณ์สั้นๆ แล้วถามหนึ่งคำถาม
 - เลือกแล้วอธิบาย (chain): text เป็นสถานการณ์และคำถามปรนัย 4 ช้อยส์ (2 คะแนน) ใส่คำถามเขียนต่อใน essayPrompt
 - ทั้งข้ออธิบายและ chain ถามเขียนสั้นๆ คำถามเดียว ลงท้าย "(ตอบอย่างน้อย N อย่าง)" แทน N ด้วยจำนวนจริง ห้ามมีรายการ ข้อย่อย ตัวอย่าง คำว่า "เช่น" วงเล็บอื่น หรือคำใบ้ในโจทย์
-ข้อเท็จจริงของร้าน (ห้ามขัดกับข้อนี้):
-- ร้านไม่รับคืนสินค้าที่เป็น booster box ซองสุ่ม หรือสินค้าสุ่มทุกชนิด ห้ามออกข้อที่สมมติว่ารับคืน/เปลี่ยนได้
-- ร้านทั้ง 2 สาขาอยู่ในอาคาร ไม่โดนแดด ห้ามถามเรื่องแดด ความเสี่ยงจริงคือ บางแคมีบางจุดอยู่ใกล้แอร์ ต้องระวังน้ำแอร์หยดใส่สินค้าและการ์ด
-- สาขาเสนาเฟสท์มีห้องเก็บของ ต้องจัดให้เรียบร้อยและเช็คเป็นประจำ
-- ยกตัวอย่างการ์ดให้ใช้ชุดปัจจุบัน: Pokémon ชุด MA7 พายุคู่คลื่นพลัง (เช่น เมก้าเร็คควอซาex เมก้าลูคาริโอ Zex เมก้ากาเบรียส Zex ไรโคex) และ MA6 (เช่น เก็งกาex มิวทูex แบล็กกีex) · Lorcana ชุด Hyperia City และชุดใหม่ Into the Inkdark · Riftbound ใช้ชื่อแชมเปี้ยนจาก League of Legends เช่น Jinx Yasuo Ahri · Lorcana ใช้ชื่อตัวละครดิสนีย์ ห้ามแต่งชื่อการ์ดหรือชื่อชุดที่ไม่มีในรายการนี้
-- ข้ออธิบายและ chain: explain เป็นเกณฑ์ให้คะแนน บรรทัดละข้อ "1) สิ่งที่คำตอบเต็มต้องมี (x คะแนน)" รวม 10 คะแนนสำหรับข้ออธิบาย หรือ 8 คะแนนสำหรับส่วนเขียนของ chain แล้วปิดด้วย "ไม่ได้คะแนน: ..." ห้ามแต่งนโยบาย ราคา ตัวเลขของร้านขึ้นเอง ใช้คำว่า "ตามขั้นตอนของร้าน" แทน`;
+${SHOP_FACTS}`;
 
 const TASKS: Record<AiKind, string> = {
   simple: "เขียนข้อนี้ใหม่ให้อ่านง่ายขึ้นและสั้นลง ความหมายและข้อที่ถูกเหมือนเดิม ปรับคำในช้อยส์ให้อ่านง่ายด้วย ถ้าเป็นข้ออธิบายหรือ chain ให้ถามเขียนคำถามเดียวตามรูปแบบ และตัดส่วนที่ใบ้คำตอบในคำถามออก (วงเล็บยกตัวอย่าง คำว่า เช่น ขั้นตอนที่บอกไว้) เกณฑ์ให้คะแนนคงเดิม",
@@ -260,4 +263,42 @@ export function exportText(list: QuestionBody[]): string {
       return lines.join("\n");
     })
     .join("\n\n");
+}
+
+export const poolKeys = ["stems", "right", "wrong"] as const;
+export const poolTarget = { stems: 5, right: 5, wrong: 20 };
+export type PoolItems = Record<typeof poolKeys[number], string[]>;
+export type ChoicePool = PoolItems & {
+  status: "review" | "active";
+  generatedAt: string;
+  generatedBy: string;
+  checkNote?: string;
+  removed?: PoolItems;
+};
+export type PoolAction = "generate" | "active" | "review" | PoolItems;
+
+export function poolItems(p: PoolItems): PoolItems {
+  return { stems: p.stems, right: p.right, wrong: p.wrong };
+}
+
+export function poolKey(text: string) {
+  return text.normalize().toLowerCase().replace(/[\s\u200b]+/g, "");
+}
+
+export function invalidPoolText(text: string) {
+  const compact = poolKey(text);
+  return !compact || text.length > 1500 || reference.test(text.trim()) ||
+    /^(?:[กขคงจฉ][.)])|(?:ข้อ|ตัวเลือก|ช้อยส์)\s*(?:[A-Fa-fกขคงจฉ]|[1-6])(?=$|[\s.,)]|และ|หรือ)|ทุกข้อ(?:ถูก|ผิด)|(?:ถูก|ผิด)เฉพาะ[กขคงจฉ]|ไม่มีข้อ(?:ใด|ไหน)?(?:ที่)?ถูกต้อง/.test(text.trim()) ||
+    collective.test(compact) || joke.test(compact) || /\p{Extended_Pictographic}/u.test(text);
+}
+
+export function lintPool(p: PoolItems): string[] {
+  if (poolKeys.some(k => !Array.isArray(p[k]))) return ["ข้อมูลกองไม่ครบ"];
+  const all = poolKeys.flatMap(k => p[k]);
+  if (all.some(t => typeof t !== "string" || invalidPoolText(t))) return ["ตรวจข้อความว่าง ยาวเกิน หรืออ้างถึงช้อยส์อื่น"];
+  return new Set(all.map(poolKey)).size === all.length ? [] : ["มีข้อความซ้ำกัน"];
+}
+
+export function usablePool(p: PoolItems) {
+  return !lintPool(p).length && p.stems.length >= 3 && p.right.length >= 3 && p.wrong.length >= 10;
 }

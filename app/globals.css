@@ -10507,3 +10507,18 @@ a.peer-review__tr:hover,
 .exam-bank .btn-soft { display: inline-flex; align-items: center; min-height: 44px; }
 .exam-bank .exam-bank__bar { position: static; }
 .exam-grade .exam-grade__save:not(:has(button:enabled)) { position: static; }
+
+.pool-review { border-top: 1px solid var(--se-line); }
+.pool-review p { margin-block: 10px; }
+.pool-lists { display: grid; gap: 16px; }
+.pool-row { display: flex; align-items: center; padding-block: 6px; border-bottom: 1px solid var(--se-line); }
+.pool-row span { flex: 1; min-width: 0; }
+.pool-row button { min-height: 44px; width: 44px; display: grid; place-items: center; background: transparent; border: none; cursor: pointer; color: var(--se-muted); }
+.pool-row button:hover { color: var(--se-ink); background: var(--se-soft); }
+.pool-removed { color: var(--se-muted); }
+.pool-edit textarea { font: inherit; font-size: 16px; width: 100%; padding: 8px; border: 1px solid var(--se-line); border-radius: 8px; }
+.pool-lists .staff-eval__btn { margin-top: 8px; }
+.pool-filters [aria-pressed=true] { color: var(--se-ok); background: var(--se-ok-soft); }
+@media (min-width: 1000px) {
+  .pool-lists { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

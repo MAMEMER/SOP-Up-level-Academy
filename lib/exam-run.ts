@@ -3,7 +3,7 @@
 // พนักงานไม่เคยได้รับเฉลย (answer) หรือเกณฑ์ให้คะแนน (explain) — ตัดทิ้งที่เซิร์ฟเวอร์ด้วย toStaffQuestions.
 // ไม่ผูก KPI / เงินเดือน.
 
-import { EXAM_CATS, lintQuestion, questionLabel } from "./exam-bank.ts";
+import { usablePool, type PoolItems, EXAM_CATS, lintQuestion, questionLabel } from "./exam-bank.ts";
 import type { ExamQuestion, QuestionBody, QuestionType } from "./exam-bank.ts";
 
 /** A question frozen into a set. `qid` is the bank id it was copied from. */
@@ -590,6 +590,21 @@ export function parseGradeReply(reply: string, max = ESSAY_MAX): { ok: true; sco
 const planCount = (plan: PickPlan) => plan.reduce((n, r) => n + r.mc + r.essay + (r.chain ?? 0), 0);
 export const questionCount = (set: ExamSet) => set.plan ? planCount(set.plan) : set.questions.length;
 
+function drawPoolItems(p: PoolItems, seed: string) {
+  const random = seededRandom(seed);
+  const pick = (items: string[]) => items[Math.floor(random() * items.length)];
+  const text = pick(p.stems);
+  const right = pick(p.right);
+  const wrong = shuffle(p.wrong, seed + ":wrong").slice(0, 3);
+  return { text, choices: [right, ...wrong], answer: 0 };
+}
+
+export function samplePool(p: PoolItems, seed: string) {
+  const row = drawPoolItems(p, seed);
+  const choices = shuffle(row.choices, seed + ":order");
+  return { text: row.text, choices, answer: choices.indexOf(row.choices[row.answer]) };
+}
+
 export function drawAttempt(set: Pick<ExamSet, "questions" | "plan">, bank: ExamQuestion[], seed: string, shortfall?: string[]) {
   const draw = set.plan && pickQuestions(bank, set.plan, seed);
   // Keep the old guard for insufficient inventory, but allow a partial draw after lint exclusions.
@@ -599,6 +614,9 @@ export function drawAttempt(set: Pick<ExamSet, "questions" | "plan">, bank: Exam
   if (draw) shortfall?.push(...draw.short);
   // Frozen sets retain their original wording. A draw uses only checked bank variants.
   const pool = draw ? draw.picked.map(original => {
+    if (original.type === "mc" && original.pool?.status === "active" && usablePool(original.pool)) {
+      return snapshotQuestion({ ...original, ...drawPoolItems(original.pool, `${seed}:pool:${original.id}`) });
+    }
     const variants = (original.variants ?? []).filter(v => !lintQuestion({ ...original, choices: v.choices }).length);
     const index = Math.floor(seededRandom(`${seed}:variant:${original.id}`)() * (variants.length + 1));
     const v = variants[index];

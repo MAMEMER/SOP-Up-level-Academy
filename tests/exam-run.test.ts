@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { ExamQuestion } from "../lib/exam-bank.ts";
+import { generatePool } from "../lib/exam-pool-ai.ts";
+import { lintPool, type ChoicePool, type ExamQuestion } from "../lib/exam-bank.ts";
 import {
   GRACE_MS, drawAttempt, startBlock, bestAttempt, staffAnswers,
   defaultPassRules, examResult, parsePassRules, scoreByCategory,
@@ -495,4 +496,72 @@ test("variant generation retries lint failures once and rejects a second failure
     assert.equal(calls, 2);
     assert.equal(variants.length, Number(recover));
   }
+});
+
+
+const items = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => prefix + i);
+const entries = { stems: items("ถาม", 5), right: items("จริง", 5), wrong: items("ลวง", 20) };
+const activePool: ChoicePool = { ...entries, status: "active", generatedBy: "admin", generatedAt: "today" };
+const pooledDraw = (seed: string, pool?: ChoicePool) => drawAttempt({
+  questions: [], plan: [{ cat: bank[0].cat, mc: 1, essay: 0 }]
+}, [{ ...bank[0], pool }], seed)![0];
+
+test("pool snapshots are deterministic, gradeable and identical to staff wording without secrets", () => {
+  const positions = new Set<number>();
+  for (let i = 0; i < 100; i++) {
+    const row = pooledDraw(String(i), activePool);
+    assert.deepEqual(row, pooledDraw(String(i), activePool));
+    assert.ok(entries.stems.includes(row.text));
+    assert.equal(row.choices.length, 4);
+    assert.equal(new Set(row.choices).size, 4);
+    assert.ok(entries.right.includes(row.choices[row.answer]));
+    assert.equal(row.choices.filter(c => entries.wrong.includes(c)).length, 3);
+    positions.add(row.answer);
+    assert.ok(!("pool" in row));
+    const [staff] = toStaffQuestions({ questions: [row] }, [row.qid]);
+    assert.deepEqual(staff.choices, row.choices);
+    assert.equal(staff.text, row.text);
+    for (const key of ["answer", "pool", "explain"]) assert.ok(!(key in staff));
+  }
+  assert.equal(positions.size, 4);
+});
+
+test("pool minimums are inclusive and failed or pending pools fall back", () => {
+  const minimum = { ...activePool, stems: entries.stems.slice(0,3), right: entries.right.slice(0,3), wrong: entries.wrong.slice(0,10) };
+  assert.ok(entries.stems.includes(pooledDraw("test", minimum).text));
+  for (const key of ["stems", "right", "wrong"] as const) {
+    assert.deepEqual(pooledDraw("test", { ...minimum, [key]: minimum[key].slice(1) }), pooledDraw("test"));
+    for (const bad of ["ถูกเฉพาะข้อ ก.", "ทั้ง ก และ ค", "ผิดทุกข้อ", "ถูก ทุกข้อ", "ไม่มีข้อถูก", " ลวง 1 ", ""]) {
+      const pool = { ...minimum, [key]: [...minimum[key], bad] };
+      assert.ok(lintPool(pool).length);
+      assert.deepEqual(pooledDraw("test", pool), pooledDraw("test"));
+    }
+  }
+  assert.deepEqual(pooledDraw("test", { ...minimum, status: "review" }), pooledDraw("test"));
+});
+
+test("generate and check, then top up once, checking new items against retained text", async () => {
+  let calls = 0;
+  const ok = { bad_stems: [], bad_right: [], bad_wrong: [], note: "ตรวจแล้ว" };
+  const pool = await generatePool(bank[0], "admin", async (prompt, _, __, tokens) => {
+    assert.ok(tokens! >= 4000);
+    switch (++calls) {
+      case 1: return entries;
+      case 2: return { ...ok, bad_wrong: [0, 1], bad_right: [2] };
+      case 3:
+        assert.match(prompt, /"wrong":2/);
+        assert.ok(prompt.includes(entries.stems[0]));
+        return { stems: [], right: ["ใหม่"], wrong: ["ลวง2", "เติม", "เติมอีก"] };
+      case 4: return { ...ok, bad_wrong: [20] };
+      default: throw Error("extra round");
+    }
+  });
+  assert.equal(calls, 4);
+  assert.equal(pool.status, "review");
+  assert.equal(pool.right.length, 5);
+  assert.equal(pool.wrong.length, 19);
+  assert.ok(pool.wrong.includes("เติม"));
+  assert.deepEqual(pool.removed?.wrong, ["ลวง0", "ลวง1", "ลวง2", "เติมอีก"]);
+  assert.deepEqual(lintPool(pool), []);
+  await assert.rejects(generatePool(bank[0], "admin", async () => entries));
 });

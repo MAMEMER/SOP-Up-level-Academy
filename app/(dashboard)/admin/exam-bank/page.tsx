@@ -1,9 +1,10 @@
+import { generatePool, itemsSchema } from "../../../../lib/exam-pool-ai.ts";
 import { generateVariants } from "../../../../lib/exam-ai.ts";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canWrite, requireUser } from "../../../../lib/auth.ts";
 import {
-  bodyOf,
+  bodyOf, lintPool, usablePool, type PoolAction,
   AI_TOOL,
   buildAiPrompt,
   lintQuestion,
@@ -47,8 +48,9 @@ async function saveAction(id: string | null, payload: string): Promise<BankResul
   try {
     const cur = id ? await fetchQuestion(id) : null;
     if (id && !cur) return { ok: false, error: "ไม่พบข้อนี้ อาจถูกลบไปแล้ว" };
+    const unchanged = cur && JSON.stringify(bodyOf(cur)) === JSON.stringify(bodyOf(res.body));
     const question: ExamQuestion = cur
-      ? { ...cur, ...res.body, variants: JSON.stringify(bodyOf(cur)) === JSON.stringify(bodyOf(res.body)) ? cur.variants ?? [] : [], note: "", prev: bodyOf(cur), by: who.by, updatedAt: now }
+      ? { ...cur, ...res.body, pool: unchanged ? cur.pool : undefined, variants: unchanged ? cur.variants ?? [] : [], note: "", prev: bodyOf(cur), by: who.by, updatedAt: now }
       : { ...res.body, id: newQuestionId(), status: (raw as { review?: boolean }).review === true ? "review" : "use", seq: Date.now(), note: "", by: who.by, updatedAt: now };
     await saveQuestion(question, cur?.updatedAt);
     return { ok: true, question };
@@ -79,7 +81,7 @@ async function undoAction(id: string): Promise<BankResult> {
   try {
     const cur = await fetchQuestion(id);
     if (!cur?.prev) return { ok: false, error: "ไม่มีฉบับก่อนหน้าให้ย้อน" };
-    const question: ExamQuestion = { ...cur, ...cur.prev, variants: [], prev: bodyOf(cur), note: "", by: who.by, updatedAt: new Date().toISOString() };
+    const question: ExamQuestion = { ...cur, ...cur.prev, pool: undefined, variants: [], prev: bodyOf(cur), note: "", by: who.by, updatedAt: new Date().toISOString() };
     await saveQuestion(question, cur?.updatedAt);
     return { ok: true, question };
   } catch {
@@ -107,6 +109,44 @@ function aiLimited(key: string): boolean {
   recent.push(now);
   aiHits.set(key, recent);
   return recent.length > 40;
+}
+
+export const maxDuration = 240;
+
+async function poolAction(id: string, version: string, action: PoolAction): Promise<BankResult> {
+  "use server";
+  const who = await editor();
+  if (!who.ok) return who;
+  const stale = { ok: false as const, error: "ข้อมูลเปลี่ยนแล้ว โหลดหน้าใหม่อีกครั้ง" };
+  try {
+    if (typeof id !== "string" || !id || id.includes("/") || typeof version !== "string") return stale;
+    const cur = await fetchQuestion(id);
+    if (!cur || cur.updatedAt !== version || cur.type !== "mc") return stale;
+    let pool = cur.pool;
+    if (action === "generate") {
+      if (pool) return stale;
+      if (!process.env.ANTHROPIC_API_KEY) return { ok: false, error: "ยังไม่ได้ตั้งค่า AI" };
+      if (aiLimited(`pool:${who.by}:${id}`)) return { ok: false, error: "ใช้ AI ถี่เกิน" };
+      pool = await generatePool(cur, who.by);
+    } else {
+      if (!pool) return stale;
+      if (action === "active" || action === "review") {
+        if (action === "active" && !usablePool(pool)) return { ok: false, error: "ตรวจข้อความและจำนวนขั้นต่ำก่อนอนุมัติ" };
+        pool = { ...pool, status: action };
+      } else {
+        const parsed = itemsSchema.safeParse(action);
+        if (!parsed.success) return { ok: false, error: "ข้อมูลกองไม่ถูกต้อง" };
+        const issues = lintPool(parsed.data);
+        if (issues.length) return { ok: false, error: issues.join(" · ") };
+        pool = { ...pool, ...parsed.data, status: "review" };
+      }
+    }
+    const question = { ...cur, pool, by: who.by, updatedAt: new Date().toISOString() };
+    await saveQuestion(question, version);
+    return { ok: true, question };
+  } catch {
+    return { ok: false, error: "บันทึกกองไม่สำเร็จ โหลดใหม่แล้วลองอีกครั้ง" };
+  }
 }
 
 async function variantsAction(id: string, version: string, action: "generate" | "bulk" | number): Promise<BankResult> {
@@ -249,6 +289,7 @@ export default async function ExamBankPage() {
         setStatus={statusAction}
         undo={undoAction}
         importSeed={importAction}
+        poolAction={poolAction}
         variants={variantsAction}
         rewrite={rewriteAction}
         ai={aiAction}
