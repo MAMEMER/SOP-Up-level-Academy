@@ -279,3 +279,7 @@ export function auditPlan(
     ...findShiftImbalances(summaries)
   ];
 }
+
+export function isReserveStaff(code: string): boolean {
+  return code === "reserve_1" || code === "reserve_2";
+}

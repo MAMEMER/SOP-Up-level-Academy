@@ -1,3 +1,4 @@
+import { isReserveStaff } from "./shift-schedule.ts";
 import "server-only";
 import { adminDb, hasAdminCredentials } from "./firebase-admin.ts";
 import { isWorkingAssignment, type ShiftAssignment, type ShiftCode } from "./shift-schedule.ts";
@@ -67,7 +68,7 @@ export async function fetchStaffCodesForBranchMonth(branch: string, month: strin
   const codes = new Set<string>();
   for (const doc of snapshot.docs) {
     const data = doc.data() as { staffCode?: string; assignment?: ShiftAssignment };
-    if (data.staffCode && data.assignment && isWorkingAssignment(data.assignment)) codes.add(data.staffCode);
+    if (data.staffCode && !isReserveStaff(data.staffCode) && data.assignment && isWorkingAssignment(data.assignment)) codes.add(data.staffCode);
   }
   return codes;
 }

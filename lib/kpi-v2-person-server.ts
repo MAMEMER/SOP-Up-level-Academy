@@ -1,3 +1,4 @@
+import { isReserveStaff } from "./shift-schedule.ts";
 import "server-only";
 import { adminDb, hasAdminCredentials } from "./firebase-admin.ts";
 import { hasStoreHubCreds, storeHubGet } from "./storehub-api.ts";
@@ -15,7 +16,7 @@ function salesForPeriod(period: string) { const cached = cache.get(period); if (
 export async function loadSalesOverview(period: string) {
   if (!isPeriod(period) || !hasAdminCredentials() || !hasStoreHubCreds()) throw new Error("sales_unavailable");
   const [rows, snapshot, growthPct] = await Promise.all([salesForPeriod(period), adminDb().collection("schedule_shifts").get(), getGrowthPct(period)]);
-  const shifts: Shift[] = snapshot.docs.map(doc => doc.data()).filter(d => d.assignment && isWorkingAssignment(d.assignment as ShiftAssignment) && d.staffCode && d.workDate && d.branch).map(d => ({ staffCode: String(d.staffCode), workDate: String(d.workDate), branch: String(d.branch) }));
+  const shifts: Shift[] = snapshot.docs.map(doc => doc.data()).filter(d => d.assignment && isWorkingAssignment(d.assignment as ShiftAssignment) && d.staffCode && !isReserveStaff(d.staffCode) && d.workDate && d.branch).map(d => ({ staffCode: String(d.staffCode), workDate: String(d.workDate), branch: String(d.branch) }));
   const result = salesTargets(shifts, rows, period, growthPct);
   const sales: Record<string, number> = {}; let unnamed = 0, openPrice = 0, storeRevenue = 0;
   for (const row of rows) if (row.workDate.startsWith(period)) { openPrice += row.openPrice || 0; storeRevenue += row.storeRevenue || 0; if (row.staffCode) sales[row.staffCode] = (sales[row.staffCode] || 0) + row.amount; else unnamed += row.amount; }

@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   auditPlan,
+  isReserveStaff,
   summariseStaff,
   type PlanCell,
   type ShiftAssignment,
@@ -55,11 +57,6 @@ export type PlannerBranch = { key: string; label: string; shortName: string; tag
 
 /** หนึ่งช่องในตาราง = กะ + เวลาเข้า + สาขาที่เข้ากะวันนั้น (+ ชื่อ สำหรับแถวพนักงานสำรอง) */
 type CellValue = { assignment: ShiftAssignment; startTime?: string; branch?: string; reserveName?: string };
-
-/** แถวพนักงานสำรอง/ทดลองงาน — ชื่อใส่ได้เป็นรายวัน ไม่ผูกกับ staff-store จริง */
-function isReserveStaff(code: string): boolean {
-  return code.startsWith("reserve_");
-}
 
 // A single dropdown encodes shift + entry time so the owner picks in one click.
 // PLAN dropdown = the planned shift only. Leave/absent is what ACTUALLY happened on the
@@ -349,7 +346,8 @@ export function ShiftPlanner({
     [plans]
   );
 
-  const staffCodes = staff.map((entry) => entry.code);
+  const regularStaff = staff.filter((entry) => !isReserveStaff(entry.code));
+  const staffCodes = regularStaff.map((entry) => entry.code);
   /**
    * ตรวจจากแถวจริงทั้งหมด: `planCells` ยุบเหลือหนึ่งช่องต่อคน-วัน (ตารางมีช่องเดียว) ถ้าตรวจจาก
    * ก้อนนั้น การลงซ้อนสองสาขาจะหายไปก่อนถูกเตือน. แถวที่แก้ในจอนี้ทับของเดิมด้วยคีย์เดียวกัน.
@@ -375,14 +373,32 @@ export function ShiftPlanner({
     issues.filter((i) => i.kind === "branch_overlap" || i.kind === "branch_hop").map((i) => i.ref)
   );
 
+  // Name blur and shift selection can arrive together. Serialize writes per reserve slot.
+  const pending = useRef(new Map<string, Promise<void>>());
+  function saveCell(input: Parameters<typeof savePlanCell>[0]) {
+    if (!isReserveStaff(input.staffCode)) return savePlanCell(input);
+    const key = cellKey(input.workDate, input.staffCode);
+    const previous = pending.current.get(key) ?? Promise.resolve();
+    const next = previous.catch(() => undefined).then(() => savePlanCell(input)).finally(() => {
+      if (pending.current.get(key) === next) pending.current.delete(key);
+    });
+    pending.current.set(key, next);
+    return next;
+  }
+
   /** แก้ชื่อพนักงานสำรองของวันนั้น (เก็บไว้ในช่องเดิม ไม่กระทบกะที่เลือกไว้) */
   async function onReserveNameChange(workDate: string, staffCode: string, name: string) {
     const key = cellKey(workDate, staffCode);
     const previous = plans[key];
+    name = name.trim();
+    if (name === (previous?.reserveName ?? "")) return;
     const cellBranchKey = previous?.branch || branch;
-    setPlans((prev) => ({ ...prev, [key]: { assignment: previous?.assignment ?? "off", startTime: previous?.startTime, branch: cellBranchKey, reserveName: name } }));
+    // A shift change can fire in the same event cycle as the name blur.
+    flushSync(() => setPlans((prev) => ({
+      ...prev, [key]: { ...previous, assignment: previous?.assignment ?? "off", branch: cellBranchKey, reserveName: name }
+    })));
     try {
-      await savePlanCell({
+      await saveCell({
         branch: cellBranchKey,
         workDate,
         staffCode,
@@ -411,7 +427,7 @@ export function ShiftPlanner({
     setMovedKeys((prev) => new Set(prev).add(`${staffCode}__${workDate}`));
     setSavingKey(key);
     try {
-      await savePlanCell({
+      await saveCell({
         branch: cellBranchKey,
         workDate,
         staffCode,
@@ -421,7 +437,7 @@ export function ShiftPlanner({
         updatedBy: plannedBy
       });
       // ย้ายสาขา = ลบกะของสาขาเดิมทิ้ง ไม่งั้นค้างเป็น "ลงสองสาขาวันเดียว"
-      if (cell.assignment !== "off") await clearOtherBranchCells({ branch: cellBranchKey, workDate, staffCode });
+      if (!isReserveStaff(staffCode) && cell.assignment !== "off") await clearOtherBranchCells({ branch: cellBranchKey, workDate, staffCode });
     } catch {
       setError("บันทึกไม่สำเร็จ");
     } finally {
@@ -560,7 +576,7 @@ export function ShiftPlanner({
       for (const [key, cell] of Object.entries(plans)) {
         const [workDate, staffCode] = key.split("__");
         // แต่ละช่องบันทึกลงสาขาของช่องนั้นเอง — เดิมใช้สาขาที่จอเปิดอยู่ = ทุกคนถูกก๊อปไปอีกสาขา
-        jobs.push(savePlanCell({ branch: cell.branch || branch, workDate, staffCode, assignment: cell.assignment, startTime: cell.startTime, updatedBy: plannedBy }));
+        jobs.push(saveCell({ reserveName: cell.reserveName, branch: cell.branch || branch, workDate, staffCode, assignment: cell.assignment, startTime: cell.startTime, updatedBy: plannedBy }));
       }
       for (const [eventBranch, days] of Object.entries(eventsByBranch)) {
         for (const [workDate, day] of Object.entries(days)) {
@@ -633,7 +649,7 @@ export function ShiftPlanner({
     // จัดให้เฉพาะคนประจำสาขาที่กำลังดู (ดูรวม = ทุกคน) และลงกะที่สาขาประจำของแต่ละคน —
     // เดิมลงทุกคนไปสาขาเดียว ทำให้คนบางแคไปโผล่ตารางเสนาฯ ทั้งเดือน
     const homeOf = (code: string) => staff.find((s) => s.code === code)?.branch || branches[0]?.key || "bangkae";
-    const planStaff = view === "all" ? staff : staff.filter((s) => homeOf(s.code) === view);
+    const planStaff = view === "all" ? regularStaff : regularStaff.filter((s) => homeOf(s.code) === view);
     const scopeLabel = view === "all" ? "ทุกสาขา" : branches.find((b) => b.key === view)?.shortName ?? view;
     if (!window.confirm(`จัดกะอัตโนมัติทับแผนเดือน ${month} ของ${scopeLabel} (${planStaff.length} คน)? (ปรับเองทีหลังได้)`)) return;
     setAutoBusy(true);
@@ -747,7 +763,7 @@ export function ShiftPlanner({
           </span>
           <select value={swapTarget} onChange={(e) => setSwapTarget(e.target.value)}>
             <option value="">เลือกคน</option>
-            {staff.filter((s) => s.code !== swapCell.staffCode).map((s) => (
+            {regularStaff.filter((s) => s.code !== swapCell.staffCode).map((s) => (
               <option key={s.code} value={s.code}>{s.displayName}</option>
             ))}
           </select>
@@ -904,7 +920,7 @@ export function ShiftPlanner({
         <section className="shift-auto">
           <p className="shift-auto__title">จัดกะอัตโนมัติเดือน {month} — ตั้งวันหยุดประจำ + กะเริ่ม แล้วกดจัดให้ทีเดียว (ปรับเองทีหลังได้)</p>
           <div className="shift-auto__grid">
-            {staff.map((s) => (
+            {regularStaff.map((s) => (
               <div key={s.code} className="shift-auto__row">
                 <span className="shift-auto__name">{s.displayName}</span>
                 <div className="shift-auto__days">
@@ -1037,7 +1053,7 @@ export function ShiftPlanner({
                         <span className="shift-planner__staff-chip" style={{ borderColor: color, background: "#fff" }}>
                           <span className="shift-planner__staff-dot" style={{ background: color }} />
                           <span className="shift-planner__staff-name" style={{ color }}>{entry.displayName}</span>
-                          <span className="shift-planner__staff-type">{entry.employmentType === "full_time" ? "Full" : "Part"}</span>
+                          <span className="shift-planner__staff-type">{isReserveStaff(entry.code) ? "" : entry.employmentType === "full_time" ? "Full" : "Part"}</span>
                         </span>
                       </span>
                     </th>
@@ -1060,7 +1076,7 @@ export function ShiftPlanner({
                           className={`shift-planner__cell${conflicted ? " shift-planner__cell--conflict" : ""}`}
                           style={{ background: working ? `${tone}18` : undefined }}
                         >
-                          {working && viewBranches.length > 1 ? (
+                          {working && !isReserveStaff(entry.code) && viewBranches.length > 1 ? (
                             <span className="shift-planner__branch-tag" style={{ background: tone }}>
                               {cellBranch?.tag ?? cellBranchKey.slice(0, 2)}
                             </span>
@@ -1071,9 +1087,11 @@ export function ShiftPlanner({
                               type="text"
                               className="shift-planner__reserve-name"
                               placeholder="ชื่อวันนี้"
+                              maxLength={80}
+                              onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
                               defaultValue={cell?.reserveName ?? ""}
                               onBlur={(e) => onReserveNameChange(date, entry.code, e.target.value)}
-                              aria-label={`ชื่อพนักงานสำรองวันที่ ${date}`}
+                              aria-label={`ชื่อ${entry.displayName} วันที่ ${date}`}
                             />
                           ) : null}
                           <select
@@ -1100,6 +1118,7 @@ export function ShiftPlanner({
                               </optgroup>
                             ))}
                           </select>
+                          {!isReserveStaff(entry.code) && <>
                           {actual?.swappedTo ? (
                             <span className="shift-planner__actual shift-planner__actual--swap" title={actual.swapNote ? `เพราะ ${actual.swapNote}` : "สลับกะ"}>
                               ⇄ {staff.find((s) => s.code === actual.swappedTo)?.displayName ?? actual.swappedTo}
@@ -1123,6 +1142,7 @@ export function ShiftPlanner({
                             </select>
                             <button type="button" className="shift-planner__swap-btn" title="สลับกะให้คนอื่น" onClick={() => { setSwapCell({ date, staffCode: entry.code }); setSwapTarget(""); setSwapNote(""); }}>⇄</button>
                           </div>
+                          </>}
                         </td>
                       );
                     })}
