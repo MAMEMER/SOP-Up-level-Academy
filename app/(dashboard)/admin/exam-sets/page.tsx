@@ -6,7 +6,7 @@ import { displayNameFor, employeeDirectory } from "../../../../lib/employee-dire
 import { fetchQuestions } from "../../../../lib/exam-bank-store.ts";
 import {
   ATTEMPT_STATE_LABEL,
-  history, questionCount, pickQuestions,
+  history, setAvailability, pickQuestions,
   attemptState,
   newSetId,
   parsePassRules,
@@ -146,6 +146,7 @@ export default async function ExamSetsPage() {
         <p className="eyebrow">ชุดที่สร้างแล้ว</p>
         {sets.length === 0 ? <div className="staff-eval__card"><p className="staff-eval__muted">ยังไม่มีชุดข้อสอบ</p></div> : null}
         {sets.map((s) => {
+          const { count: available, short } = setAvailability(s, bank);
           const people = s.assignAll ? staff : staff.filter((p) => s.assignees.includes(p.code));
           const rows = people.map((p) => ({ ...p, state: attemptState(s, history(attempts, s.id, p.code)[0] || null, now) }));
           const count = (st: AttemptState) => rows.filter((r) => r.state === st).length;
@@ -155,11 +156,12 @@ export default async function ExamSetsPage() {
                 <div className="exam-sets__head-text">
                   <b className="exam-sets__title">{s.title}</b>
                   <span className="staff-eval__muted">
-                    {questionCount(s)} ข้อ · {s.durationMin} นาที · {thaiDateTime(s.openFrom)} – {thaiDateTime(s.openUntil)}
+                    {available} ข้อ · {s.durationMin} นาที · {thaiDateTime(s.openFrom)} – {thaiDateTime(s.openUntil)}
                   </span>
                 </div>
                 <span className={`staff-eval__st${s.status === "open" ? " staff-eval__st--ok" : ""}`}>{s.status === "open" ? "เปิดอยู่" : "ปิดแล้ว"}</span>
               </div>
+              {short.map(message => <p key={message} className="exam-take__notice">{message}</p>)}
               <div className="exam-bank__stats">
                 {(Object.keys(ATTEMPT_STATE_LABEL) as AttemptState[]).map((st) => <span key={st}>{ATTEMPT_STATE_LABEL[st]} {count(st)}</span>)}
               </div>

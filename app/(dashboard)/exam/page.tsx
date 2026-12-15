@@ -18,7 +18,7 @@ import {
   sanitizePatch,
   answeredCount, monthlyThreshold,
   setIsOpen,
-  drawAttempt, forAttempt, staffAnswers, startBlock, history, bestAttempt, questionCount, isSubmitted,
+  drawAttempt, forAttempt, staffAnswers, startBlock, history, bestAttempt, setAvailability, isSubmitted,
   toStaffQuestions,
   totals,
   type ExamAttempt,
@@ -256,6 +256,8 @@ export default async function ExamPage({ searchParams }: PageProps) {
     if (!attempt) {
       const last = rows[0];
       const running = last && !isSubmitted(last, now);
+      const total = running ? (last.questions ?? chosen.questions).length
+        : setAvailability(chosen, chosen.plan ? await fetchQuestions().catch(() => []) : []).count;
       const best = bestAttempt(chosen, rows, now);
       const counted = best ? examResult(chosen, best, rules) : null;
       const block = running ? "" : !setIsOpen(chosen, now) ? "ปิดรับสอบแล้ว" : startBlock(now, chosen.durationMin, shifts, last);
@@ -268,7 +270,7 @@ export default async function ExamPage({ searchParams }: PageProps) {
             setId={chosen.id}
             title={chosen.title}
             durationMin={chosen.durationMin}
-            total={questionCount(chosen)}
+            total={total}
             openUntil={thaiDateTime(chosen.openUntil)}
             canStart={!block} block={block}
             readOnly={readOnly}
@@ -323,6 +325,7 @@ export default async function ExamPage({ searchParams }: PageProps) {
   }
 
   const visible = mine.filter((s) => attempts.some(a => a.setId === s.id) || setIsOpen(s, now));
+  const bank = visible.some(s => s.plan) ? await fetchQuestions().catch(() => []) : [];
   return (
     <main className="page staff-eval exam-take">
       <Link href="/" className="back-link">← กลับหน้าหลัก</Link>
@@ -338,6 +341,7 @@ export default async function ExamPage({ searchParams }: PageProps) {
             const best = bestAttempt(s, rows, now);
             const block = !setIsOpen(s, now) ? "ปิดรับสอบแล้ว" : startBlock(now, s.durationMin, shifts, a);
             const state = attemptState(s, a, now);
+            const total = state === "in_progress" ? (a.questions ?? s.questions).length : setAvailability(s, bank).count;
             const label = ATTEMPT_STATE_LABEL[state];
             const t = best ? totals(s, best) : null;
             return (
@@ -346,7 +350,7 @@ export default async function ExamPage({ searchParams }: PageProps) {
                 <span className="exam-take__item-body">
                   <b className="exam-take__item-title">{s.title}</b>
                   <span className="staff-eval__muted">
-                    {s.durationMin} นาที · {questionCount(s)} ข้อ · ปิด {thaiDateTime(s.openUntil)}
+                    {s.durationMin} นาที · {total} ข้อ · ปิด {thaiDateTime(s.openUntil)}
                   </span>
                   <span>{state === "in_progress" ? "ทำต่อ" : block || (a ? "สอบอีกครั้งได้" : "เริ่มสอบได้")}</span>
                   {t && <span>คะแนนดีที่สุด {t.percent}%</span>}

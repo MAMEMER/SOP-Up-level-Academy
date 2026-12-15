@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { generatePool } from "../lib/exam-pool-ai.ts";
 import { lintPool, type ChoicePool, type ExamQuestion } from "../lib/exam-bank.ts";
 import {
-  GRACE_MS, drawAttempt, startBlock, bestAttempt, staffAnswers,
+  GRACE_MS, savedPassRules, setAvailability, drawAttempt, startBlock, bestAttempt, staffAnswers,
   defaultPassRules, examResult, parsePassRules, scoreByCategory,
   attemptId,
   mergeAnswers,
@@ -564,4 +564,36 @@ test("generate and check, then top up once, checking new items against retained 
   assert.deepEqual(pool.removed?.wrong, ["ลวง0", "ลวง1", "ลวง2", "เติมอีก"]);
   assert.deepEqual(lintPool(pool), []);
   await assert.rejects(generatePool(bank[0], "admin", async () => entries));
+});
+
+test("fixed sets preserve flagged choices and answer indices while random sets exclude them", () => {
+  for (const text of ["ถูกเฉพาะข้อ ก.", "ทั้ง ก และ ค", "ถูกทุกข้อ"]) {
+    const bad = { ...bank[0], choices: ["a", "b", text, "d"], answer: 2 };
+    const fixed = { questions: [snapshotQuestion(bad)] };
+    const random = { questions: [], plan: [{ cat: bad.cat, mc: 2, essay: 0 }] };
+    const pool = [bad, bank[1]];
+    const { count, short } = setAvailability(random, pool);
+    assert.equal(count, 1);
+    assert.match(short[0], /หมวด งานพื้นฐาน มีข้อพอใช้แค่ 1 ข้อ/);
+    assert.deepEqual(setAvailability(fixed, []), { count: 1, short: [] });
+    for (let i = 0; i < 10; i++) {
+      assert.deepEqual(drawAttempt(fixed, [], String(i)), fixed.questions);
+      const drawn = drawAttempt(random, pool, String(i))!;
+      assert.equal(drawn.length, count);
+      assert.equal(drawn[0].qid, bank[1].id);
+    }
+  }
+});
+
+test("saved rules tolerate retired and missing categories without weakening save validation", t => {
+  const log = t.mock.method(console, "error", () => {});
+  const defaults = defaultPassRules();
+  const kept = { minPercent: 95, critical: true };
+  const saved = { minPercent: 83, categories: { งานพื้นฐาน: kept, retired: kept } };
+  assert.equal(parsePassRules(saved), null);
+  assert.deepEqual(savedPassRules(saved), {
+    ...defaults, minPercent: 83, categories: { ...defaults.categories, งานพื้นฐาน: kept }
+  });
+  assert.equal(log.mock.callCount(), 1);
+  assert.deepEqual(savedPassRules({ minPercent: -1 }), defaults);
 });

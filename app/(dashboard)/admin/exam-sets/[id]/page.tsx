@@ -6,7 +6,7 @@ import { canWrite, requireUser } from "../../../../../lib/auth.ts";
 import { displayNameFor, employeeDirectory } from "../../../../../lib/employee-directory.ts";
 import {
   ATTEMPT_STATE_LABEL,
-  history, bestAttempt, questionCount, forAttempt,
+  history, bestAttempt, setAvailability, forAttempt,
   attemptState,
   examResult, monthlyThreshold,
   isGraded,
@@ -17,6 +17,8 @@ import {
   type ExamAttempt,
   type SetQuestion
 } from "../../../../../lib/exam-run.ts";
+import { lintQuestion } from "../../../../../lib/exam-bank.ts";
+import { fetchQuestions } from "../../../../../lib/exam-bank-store.ts";
 import { fetchPassRules, fetchAttempt, fetchAttempts, fetchSet, mutateAttempt, saveSet } from "../../../../../lib/exam-run-store.ts";
 import { ExamGrader } from "../../../../../components/ExamGrader.tsx";
 
@@ -135,7 +137,12 @@ export default async function ExamSetDetailPage({ params, searchParams }: PagePr
   const sp = searchParams ? await searchParams : {};
   const set = await fetchSet(id).catch(() => null);
   if (!set) notFound();
-  const [attempts, rules] = await Promise.all([fetchAttempts({ setId: set.id }).catch(() => []), fetchPassRules()]);
+  const [attempts, rules, bank] = await Promise.all([
+    fetchAttempts({ setId: set.id }).catch(() => []),
+    fetchPassRules(),
+    set.plan ? fetchQuestions().catch(() => []) : []
+  ]);
+  const { count, short } = setAvailability(set, bank);
 
   const now = Date.now();
   const writable = canWrite(user);
@@ -173,12 +180,18 @@ export default async function ExamSetDetailPage({ params, searchParams }: PagePr
           <p className="eyebrow">ตรวจข้อสอบออนไลน์</p>
           <h2>{set.title}</h2>
           <p>
-            {questionCount(set)} ข้อ · {set.durationMin} นาที · เริ่มได้ {thaiDateTime(set.openFrom)} – {thaiDateTime(set.openUntil)} · สร้างโดย {set.createdBy}
+            {count} ข้อ · {set.durationMin} นาที · เริ่มได้ {thaiDateTime(set.openFrom)} – {thaiDateTime(set.openUntil)} · สร้างโดย {set.createdBy}
           </p>
         </div>
       </section>
 
       <div className="staff-eval__card">
+        {short.map(message => <p key={message} className="exam-take__notice">{message}</p>)}
+        {!set.plan && set.questions.map((q, i) => lintQuestion(q).length > 0 && (
+          <p key={q.qid} className="exam-bank__text">
+            <span className="exam-bank__pill exam-bank__pill--drop">ต้องแก้</span> ข้อ {i + 1} · {q.text}
+          </p>
+        ))}
         <div className="exam-bank__stats">
           <span>{set.status === "open" ? "เปิดอยู่" : "ปิดแล้ว"}</span>
           <span>เห็นคะแนนทันทีหลังส่ง</span>

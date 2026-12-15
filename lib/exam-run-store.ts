@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Query } from "firebase-admin/firestore";
 import { adminDb, hasAdminCredentials } from "./firebase-admin.ts";
-import { isGraded, isExpired, monthlyThreshold, defaultPassRules, parsePassRules, type ExamPassRules } from "./exam-run.ts";
+import { isGraded, isExpired, monthlyThreshold, defaultPassRules, savedPassRules, type ExamPassRules } from "./exam-run.ts";
 import type { ExamAttempt, ExamSet } from "./exam-run.ts";
 
 // ข้อสอบออนไลน์ — ชุดข้อสอบ (sop_exam_sets) + การทำข้อสอบของแต่ละคน (sop_exam_attempts, รอบแรกใช้ id เดิม รอบถัดไปต่อท้ายด้วยเลขรอบ).
@@ -49,13 +49,15 @@ const clean = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const rulesDoc = () => adminDb().collection("sop_exam_config").doc("pass_rules");
 
 export async function fetchPassRules(): Promise<ExamPassRules> {
-  const mode = storageMode();
-  const raw = mode === "firestore" ? (await rulesDoc().get()).data()
-    : mode === "local-file" ? (await readLocal()).rules : undefined;
-  if (!raw) return defaultPassRules();
-  const rules = parsePassRules(raw);
-  if (!rules) throw new Error("invalid_exam_pass_rules");
-  return rules;
+  try {
+    const mode = storageMode();
+    const raw = mode === "firestore" ? (await rulesDoc().get()).data()
+      : mode === "local-file" ? (await readLocal()).rules : undefined;
+    return savedPassRules(raw);
+  } catch (error) {
+    console.error("exam_pass_rules_read_failed", error);
+    return defaultPassRules();
+  }
 }
 
 export async function savePassRules(rules: ExamPassRules) {

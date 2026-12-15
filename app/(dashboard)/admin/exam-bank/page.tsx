@@ -223,8 +223,12 @@ async function rewriteAction(id: string, version: string): Promise<BankResult> {
     ...result.body, id: newQuestionId(), rewriteOf: id, status: "review", seq: Date.now(),
     note: "", by: who.by, updatedAt: new Date().toISOString()
   };
-  await saveQuestion(question);
-  return { ok: true, question };
+  try {
+    await saveQuestion(question);
+    return { ok: true, question };
+  } catch {
+    return { ok: false, error: "บันทึกข้อที่เขียนใหม่ไม่สำเร็จ ลองอีกครั้ง" };
+  }
 }
 
 async function generateQuestion(key: string, kind: AiKind, base: QuestionBody, hint: string, retry = true): Promise<AiResult> {

@@ -150,9 +150,9 @@ export function pickQuestions(bank: ExamQuestion[], plan: PickPlan, seed: string
     for (const type of ["mc", "essay", "chain"] as const) {
       const want = Math.max(0, Math.floor(Number(row[type]) || 0));
       if (!want) continue;
-      const pool = bank.filter((q) => usable(q) && q.cat === row.cat && q.type === type);
+      const pool = bank.filter((q) => q.cat === row.cat && q.type === type && usable(q));
       const got = shuffle(pool, `${seed}:${row.cat}:${type}`).slice(0, want);
-      if (got.length < want) short.push(`${row.cat} ${questionLabel[type]} มี ${pool.length} ข้อ (ขอ ${want})`);
+      if (got.length < want) short.push(`หมวด ${row.cat} มีข้อพอใช้แค่ ${pool.length} ข้อ (${questionLabel[type]} ต้องการ ${want} ข้อ)`);
       picked.push(...got);
     }
   }
@@ -458,6 +458,25 @@ export function parsePassRules(input: unknown): ExamPassRules | null {
   return rules;
 }
 
+// Keep writes strict, but tolerate categories added or retired since the last save.
+export function savedPassRules(input: unknown): ExamPassRules {
+  if (input == null) return defaultPassRules();
+  const saved = input as Partial<ExamPassRules>;
+  const defaults = defaultPassRules();
+  const categories = { ...defaults.categories };
+  const unknown = Object.keys(saved.categories ?? {}).filter(cat => !Object.hasOwn(defaults.categories, cat));
+  const missing = EXAM_CATS.filter(cat => !saved.categories?.[cat]);
+  if (unknown.length || missing.length) console.error("exam_pass_categories_changed", { unknown, missing });
+  for (const cat of EXAM_CATS) {
+    const rule = saved.categories?.[cat];
+    if (rule) categories[cat] = rule;
+  }
+  const parsed = parsePassRules({ ...saved, categories });
+  if (parsed) return parsed;
+  console.error("invalid_exam_pass_rules");
+  return defaults;
+}
+
 type ScoredAttempt = Pick<ExamAttempt, "answers" | "grades" | "questions" | "threshold">;
 
 function categoryTotals(set: Pick<ExamSet, "questions">, attempt: ScoredAttempt) {
@@ -588,7 +607,12 @@ export function parseGradeReply(reply: string, max = ESSAY_MAX): { ok: true; sco
 }
 
 const planCount = (plan: PickPlan) => plan.reduce((n, r) => n + r.mc + r.essay + (r.chain ?? 0), 0);
-export const questionCount = (set: ExamSet) => set.plan ? planCount(set.plan) : set.questions.length;
+export function setAvailability(set: Pick<ExamSet, "questions" | "plan">, bank: ExamQuestion[]) {
+  if (!set.plan) return { count: set.questions.length, short: [] };
+  // The seed affects which questions are picked, never the number available.
+  const { picked, short } = pickQuestions(bank, set.plan, "preview");
+  return { count: picked.length, short };
+}
 
 function drawPoolItems(p: PoolItems, seed: string) {
   const random = seededRandom(seed);
@@ -624,7 +648,7 @@ export function drawAttempt(set: Pick<ExamSet, "questions" | "plan">, bank: Exam
   }) : set.questions;
   if (!pool.length) return null;
   return shuffle(pool, seed).map(q => {
-    if (q.type === "essay") return q;
+    if (q.type === "essay" || lintQuestion(q).length) return q;
     const indices = shuffle(q.choices.map((_, i) => i), `${seed}:choices:${q.qid}`);
     return { ...q, choices: indices.map(i => q.choices[i]), answer: indices.indexOf(q.answer) };
   });
