@@ -332,6 +332,10 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
                 pool={x.pool} draftKey={`pool:${x.id}:${x.updatedAt}`} canSave={canSave} busy={bulk || !!busy[x.id]}
                 submit={action => run(x.id, () => poolAction(x.id, x.updatedAt, action), action === "active" ? "เปิดใช้แล้ว" : "บันทึกแล้ว · รออนุมัติ")}
               />}
+              {x.suggestedRubric && <details className="exam-variants">
+                <summary>เกณฑ์ที่เสนอให้ตรวจ (ยังไม่ใช้ให้คะแนน)</summary>
+                <ul>{x.suggestedRubric.rubric.map((line, i) => <li key={i}>{line}</li>)}</ul>
+              </details>}
               {!!x.variants?.length && <details className="exam-variants">
                 <summary>คำถามแบบอื่น ({x.variants.length})</summary>
                 {x.variants.map((v, index) => <section key={v.text}>

@@ -15,7 +15,8 @@ import {
   type ExamQuestion,
   type QuestionBody
 } from "../../../../lib/exam-bank.ts";
-import { fetchQuestion, fetchQuestions, importSeed, saveQuestion } from "../../../../lib/exam-bank-store.ts";
+import { ExamImport } from "../../../../components/ExamImport.tsx";
+import { importReviewed, fetchQuestion, fetchQuestions, importSeed, saveQuestion } from "../../../../lib/exam-bank-store.ts";
 import { ExamBank } from "../../../../components/ExamBank.tsx";
 
 // คลังข้อสอบพนักงาน — แชมป์กับเนมแก้ร่วมกัน. เห็นเฉพาะแอดมิน. ไม่ผูก KPI / เงินเดือน.
@@ -30,6 +31,18 @@ async function editor(): Promise<Editor> {
   if (user.role !== "admin") return { ok: false, error: "เฉพาะแอดมิน" };
   if (!canWrite(user)) return { ok: false, error: "กำลังดูในมุมคนอื่น บันทึกไม่ได้" };
   return { ok: true, by: user.actualName || user.actualEmail || "แอดมิน" };
+}
+
+async function reviewedAction(token?: string) {
+  "use server";
+  const who = await editor();
+  if (!who.ok) return { error: who.error };
+  try {
+    return await importReviewed(who.by, token);
+  } catch (error) {
+    console.error("exam import", error);
+    return { error: "ดำเนินการไม่สำเร็จ กรุณาตรวจยอดอีกครั้ง" };
+  }
 }
 
 async function saveAction(id: string | null, payload: string): Promise<BankResult> {
@@ -286,6 +299,7 @@ export default async function ExamBankPage() {
           <p>แก้ข้อสอบร่วมกันได้ ทุกการแก้บันทึกเข้าระบบทันที · พิมพ์แก้เอง หรือให้ AI ช่วยเขียนให้อ่านง่าย ปรับช้อยส์ ทำข้อใหม่ · แบบอื่นที่ AI ตรวจผ่านจะบันทึกทันที</p>
         </div>
       </section>
+      {canWrite(user) && <ExamImport run={reviewedAction} />}
       <ExamBank
         initial={questions}
         canSave={canWrite(user)}
