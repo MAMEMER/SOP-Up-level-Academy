@@ -14,6 +14,24 @@ import { isPeriod } from "../../../lib/peer-review.ts";
 import { monthlyKpiV2 } from "../../../lib/kpi-v2-data.ts";
 import { loadTodaySalesGoal } from "../../../lib/kpi-v2-person-server.ts";
 import { groupLabels, missingLabels } from "../../../lib/kpi-v2-score.ts";
+import { fetchMistakes } from "../../../lib/kpi-v2-store.ts";
+import { staffBaseScoreBreakdown } from "../../../lib/staff-base-score.ts";
+import { currentReviewPeriod, getPerformanceScoreRows } from "../../../lib/performance-score-data.ts";
+import { fetchChecklistKpiInput } from "../../../lib/checklist-kpi.ts";
+import { fetchAttendanceSource } from "../../../lib/planner-kpi.ts";
+import { fetchPerformanceDailyStore } from "../../../lib/performance-daily-store.ts";
+import { workBranchFor } from "../../../lib/delivery-tasks-server.ts";
+import { StaffScoreCard } from "../../../components/StaffScoreCard.tsx";
+import type { EmployeePerformanceScore } from "../../../lib/performance-score.ts";
+
+function thaiAttendanceDetail(reason: string, detail: string) {
+  if (!reason.startsWith("late_")) return detail;
+  const date = detail.match(/\d{4}-\d{2}-\d{2}/)?.[0] || "";
+  const minutes = detail.match(/late (\d+) minutes/i)?.[1];
+  if (reason === "late_within_10_minutes") return `มาสาย ${minutes || ""} นาที${date ? ` · ${date}` : ""}`;
+  if (reason === "late_over_10_minutes") return `มาสายเกิน 10 นาที${minutes ? ` (${minutes} นาที)` : ""}${date ? ` · ${date}` : ""}`;
+  return `ไม่ลงเวลา หรือมาสายเกิน 30 นาที${date ? ` · ${date}` : ""}`;
+}
 
 export const dynamic = "force-dynamic";
 export default async function MyKpi({ searchParams }: { searchParams?: Promise<{ period?: string }> }) {
@@ -27,6 +45,28 @@ export default async function MyKpi({ searchParams }: { searchParams?: Promise<{
   const code = employeeCodeForEmail(user.email);
   const rows = code ? await monthlyKpiV2(period) : [];
   const row = rows.find(r => r.person.code === code);
+  const mistakes = code ? await fetchMistakes(code).catch(() => []) : [];
+  const baseScore = code ? staffBaseScoreBreakdown(mistakes, code, period) : null;
+  const workDate = formatWorkDate();
+  let legacyScore: EmployeePerformanceScore | null = null;
+  if (code && period === workDate.slice(0, 7)) {
+    const performancePeriod = currentReviewPeriod();
+    const branch = await workBranchFor(code, workDate);
+    const [dailyStore, attendance, checklist] = await Promise.all([
+      fetchPerformanceDailyStore(),
+      fetchAttendanceSource(branch),
+      fetchChecklistKpiInput(branch, performancePeriod.startDate, performancePeriod.endDate)
+    ]);
+    legacyScore = getPerformanceScoreRows(performancePeriod.id, dailyStore, attendance, checklist.submittedDays, checklist.lateSubmissions)
+      .find(item => item.employeeName === code) || null;
+  }
+  const safeLegacyScore = legacyScore ? {
+    ...legacyScore,
+    deductions: legacyScore.deductions.map(deduction => ({
+      ...deduction,
+      detail: thaiAttendanceDetail(deduction.reason, deduction.detail || deduction.reason)
+    }))
+  } : null;
   const today = code ? await loadTodaySalesGoal(code, formatWorkDate()).catch(() => null) : null;
   return <main className="page skill-review peer-review">
     <Link href="/my-view" className="back-link">← กลับหน้างานของฉัน</Link>
@@ -47,5 +87,20 @@ export default async function MyKpi({ searchParams }: { searchParams?: Promise<{
       {row.capped && <p>ติดเพดาน: ร้านยังไม่ถึง 90% ของเป้า</p>}
       {row.missing.length > 0 && <p>ยังไม่มีข้อมูล: {row.missing.map(part => missingLabels[part]).join(", ")}</p>}
       <Link href="/mistakes">ดูบันทึกความผิดและโต้แย้ง</Link></section> : <p>ยังไม่พบข้อมูลพนักงานสำหรับบัญชีนี้</p>}
+    {baseScore && <section className="staff-score staff-base-score" aria-label="คะแนนพื้นฐานของฉัน">
+      <div className="staff-score-head"><div><p className="eyebrow">คะแนนพื้นฐาน</p><h3>คะแนนพื้นฐานของฉัน</h3></div></div>
+      <div className="staff-score-categories">
+        {baseScore.groups.map(group => <span key={group.group}>{group.group === "1.1" ? "1.1 งานหน้าร้าน" : "2.1 Stock/คลัง"}<strong>{group.intentional ? `0/100 · จงใจ: กลุ่มนี้เหลือ 0 · ${group.records} รายการ` : `${group.score}/100 · หัก ${group.deducted} · ${group.records} รายการ`}</strong></span>)}
+      </div>
+      <div className="staff-score-deductions"><p className="eyebrow">ประวัติรายการหักคะแนน · {period}</p>
+        {baseScore.history.length ? <ul>{baseScore.history.map(item => <li key={item.id}>
+          <span className="staff-deduction-cat">{item.taskCode} {item.taskName}</span>
+          <span className="staff-deduction-detail">{item.date} · {item.level} · {item.firstUnintentional ? "ไม่หักคะแนน (สอนงาน)" : item.points === null ? "กลุ่มนี้เหลือ 0" : item.status === "voided" ? "ยกเลิกแล้ว · ไม่หักคะแนน" : `หัก ${item.points} คะแนน`} · {item.status === "voided" ? "ยกเลิก" : item.status === "appealed" ? "กำลังโต้แย้ง" : item.status === "decided" ? "ตัดสินแล้ว" : "บันทึกแล้ว"}</span>
+          <Link className="staff-base-score-link" href="/mistakes">ดู/โต้แย้ง</Link>
+        </li>)}</ul> : <p className="staff-score-clear">ไม่มีรายการหักคะแนนในเดือนนี้</p>}
+      </div>
+      <p className="staff-base-score-note">คะแนนพื้นฐานคำนวณจากงานหน้าร้านและ Stock/คลัง · ไม่รวมคะแนนเข้างานและผลงานเดิม</p>
+    </section>}
+    {safeLegacyScore && <StaffScoreCard row={safeLegacyScore} periodLabel={currentReviewPeriod().label} />}
   </main>;
 }
