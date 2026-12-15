@@ -142,6 +142,8 @@ export async function POST(request: Request) {
           staffCode,
           assignment,
           ...(str(body.startTime) ? { startTime: str(body.startTime) } : {}),
+          // ชื่อพนักงานสำรอง/ทดลองงานรายวัน — คนละชื่อได้ทุกวัน เพราะยังไม่มีในระบบพนักงานจริง
+          ...(str(body.reserveName) ? { reserveName: str(body.reserveName) } : {}),
           updatedAt: nowIso,
           updatedBy
         };

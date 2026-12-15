@@ -53,8 +53,13 @@ type StaffEntry = {
 
 export type PlannerBranch = { key: string; label: string; shortName: string; tag: string; color: string };
 
-/** หนึ่งช่องในตาราง = กะ + เวลาเข้า + สาขาที่เข้ากะวันนั้น */
-type CellValue = { assignment: ShiftAssignment; startTime?: string; branch?: string };
+/** หนึ่งช่องในตาราง = กะ + เวลาเข้า + สาขาที่เข้ากะวันนั้น (+ ชื่อ สำหรับแถวพนักงานสำรอง) */
+type CellValue = { assignment: ShiftAssignment; startTime?: string; branch?: string; reserveName?: string };
+
+/** แถวพนักงานสำรอง/ทดลองงาน — ชื่อใส่ได้เป็นรายวัน ไม่ผูกกับ staff-store จริง */
+function isReserveStaff(code: string): boolean {
+  return code.startsWith("reserve_");
+}
 
 // A single dropdown encodes shift + entry time so the owner picks in one click.
 // PLAN dropdown = the planned shift only. Leave/absent is what ACTUALLY happened on the
@@ -260,7 +265,7 @@ export function ShiftPlanner({
             if (existingWorking && !working) continue;
             if (existingWorking === working && (plan.updatedAt ?? "") <= (planStamp[key] ?? "")) continue;
           }
-          planMap[key] = { assignment: plan.assignment, startTime: plan.startTime, branch: plan.branch };
+          planMap[key] = { assignment: plan.assignment, startTime: plan.startTime, branch: plan.branch, reserveName: plan.reserveName };
           planStamp[key] = plan.updatedAt ?? "";
         }
         const eventMap: Record<string, Record<string, { title: string; activities: DayActivity[] }>> = {};
@@ -370,6 +375,27 @@ export function ShiftPlanner({
     issues.filter((i) => i.kind === "branch_overlap" || i.kind === "branch_hop").map((i) => i.ref)
   );
 
+  /** แก้ชื่อพนักงานสำรองของวันนั้น (เก็บไว้ในช่องเดิม ไม่กระทบกะที่เลือกไว้) */
+  async function onReserveNameChange(workDate: string, staffCode: string, name: string) {
+    const key = cellKey(workDate, staffCode);
+    const previous = plans[key];
+    const cellBranchKey = previous?.branch || branch;
+    setPlans((prev) => ({ ...prev, [key]: { assignment: previous?.assignment ?? "off", startTime: previous?.startTime, branch: cellBranchKey, reserveName: name } }));
+    try {
+      await savePlanCell({
+        branch: cellBranchKey,
+        workDate,
+        staffCode,
+        assignment: previous?.assignment ?? "off",
+        startTime: previous?.startTime,
+        reserveName: name,
+        updatedBy: plannedBy
+      });
+    } catch {
+      setError("บันทึกชื่อไม่สำเร็จ");
+    }
+  }
+
   /** สาขาของช่องคน-วัน (ตามกะที่ลงไว้) — ACTUAL/ลา/สลับกะ ต้องลงสาขาเดียวกับกะ ไม่ใช่สาขาที่จอเปิดอยู่ */
   function branchOfCell(workDate: string, staffCode: string): string {
     return plans[cellKey(workDate, staffCode)]?.branch || branch;
@@ -381,7 +407,7 @@ export function ShiftPlanner({
     const cell = valueToCell(rawValue);
     // OFF ไม่มีสาขาของตัวเอง — ใช้สาขาเดิมของช่องนั้น เพื่อให้ลบถูก doc
     const cellBranchKey = cell.branch || previous?.branch || branch;
-    setPlans((prev) => ({ ...prev, [key]: { ...cell, branch: cellBranchKey } }));
+    setPlans((prev) => ({ ...prev, [key]: { ...cell, branch: cellBranchKey, reserveName: previous?.reserveName } }));
     setMovedKeys((prev) => new Set(prev).add(`${staffCode}__${workDate}`));
     setSavingKey(key);
     try {
@@ -391,6 +417,7 @@ export function ShiftPlanner({
         staffCode,
         assignment: cell.assignment,
         startTime: cell.startTime,
+        reserveName: previous?.reserveName,
         updatedBy: plannedBy
       });
       // ย้ายสาขา = ลบกะของสาขาเดิมทิ้ง ไม่งั้นค้างเป็น "ลงสองสาขาวันเดียว"
@@ -1037,6 +1064,17 @@ export function ShiftPlanner({
                             <span className="shift-planner__branch-tag" style={{ background: tone }}>
                               {cellBranch?.tag ?? cellBranchKey.slice(0, 2)}
                             </span>
+                          ) : null}
+                          {isReserveStaff(entry.code) ? (
+                            <input
+                              key={`${key}-${cell?.reserveName ?? ""}`}
+                              type="text"
+                              className="shift-planner__reserve-name"
+                              placeholder="ชื่อวันนี้"
+                              defaultValue={cell?.reserveName ?? ""}
+                              onBlur={(e) => onReserveNameChange(date, entry.code, e.target.value)}
+                              aria-label={`ชื่อพนักงานสำรองวันที่ ${date}`}
+                            />
                           ) : null}
                           <select
                             value={value}
