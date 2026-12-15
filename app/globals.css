@@ -10521,6 +10521,7 @@ a.peer-review__tr:hover,
 .pool-filters [aria-pressed=true] { color: var(--se-ok); background: var(--se-ok-soft); }
 @media (min-width: 1000px) {
   .pool-lists { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .shift-planner__cell .shift-planner__reserve-name {
   display: block;
   box-sizing: border-box;
