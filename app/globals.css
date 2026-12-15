@@ -10450,3 +10450,22 @@ a.peer-review__tr:hover,
 .qtext__lead { font-size: 0.9rem; font-weight: 600; color: var(--color-orange, #2f80ed); }
 .qtext__points { margin: 0; padding-left: 1.4rem; display: grid; gap: 0.3rem; font-weight: 400; }
 .qtext__points li { padding-left: 0.2rem; overflow-wrap: anywhere; }
+
+.shift-planner__cell .shift-planner__reserve-name {
+  display: block;
+  box-sizing: border-box;
+  width: 100px;
+  min-height: 44px;
+  margin: 0 auto 8px;
+  padding: 4px 6px;
+  font: inherit;
+  font-size: 16px;
+  text-overflow: ellipsis;
+  border: 1px solid var(--line, #ddd);
+  border-radius: 8px;
+}
+.shift-planner .shift-planner__grid .shift-planner__reserve-name + select {
+  min-height: 44px;
+  font-size: 16px;
+  width: 100px;
+}

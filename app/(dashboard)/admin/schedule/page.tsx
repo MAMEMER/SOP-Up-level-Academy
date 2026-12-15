@@ -25,6 +25,13 @@ export default async function AdminSchedulePage() {
       scoredByKpi: record.onRoster
     }));
 
+  // แถวพนักงานสำรอง — สำหรับคนทดลองงานที่ยังไม่ประจำ ใส่ชื่อเป็นรายวันได้ในตารางเลย
+  // ไม่ผูกกับระบบพนักงานจริง ไม่ถูกคิด KPI หรือเงินเดือน
+  const reserveStaff = [
+    { code: "reserve_1", displayName: "พนักงานสำรอง 1", employmentType: "part_time" as const, branch: branchConfigs[0]?.key ?? "bangkae", scoredByKpi: false },
+    { code: "reserve_2", displayName: "พนักงานสำรอง 2", employmentType: "part_time" as const, branch: branchConfigs[0]?.key ?? "bangkae", scoredByKpi: false }
+  ];
+
   const branches = branchConfigs.map((branch) => ({
     key: branch.key,
     label: branch.displayName,
@@ -46,7 +53,7 @@ export default async function AdminSchedulePage() {
           </p>
         </div>
       </section>
-      <ShiftPlanner staff={staff} plannedBy={user.email ?? user.name} branches={branches} />
+      <ShiftPlanner staff={[...staff, ...reserveStaff]} plannedBy={user.email ?? user.name} branches={branches} />
       {/* เวลาเปิด–ปิดร้านจริงจาก StoreHub — แยกกล่องต่อสาขา */}
       {branchConfigs.map((branch) => (
         <StoreAuditPanel key={branch.key} branch={branch.key} />

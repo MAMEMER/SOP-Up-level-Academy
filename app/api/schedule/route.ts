@@ -1,3 +1,4 @@
+import { isReserveStaff } from "../../../lib/shift-schedule.ts";
 import { NextResponse } from "next/server";
 import { actor, badRequest, canWriteNow, db, forbidden, isAdmin, readOnly } from "../../../lib/api-firestore.ts";
 import { FieldValue } from "firebase-admin/firestore";
@@ -35,7 +36,7 @@ async function byMonth(name: string, branch: string, month: string) {
 }
 
 export async function GET(request: Request) {
-  await actor(); // require a valid session; reads are open to any signed-in user
+  const { user } = await actor(); // require a valid session; reads are open to any signed-in user
   const p = new URL(request.url).searchParams;
   const action = p.get("action");
   const branch = p.get("branch") || "";
@@ -55,7 +56,7 @@ export async function GET(request: Request) {
               byMonth(EVENTS, key, month),
               byMonth(ACTUAL, key, month)
             ]);
-            return { plans, events, actuals };
+            return { plans: isAdmin(user) ? plans : plans.filter((plan) => !isReserveStaff(plan.staffCode)), events, actuals };
           })
         );
         return NextResponse.json({
@@ -84,13 +85,14 @@ export async function GET(request: Request) {
         const workDate = p.get("workDate") || "";
         const staffCode = p.get("staffCode") || "";
         if (!workDate || !staffCode) return badRequest("missing_params");
+        if (isReserveStaff(staffCode) && !isAdmin(user)) return forbidden();
         const snap = await db().collection(SHIFTS).doc(shiftDocId(branch, workDate, staffCode)).get();
         if (!snap.exists) return NextResponse.json({ plan: null });
         const plan = snap.data() as { assignment?: string; branch?: string };
         if (plan.assignment !== "s1" && plan.assignment !== "s2") return NextResponse.json({ plan });
         // ก1/ก2 label → real duty from the whole branch-day roster (lib/shift-duty.ts)
         const day = await db().collection(SHIFTS).where("branch", "==", plan.branch || branch).where("workDate", "==", workDate).get();
-        const duty = effectiveShift(day.docs.map((d) => d.data() as RosterCell), staffCode) ?? plan.assignment;
+        const duty = effectiveShift(day.docs.filter((d) => !isReserveStaff(d.data().staffCode)).map((d) => d.data() as RosterCell), staffCode) ?? plan.assignment;
         return NextResponse.json({ plan: { ...plan, assignment: duty, plannedAssignment: plan.assignment } });
       }
       case "dayEvent": {
@@ -142,6 +144,8 @@ export async function POST(request: Request) {
           staffCode,
           assignment,
           ...(str(body.startTime) ? { startTime: str(body.startTime) } : {}),
+          // ชื่อพนักงานสำรอง/ทดลองงานรายวัน — คนละชื่อได้ทุกวัน เพราะยังไม่มีในระบบพนักงานจริง
+          ...(isReserveStaff(staffCode) && str(body.reserveName).trim() ? { reserveName: str(body.reserveName).trim().slice(0, 80) } : {}),
           updatedAt: nowIso,
           updatedBy
         };

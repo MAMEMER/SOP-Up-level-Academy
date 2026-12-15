@@ -1,3 +1,4 @@
+import { isReserveStaff } from "./shift-schedule.ts";
 import type { ClockEvent, LeaveRecord, ShiftSchedule } from "./performance-score.ts";
 import type { AttendanceSource } from "./performance-score-data.ts";
 import { restListCollection } from "./firestore-rest.ts";
@@ -17,7 +18,7 @@ const isWorking = (assignment?: string) => assignment === "s1" || assignment ===
 export function onePerStaffDay(shifts: ShiftDoc[]): ShiftDoc[] {
   const byKey = new Map<string, ShiftDoc>();
   for (const shift of shifts) {
-    if (!shift.workDate || !shift.staffCode) continue;
+    if (!shift.workDate || !shift.staffCode || isReserveStaff(shift.staffCode)) continue;
     const key = `${shift.workDate}__${shift.staffCode}`;
     const current = byKey.get(key);
     if (!current) {
