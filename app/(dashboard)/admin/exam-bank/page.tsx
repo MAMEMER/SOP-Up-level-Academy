@@ -6,6 +6,7 @@ import {
   bodyOf,
   AI_TOOL,
   buildAiPrompt,
+  lintQuestion,
   newQuestionId,
   parseAiReply,
   sanitizeBody,
@@ -162,6 +163,31 @@ async function aiAction(kind: AiKind, basePayload: string, hint: string): Promis
     answer: Number(raw.answer ?? -1),
     explain: String(raw.explain || "").slice(0, 1500)
   };
+  return generateQuestion(key, kind, base, hint);
+}
+
+async function rewriteAction(id: string, version: string): Promise<BankResult> {
+  "use server";
+  const who = await editor();
+  if (!who.ok) return who;
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) return { ok: false, error: "ยังไม่ได้ตั้งค่า AI" };
+  if (typeof id !== "string" || !id || id.includes("/")) return { ok: false, error: "รหัสข้อไม่ถูกต้อง" };
+  const cur = await fetchQuestion(id);
+  if (!cur || cur.updatedAt !== version || cur.status !== "use" || !lintQuestion(cur).length)
+    return { ok: false, error: "ข้อสอบเปลี่ยนแล้ว" };
+  if (aiLimited(`rewrite:${who.by}:${id}`)) return { ok: false, error: "ใช้ AI ถี่เกิน" };
+  const result = await generateQuestion(key, "redo", bodyOf(cur), lintQuestion(cur).join(" · "));
+  if (!result.ok) return result;
+  const question: ExamQuestion = {
+    ...result.body, id: newQuestionId(), rewriteOf: id, status: "review", seq: Date.now(),
+    note: "", by: who.by, updatedAt: new Date().toISOString()
+  };
+  await saveQuestion(question);
+  return { ok: true, question };
+}
+
+async function generateQuestion(key: string, kind: AiKind, base: QuestionBody, hint: string, retry = true): Promise<AiResult> {
   let existing: string[] = [];
   if (kind === "add") {
     existing = (await fetchQuestions().catch(() => []))
@@ -190,9 +216,10 @@ async function aiAction(kind: AiKind, basePayload: string, hint: string): Promis
     const data = (await res.json()) as { stop_reason?: string; content?: { type: string; text?: string; input?: Record<string, unknown> }[] };
     if (data.stop_reason === "max_tokens") return { ok: false, error: "AI เขียนยาวเกินไป ลองอีกครั้ง หรือบอกให้สั้นลง" };
     const call = (data.content || []).find((c) => c.type === "tool_use" && c.input);
-    if (call?.input) return parseAiReply(call.input, base);
     const text = (data.content || []).filter((c) => c.type === "text").map((c) => c.text || "").join("");
-    return parseAiReply(text, base);
+    const result = parseAiReply(call?.input ?? text, base);
+    if (!result.ok && retry) return generateQuestion(key, kind, base, `แก้ไข: ${result.error} ${hint}`, false);
+    return result;
   } catch (e) {
     console.error("exam-bank AI", e);
     return { ok: false, error: "AI ใช้ไม่ได้ตอนนี้ ลองใหม่อีกครั้ง" };
@@ -223,6 +250,7 @@ export default async function ExamBankPage() {
         undo={undoAction}
         importSeed={importAction}
         variants={variantsAction}
+        rewrite={rewriteAction}
         ai={aiAction}
       />
     </main>

@@ -1,4 +1,4 @@
-import { bodyOf, type ExamQuestion, type QuestionVariant } from "./exam-bank.ts";
+import { CHOICE_RULES, lintQuestion, bodyOf, type ExamQuestion, type QuestionVariant } from "./exam-bank.ts";
 import { buildGradePrompt, chainCorrect, parseGradeReply, writtenMax, type Answer, type ExamAttempt, type SetQuestion } from "./exam-run.ts";
 
 const model = "claude-sonnet-5-5";
@@ -66,14 +66,21 @@ const clean = (v: unknown) => typeof v === "string" ? v.replaceAll("\\n", "\n").
 export async function generateVariants(q: ExamQuestion, ask = askExamAI): Promise<QuestionVariant[]> {
   const original = JSON.stringify(bodyOf(q));
   const properties = { text: string, choices: { type: "array", items: string }, ...(q.type === "chain" ? { essayPrompt: string } : {}) };
-  const raw = await ask(`เขียนคำถามภาษาไทยใหม่ 3 แบบ ใช้ save_result หรือ JSON {variants:[...]} เท่านั้น
+  const request = () => ask(`${CHOICE_RULES}
+เขียนคำถามภาษาไทยใหม่ 3 แบบ ใช้ save_result หรือ JSON {variants:[...]} เท่านั้น
 เปลี่ยนสำนวนสถานการณ์ คำถาม และทุกตัวเลือกทั้งถูกและผิด ปรับบางข้อยาวขึ้นบางข้อสั้นลง อย่าให้ความยาวบอกเฉลย
 คงความหมาย จำนวนที่ขอ ลำดับตัวเลือก และตำแหน่งคำตอบเดิม (เริ่มที่ 0) ห้ามใบ้เฉลย ห้ามใช้อีโมจิ
 ข้อเขียนใช้ choices=[] ส่วน chain เขียน essayPrompt ใหม่ด้วย ใช้เกณฑ์เดิม
 ต้นฉบับ ${original}`, { variants: { type: "array", items: { type: "object", properties, required: Object.keys(properties) } } }, 35000, 6000);
+  let raw = await request();
+  const invalid = (v: { choices?: unknown }) => lintQuestion({
+    ...q, choices: Array.isArray(v?.choices) ? v.choices.map(clean) : []
+  }).length > 0;
+  if (Array.isArray(raw.variants) && raw.variants.some(invalid)) raw = await request();
   if (!Array.isArray(raw.variants)) return [];
   const seen = new Set([q.text, ...(q.variants ?? []).map(v => v.text)]);
   const checked = await Promise.all(raw.variants.slice(0, 3).map(async v => {
+    if (!v || invalid(v)) return null;
     const text = clean(v?.text);
     const choices: string[] = Array.isArray(v?.choices) ? v.choices.map(clean) : [];
     const essayPrompt = clean(v?.essayPrompt);

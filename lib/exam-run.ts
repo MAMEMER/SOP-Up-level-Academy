@@ -3,7 +3,7 @@
 // พนักงานไม่เคยได้รับเฉลย (answer) หรือเกณฑ์ให้คะแนน (explain) — ตัดทิ้งที่เซิร์ฟเวอร์ด้วย toStaffQuestions.
 // ไม่ผูก KPI / เงินเดือน.
 
-import { EXAM_CATS, questionLabel } from "./exam-bank.ts";
+import { EXAM_CATS, lintQuestion, questionLabel } from "./exam-bank.ts";
 import type { ExamQuestion, QuestionBody, QuestionType } from "./exam-bank.ts";
 
 /** A question frozen into a set. `qid` is the bank id it was copied from. */
@@ -44,6 +44,7 @@ export type ExamAttempt = {
   startedAt: string;
   deadlineAt: string;
   questions?: SetQuestion[];
+  shortfall?: string[];
   /** question ids in the order this person sees them */
   order: string[];
   /** mc → choice index, essay → text, chain → locked choice and written answer */
@@ -139,7 +140,7 @@ export function shuffle<T>(list: readonly T[], seed: string): T[] {
 
 export type PickPlan = { cat: string; mc: number; essay: number; chain?: number }[];
 
-const usable = (q: ExamQuestion) => q.status === "use";
+const usable = (q: ExamQuestion) => q.status === "use" && !lintQuestion(q).length;
 
 /** Random pick per category/type from status "use" only. `short` lists where the bank had fewer than asked. */
 export function pickQuestions(bank: ExamQuestion[], plan: PickPlan, seed: string): { picked: ExamQuestion[]; short: string[] } {
@@ -589,12 +590,16 @@ export function parseGradeReply(reply: string, max = ESSAY_MAX): { ok: true; sco
 const planCount = (plan: PickPlan) => plan.reduce((n, r) => n + r.mc + r.essay + (r.chain ?? 0), 0);
 export const questionCount = (set: ExamSet) => set.plan ? planCount(set.plan) : set.questions.length;
 
-export function drawAttempt(set: Pick<ExamSet, "questions" | "plan">, bank: ExamQuestion[], seed: string) {
+export function drawAttempt(set: Pick<ExamSet, "questions" | "plan">, bank: ExamQuestion[], seed: string, shortfall?: string[]) {
   const draw = set.plan && pickQuestions(bank, set.plan, seed);
-  if (draw?.short.length) return null;
+  // Keep the old guard for insufficient inventory, but allow a partial draw after lint exclusions.
+  if (draw?.short.length && set.plan?.some(row => (["mc", "essay", "chain"] as const).some(type =>
+    bank.filter(q => q.status === "use" && q.cat === row.cat && q.type === type).length < (row[type] ?? 0)
+  ))) return null;
+  if (draw) shortfall?.push(...draw.short);
   // Frozen sets retain their original wording. A draw uses only checked bank variants.
   const pool = draw ? draw.picked.map(original => {
-    const variants = original.variants ?? [];
+    const variants = (original.variants ?? []).filter(v => !lintQuestion({ ...original, choices: v.choices }).length);
     const index = Math.floor(seededRandom(`${seed}:variant:${original.id}`)() * (variants.length + 1));
     const v = variants[index];
     return snapshotQuestion(v ? { ...original, text: v.text, choices: v.choices, essayPrompt: v.essayPrompt } : original);

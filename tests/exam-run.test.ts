@@ -467,3 +467,32 @@ test("a malformed answer stays pending after two tries, without grading an empty
   assert.equal(grades.e0, undefined);
   assert.equal(grades.c.score, 0);
 });
+
+test("random exams use remaining clean questions and ignore broken stored variants", () => {
+  const choices = ["ถูกทุกข้อ", "b", "c", "d"];
+  const good = { ...bank[0], variants: [{ text: "bad", choices, source: "", at: "" }] };
+  const pool = [good, { ...bank[1], choices }];
+  const plan = [{ cat: good.cat, mc: 2, essay: 0 }];
+  const draw = pickQuestions(pool, plan, "s");
+  assert.deepEqual(draw.picked, [good]);
+  assert.equal(draw.short.length, 1);
+  for (let i = 0; i < 10; i++) {
+    const shortfall: string[] = [];
+    assert.deepEqual(drawAttempt({ questions: [], plan }, pool, String(i), shortfall)?.map(q => q.text), [good.text]);
+    assert.deepEqual(shortfall, draw.short);
+  }
+});
+
+test("variant generation retries lint failures once and rejects a second failure", async () => {
+  for (const recover of [false, true]) {
+    let calls = 0;
+    const variants = await generateVariants(chain, async prompt => {
+      if (prompt.startsWith("ตรวจ")) return { valid: true };
+      calls++;
+      const choices = [recover && calls === 2 ? "A" : "ถูกทุกข้อ", "B", "C", "D"];
+      return { variants: [{ text: "ใหม่", choices, essayPrompt: "เหตุผล" }] };
+    });
+    assert.equal(calls, 2);
+    assert.equal(variants.length, Number(recover));
+  }
+});

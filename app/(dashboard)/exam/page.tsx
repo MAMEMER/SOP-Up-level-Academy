@@ -83,7 +83,8 @@ async function startAction(setId: string, resume?: string): Promise<StartResult>
     if (!setIsOpen(set, now)) return { ok: false, error: "ข้อสอบชุดนี้ยังไม่เปิดหรือปิดไปแล้ว" };
     const block = startBlock(now, set.durationMin, shifts, last);
     if (block) return { ok: false, error: block };
-    const questions = drawAttempt(set, bank, randomUUID());
+    const shortfall: string[] = [];
+    const questions = drawAttempt(set, bank, randomUUID(), shortfall);
     if (!questions) return { ok: false, error: "จำนวนข้อในคลังไม่พอ แจ้งแอดมิน" };
     // Concurrent starts see the same history length and race for the same create-only document.
     const id = attemptId(set.id, who.staffCode, rows.length + 1);
@@ -96,6 +97,7 @@ async function startAction(setId: string, resume?: string): Promise<StartResult>
       startedAt,
       deadlineAt: new Date(deadlineFor(now, set.durationMin)).toISOString(),
       questions,
+      ...(shortfall.length ? { shortfall } : {}),
       order: questions.map(q => q.qid),
       answers: {},
       savedAt: startedAt,

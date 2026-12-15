@@ -30,6 +30,7 @@ export type QuestionBody = {
 export type QuestionVariant = Pick<QuestionBody, "text" | "choices" | "essayPrompt"> & { source: string; at: string };
 
 export type ExamQuestion = QuestionBody & {
+  rewriteOf?: string;
   variants?: QuestionVariant[];
   id: string;
   status: QuestionStatus;
@@ -92,15 +93,35 @@ export function newQuestionId(now = Date.now()): string {
 
 /* ---------------- AI ---------------- */
 
+const reference = /(?:(?<!เกี่ยว|ขัด)ข้อ|ทั้ง|เฉพาะ)\s*[กขคงจฉ](?=$|[\s.,/+)]|และ|หรือ|ถูก|ผิด)|^[กขคงจฉ]\.?\s*(?:และ|หรือ|[+/])\s*[กขคงจฉ](?=$|[\s.])/;
+const collective = /(?:ถูก|ผิด)(?:ทุกข้อ|ทั้งหมด)|ไม่มีข้อ(?:ไหน|ใด)?(?:ที่)?ถูก|ทุกข้อที่กล่าว|ทั้งหมดที่กล่าวมา/;
+const joke = /^(?:สีกล่อง|กำหนดสีโปสเตอร์|ไม่มีประโยชน์)[.!]?$/;
+
+export function lintQuestion(q: Pick<QuestionBody, "type" | "choices" | "answer">): string[] {
+  if (q.type === "essay") return [];
+  const issues: string[] = [];
+  const choices = (q.choices ?? []).map(c => c.trim().replace(/\s+/g, " ").toLowerCase());
+  if (choices.filter(Boolean).length < 4) issues.push("มีตัวเลือกไม่ครบ 4 ข้อ");
+  if (new Set(choices).size !== choices.length) issues.push("มีตัวเลือกซ้ำกัน");
+  if (!Number.isInteger(q.answer) || !choices[q.answer]) issues.push("เฉลยไม่ตรงกับตัวเลือก");
+  if (choices.some(c => reference.test(c))) issues.push("อ้างถึงตัวเลือกอื่น เมื่อสลับลำดับจะผิดความหมาย");
+  if (choices.some(c => collective.test(c.replace(/ /g, "")))) issues.push("มีตัวเลือกแบบถูกหรือผิดทุกข้อ");
+  if (choices.some((c, i) => i !== q.answer && joke.test(c.replace(/ /g, "")))) issues.push("มีตัวลวงที่เดาออกง่ายเกินไป");
+  return issues;
+}
+
+export const CHOICE_RULES = `- ปรนัยและขั้นเลือกของ chain ต้องมี 4 ตัวเลือก ถูกชัดเจนเพียงข้อเดียว
+- ตัวลวงต้องเป็นความผิดพลาดที่พนักงานใหม่อาจทำจริง ห้ามใช้ตัวเลือกตลกหรือผิดชัดเจน
+- ตัวเลือกยาวและละเอียดใกล้เคียงกัน ข้อถูกต้องไม่ยาวที่สุดหรือละเอียดที่สุด
+- ระบบสลับลำดับตัวเลือก ห้ามอ้างถึงข้ออื่น เช่น ถูกเฉพาะข้อ ก. ทั้ง ก และ ค ห้ามใช้ถูกทุกข้อ ผิดทุกข้อ ไม่มีข้อถูก หรือคำที่มีความหมายเดียวกัน`;
+
 export const AI_RULES = `คุณช่วยร้าน Up Level (ร้านการ์ดเกม Pokémon TCG, Lorcana, Riftbound มี 2 สาขา บางแค และเสนาเฟสท์) ทำข้อสอบพนักงานหน้าร้าน
 กฎ:
 - ภาษาไทยง่าย ประโยคสั้น อ่านครั้งเดียวเข้าใจ ใช้คำที่พนักงานใช้จริง ศัพท์เกมใช้ภาษาอังกฤษได้ถ้าคนในวงการใช้แบบนั้น
 - ข้อสอบเปิดหนังสือได้ เน้นเอาไปใช้จริงในงาน ไม่เน้นท่องจำ
 - สมาชิกของร้านเป็นแบบชำระเงิน ห้ามเขียนให้เข้าใจว่าสมาชิกไม่ต้องจ่าย
 - ห้ามใช้อีโมจิ ห้ามขึ้นต้นช้อยส์ด้วย ก. ข. ค. ง.
-- ปรนัย: 4 ช้อยส์ ถูก 1 ข้อ ช้อยส์ผิดต้องดูเป็นไปได้จริง (ทางลัดหรือความเข้าใจผิดที่พนักงานใหม่มักทำ) ไม่ใช่คำตอบที่ผิดแบบเห็นชัด
-- ทุกช้อยส์ยาวและละเอียดพอๆ กัน ข้อถูกต้องไม่ยาวกว่าข้ออื่น ห้ามเดาได้จากความยาว
-- ห้ามช้อยส์ที่อ้างถึงช้อยส์อื่น เช่น "ถูกทุกข้อ" "ผิดทุกข้อ" "ถูกเฉพาะข้อ ก." "ถูกทั้ง ก. และ ข." สุ่มตำแหน่งข้อถูก
+${CHOICE_RULES}
 - หมวดกติกาเกม: ถามแค่กฎพื้นฐานที่ต้องสอนลูกค้าจนเล่นเป็น ใช้คำที่ผู้เล่นเข้าใจ ไม่ถามรายละเอียดที่อ่านจากหน้าการ์ดได้ ถ้าไม่แน่ใจกฎข้อไหน ให้ถามกฎพื้นฐานที่แน่ใจแทน
 ส่งคำตอบด้วยเครื่องมือ save_question (ถ้าใช้เครื่องมือไม่ได้ ให้ตอบเป็น JSON อย่างเดียว ไม่มีข้อความอื่น) รูปแบบ {"text":"คำถาม","essayPrompt":"คำถามเขียนต่อเฉพาะ chain","choices":["..."],"answer":ตำแหน่งข้อถูกเริ่มที่0,"explain":"เหตุผลสั้นๆ"}
 ถ้าเป็นข้ออธิบาย ให้ choices เป็น [] answer เป็น -1
@@ -197,7 +218,8 @@ export function parseAiReply(reply: string | Record<string, unknown>, base: Ques
   obj = { ...obj, text: unescape(obj.text), essayPrompt: unescape(obj.essayPrompt), explain: unescape(obj.explain) };
   const res = sanitizeBody({ ...obj, cat: base.cat, type: base.type, topic: base.topic });
   if (!res.ok) return { ok: false, error: `AI ตอบไม่ครบ (${res.error}) ลองอีกครั้ง` };
-  return res;
+  const issues = lintQuestion(res.body);
+  return issues.length ? { ok: false, error: issues.join(" · ") } : res;
 }
 
 /** Splits an essay prompt into the scenario and its numbered sub-questions, so they can be shown as a list.

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Copy, HelpCircle, Pencil, Plus, RotateCcw, Sparkles, Undo2, X } from "lucide-react";
-import { questionLabel, type QuestionType, AI_LABEL, bodyOf, EXAM_CATS, exportText, type AiKind, type ExamQuestion, type QuestionBody } from "../lib/exam-bank.ts";
+import { lintQuestion, questionLabel, type QuestionType, AI_LABEL, bodyOf, EXAM_CATS, exportText, type AiKind, type ExamQuestion, type QuestionBody } from "../lib/exam-bank.ts";
 import { QuestionText } from "./QuestionText.tsx";
 
 type BankResult = { ok: true; question: ExamQuestion } | { ok: false; error: string };
@@ -17,6 +17,7 @@ type Props = {
   undo: (id: string) => Promise<BankResult>;
   importSeed: () => Promise<ImportResult>;
   variants: (id: string, version: string, action: "generate" | "bulk" | number) => Promise<BankResult>;
+  rewrite: (id: string, version: string) => Promise<BankResult>;
   ai: (kind: AiKind, base: string, hint: string) => Promise<AiResult>;
 };
 
@@ -45,7 +46,7 @@ function writeDraft(id: string, body: Draft | null) {
   }
 }
 
-export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, ai, variants }: Props) {
+export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, ai, rewrite, variants }: Props) {
   const [list, setList] = useState<ExamQuestion[]>(initial);
   const [cat, setCat] = useState("");
   const [type, setType] = useState("");
@@ -82,21 +83,45 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
     return () => clearTimeout(t);
   }, [toast]);
 
-  const filtered = useMemo(() => {
+  const matching = useMemo(() => {
     const needle = q.trim();
     return list.filter(
       (x) =>
         (!cat || x.cat === cat) &&
         (!type || x.type === type) &&
-        (!status || (x.status || "use") === status) &&
+        (!status || status === "lint" || (x.status || "use") === status) &&
         (!needle || `${x.text} ${x.essayPrompt || ""} ${x.choices.join(" ")} ${x.topic}`.includes(needle))
     );
   }, [list, cat, type, status, q]);
 
+  const flagged = list.filter(x => lintQuestion(x).length);
+  const filtered = status === "lint" ? matching.filter(x => lintQuestion(x).length) : matching;
   const using = list.filter((x) => (x.status || "use") === "use");
-  const missing = using.filter(x => !x.variants?.length);
+  const rewritten = new Set(list.filter(x => x.status !== "drop").map(x => x.rewriteOf));
+  const targets = using.filter(x => lintQuestion(x).length && !rewritten.has(x.id));
+  const missing = using.filter(x => !x.variants?.length && !lintQuestion(x).length);
   const [progress, setProgress] = useState("");
   const [bulk, setBulk] = useState(false);
+
+  async function rewriteAll() {
+    if (!confirm(`สร้างร่างรอตรวจจากข้อที่ใช้ทุกหมวด ${targets.length} ข้อ ข้ามข้อที่มีร่างแล้ว ต้นฉบับยังอยู่ มีค่าใช้ AI เปิดหน้านี้ไว้จนเสร็จ`)) return;
+    setBulk(true);
+    let count = 0;
+    let error = "";
+    for (const [i, x] of targets.entries()) {
+      setProgress(`กำลังเขียนใหม่ ${i + 1}/${targets.length}`);
+      const res = await rewrite(x.id, x.updatedAt).catch(() => ({ ok: false as const, error: "เชื่อมต่อไม่ได้" }));
+      if (res.ok) {
+        upsert(res.question);
+        count++;
+      } else {
+        error = res.error;
+        if (error === "ยังไม่ได้ตั้งค่า AI" || error === "เชื่อมต่อไม่ได้") break;
+      }
+    }
+    setProgress(`บันทึกรอตรวจ ${count} จาก ${targets.length} ข้อ${error ? " · " + error : ""}`);
+    setBulk(false);
+  }
 
   async function generateMissing() {
     if (!confirm(`สร้างแบบอื่นให้ ${missing.length} ข้อ มีค่าใช้ AI เปิดหน้านี้ไว้จนเสร็จ`)) return;
@@ -199,6 +224,7 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
         </select>
         <select aria-label="สถานะ" value={status} onChange={(e) => (setStatusFilter(e.target.value), resetShown())}>
           <option value="use">ข้อที่ใช้</option>
+          <option value="lint">ต้องแก้เท่านั้น ({flagged.length})</option>
           <option value="review">รอตรวจ</option>
           <option value="drop">ข้อที่ไม่เอา</option>
           <option value="">ทั้งหมด</option>
@@ -228,6 +254,7 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
       </div>
 
       {canSave && <div className="staff-eval__bar">
+        <button className="staff-eval__btn exam-bank__ai" style={{ minHeight: 44 }} disabled={bulk || !targets.length} onClick={rewriteAll}>ให้ AI เขียนใหม่ทุกข้อที่ต้องแก้ ({targets.length})</button>
         <button className="staff-eval__btn" disabled={bulk || !missing.length} onClick={generateMissing}>สร้างแบบอื่นทุกข้อที่ยังไม่มี ({missing.length})</button>
         <span role="status">{progress}</span>
       </div>}
@@ -326,6 +353,7 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
 }
 
 function QuestionView({ q, n }: { q: QuestionBody & Partial<ExamQuestion>; n?: number }) {
+  const issues = lintQuestion(q);
   return (
     <>
       <div className="exam-bank__meta">
@@ -333,11 +361,14 @@ function QuestionView({ q, n }: { q: QuestionBody & Partial<ExamQuestion>; n?: n
         <span className="exam-bank__pill">{q.cat}</span>
         {q.topic ? <span className="exam-bank__pill">{q.topic}</span> : null}
         <span className="exam-bank__pill">{questionLabel[q.type]}</span>
+        {!!issues.length && <span className="exam-bank__pill exam-bank__pill--drop">ต้องแก้</span>}
+        {q.rewriteOf && <span>เขียนใหม่จาก {q.rewriteOf}</span>}
         {q.status === "review" && <span className="exam-bank__pill">รอตรวจ</span>}
         {q.status === "drop" ? <span className="exam-bank__pill exam-bank__pill--drop">ไม่เอา</span> : null}
         {q.note ? <span className="exam-bank__pill exam-bank__pill--note">{q.note}</span> : null}
         {q.by && q.updatedAt ? <span>แก้ล่าสุด {q.by}</span> : null}
       </div>
+      {!!issues.length && <p className="staff-eval__muted">{issues.join(" · ")}</p>}
       <QuestionText className="exam-bank__text" text={q.text} type={q.type} />
       {q.type !== "essay" ? (
         <ul className="exam-bank__choices">
