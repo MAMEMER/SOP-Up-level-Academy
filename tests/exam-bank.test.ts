@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildAiPrompt, exportText, parseAiReply, sanitizeBody, splitEssay, type QuestionBody } from "../lib/exam-bank.ts";
+import { lintQuestion, buildAiPrompt, exportText, parseAiReply, sanitizeBody, splitEssay, type QuestionBody } from "../lib/exam-bank.ts";
 import { readFileSync } from "node:fs";
 const examBankSeed = JSON.parse(readFileSync(new URL("../lib/exam-bank-seed.json", import.meta.url), "utf8")) as (QuestionBody & { id: string })[];
 
@@ -77,4 +77,37 @@ test("splitEssay turns old one-line and new multi-line prompts into scenario + p
   const neu = splitEssay("ปิดร้านคนเดียว\n\nตอบให้ครบ:\n1) ทำอะไรต่อ\n2) แจ้งใคร");
   assert.deepEqual(neu, { scenario: "ปิดร้านคนเดียว", lead: "ตอบให้ครบ", points: ["ทำอะไรต่อ", "แจ้งใคร"] });
   assert.equal(splitEssay("อธิบายวิธีเปิดร้าน"), null);
+});
+
+test("chain keeps the written prompt and rubric and requires a valid choice", () => {
+  const chain: QuestionBody = { ...base, type: "chain", essayPrompt: "ทำอย่างไร (ตอบอย่างน้อย 2 อย่าง)", explain: "ครบ 8 คะแนน" };
+  assert.deepEqual(sanitizeBody(chain), { ok: true, body: chain });
+  assert.equal(sanitizeBody({ ...chain, essayPrompt: " " }).ok, false);
+  assert.equal(sanitizeBody({ ...chain, answer: 4 }).ok, false);
+  assert.equal(sanitizeBody({ ...chain, explain: "" }).ok, false);
+  assert.deepEqual(parseAiReply({ ...chain }, chain), { ok: true, body: chain });
+  assert.match(buildAiPrompt("add", chain, ""), /เลือกแล้วอธิบาย/);
+});
+
+test("seed choices that break after shuffling are flagged, including the correct choice", () => {
+  for (const id of ["m010", "m032", "m071", "m073", "m120", "m123", "m005", "m011"]) {
+    assert.ok(lintQuestion(examBankSeed.find(q => q.id === id)!).length, id);
+  }
+  assert.deepEqual(lintQuestion(examBankSeed.find(q => q.id === "m001")!), []);
+});
+
+test("MC and chain choices must stand alone and have a valid answer", () => {
+  for (const type of ["mc", "chain"] as const) {
+    const clean = { ...base, type, essayPrompt: "อธิบาย", explain: "เหตุผล", choices: ["ข้อมูล", "อ่านข้อความ", "ข้อกำหนด", "ข้อควรระวัง"] };
+    assert.deepEqual(lintQuestion(clean), []);
+    assert.deepEqual(lintQuestion({ ...clean, choices: ["ไม่เกี่ยวข้อง", "เครื่องขัดข้อง", "ข้อมูล", "ข้อความ"] }), []);
+    for (const c of ["ข้อก", "ข้อ ข.", "ทั้ง ก และ ค", "ก. และ ง.", "ถูกทั้งหมด", "ทุกข้อที่กล่าว", "ทั้งหมดที่กล่าวมา", "ไม่มีข้อใดถูก", "สีกล่อง", "กำหนดสีโปสเตอร์", "ไม่มีประโยชน์", " ข้อกำหนด "]) {
+      const bad = { ...clean, choices: [c, ...clean.choices.slice(1)] };
+      assert.ok(lintQuestion(bad).length, c);
+      assert.equal(parseAiReply(bad, clean).ok, false, c);
+    }
+    for (const answer of [-1, 4, 1.5]) assert.ok(lintQuestion({ ...clean, answer }).length);
+    assert.ok(lintQuestion({ ...clean, choices: clean.choices.slice(1) }).length);
+  }
+  assert.deepEqual(lintQuestion({ type: "essay", choices: [], answer: -1 }), []);
 });

@@ -1,4 +1,8 @@
 import "server-only";
+import { reviewedSource } from "./exam-import-source.ts";
+import { createHash } from "node:crypto";
+import { FieldValue } from "firebase-admin/firestore";
+import { planImport } from "./exam-import.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { adminDb, hasAdminCredentials } from "./firebase-admin.ts";
@@ -52,15 +56,21 @@ export async function fetchQuestion(id: string): Promise<ExamQuestion | null> {
   return null;
 }
 
-export async function saveQuestion(q: ExamQuestion): Promise<void> {
+export async function saveQuestion(q: ExamQuestion, expected?: string): Promise<void> {
   const mode = storageMode();
   if (mode === "unavailable") throw new Error("exam_bank_storage_unavailable");
   const clean = JSON.parse(JSON.stringify(q)) as ExamQuestion; // Firestore rejects undefined
   if (mode === "firestore") {
-    await adminDb().collection(EXAM_BANK_COLLECTION).doc(q.id).set(clean);
+    const ref = adminDb().collection(EXAM_BANK_COLLECTION).doc(q.id);
+    if (expected === undefined) await ref.set(clean);
+    else await adminDb().runTransaction(async tx => {
+      if ((await tx.get(ref)).data()?.updatedAt !== expected) throw Error("stale question");
+      tx.set(ref, clean);
+    });
     return;
   }
   const rows = await readLocal();
+  if (expected !== undefined && rows.find(row => row.id === q.id)?.updatedAt !== expected) throw Error("stale question");
   await writeLocal([...rows.filter((r) => r.id !== q.id), clean]);
 }
 
@@ -87,4 +97,41 @@ export async function importSeed(by: string): Promise<number> {
     await writeLocal([...(await readLocal()), ...fresh]);
   }
   return fresh.length;
+}
+
+// Only the server loads the reviewed answers. Bind confirmation to the previewed bank.
+export async function importReviewed(by: string, confirmation?: string) {
+  const mode = storageMode();
+  if (mode === "unavailable") throw Error("exam_bank_storage_unavailable");
+  const data = await reviewedSource();
+  const db = mode === "firestore" ? adminDb() : null;
+  const docs = db ? (await db.collection(EXAM_BANK_COLLECTION).get()).docs : [];
+  const versions = new Map(docs.map(doc => [doc.id, doc.updateTime]));
+  const rows = db ? docs.map(doc => ({ ...doc.data() as ExamQuestion, id: doc.id })) : await readLocal();
+  const { writes, summary } = planImport(rows, data, by, new Date().toISOString());
+  const token = createHash("sha256").update(JSON.stringify([by, data.version, summary, db ? [...versions] : rows])).digest("hex");
+  if (confirmation === undefined) return { summary, token };
+  if (confirmation !== token) return { error: "คลังเปลี่ยนแล้ว กรุณาตรวจยอดอีกครั้ง" };
+  if (db) {
+    for (let i = 0; i < writes.length; i += 399) {
+      const chunk = writes.slice(i, i + 399);
+      const batch = db.batch();
+      for (const q of chunk) {
+        const ref = db.collection(EXAM_BANK_COLLECTION).doc(q.id);
+        const lastUpdateTime = versions.get(q.id);
+        if (lastUpdateTime) batch.update(ref, { ...q }, { lastUpdateTime });
+        else batch.create(ref, q);
+      }
+      batch.create(db.collection("admin_logs").doc(), {
+        admin: by, action: "exam_bank_import", source: "sop", timestamp: FieldValue.serverTimestamp(),
+        details: "นำเข้าคลังข้อสอบ " + data.version, meta: { ids: chunk.map(q => q.id) }
+      });
+      await batch.commit();
+    }
+  } else if (writes.length) {
+    const merged = new Map(rows.map(q => [q.id, q]));
+    for (const q of writes) merged.set(q.id, q);
+    await writeLocal([...merged.values()]);
+  }
+  return { summary, token: null };
 }

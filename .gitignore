@@ -14,3 +14,6 @@ dist/
 tsconfig.tsbuildinfo
 tsconfig.lint.tsbuildinfo
 .rules-backup/
+
+# Reviewed answers stay local. Only the sealed copy belongs in git.
+/lib/exam-pool-import-20261215.json

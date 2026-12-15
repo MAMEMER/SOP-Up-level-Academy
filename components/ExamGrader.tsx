@@ -3,12 +3,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, CheckCircle2, Sparkles, XCircle } from "lucide-react";
-import { totals, ESSAY_MAX, type EssayGrade, type ExamAttempt, type SetQuestion } from "../lib/exam-run.ts";
+import { lintQuestion } from "../lib/exam-bank.ts";
+import { ExamResultTable } from "./ExamResultTable.tsx";
+import { chainCorrect, writtenMax, examResult, clampEssayScore, type ExamPassRules, type EssayGrade, type ExamAttempt, type SetQuestion } from "../lib/exam-run.ts";
 
 type GradeResult = { ok: true; attempt: ExamAttempt } | { ok: false; error: string };
 type AiGradeResult = { ok: true; score: number; reason: string } | { ok: false; error: string };
 
 type Props = {
+  rules: ExamPassRules;
   name: string;
   attemptId: string;
   questions: SetQuestion[];
@@ -33,7 +36,7 @@ function rowsFrom(grades: Record<string, EssayGrade> | undefined): Record<string
   return out;
 }
 
-export function ExamGrader({ name, attemptId, questions, initial, submitted, startedLabel, submittedLabel, canSave, grade, aiGrade }: Props) {
+export function ExamGrader({ rules, name, attemptId, questions, initial, submitted, startedLabel, submittedLabel, canSave, grade, aiGrade }: Props) {
   const router = useRouter();
   const [attempt, setAttempt] = useState(initial);
   // only the essays edited here; saved grades come from the server copy
@@ -77,14 +80,15 @@ export function ExamGrader({ name, attemptId, questions, initial, submitted, sta
   }
 
   // live totals from what is typed now (not yet saved)
-  const live = useMemo(() => {
+  const result = useMemo(() => {
     const grades: Record<string, EssayGrade> = {};
     for (const [qid, r] of Object.entries(rows)) {
       const n = Number(r.score);
-      if (r.score.trim() !== "" && Number.isFinite(n)) grades[qid] = { score: Math.min(ESSAY_MAX, Math.max(0, n)), note: r.note, by: "", at: "" };
+      if (r.score.trim() !== "" && Number.isFinite(n)) grades[qid] = { score: clampEssayScore(n)!, note: r.note, by: "", at: "" };
     }
-    return totals({ questions }, { answers: attempt.answers || {}, grades });
-  }, [rows, questions, attempt.answers]);
+    return examResult({ questions }, { answers: attempt.answers || {}, grades, threshold: attempt.threshold }, rules);
+  }, [rows, questions, attempt.answers, attempt.threshold, rules]);
+  const live = result.overall;
 
   async function askAi(qid: string) {
     setAi((p) => ({ ...p, [qid]: { loading: true } }));
@@ -114,7 +118,7 @@ export function ExamGrader({ name, attemptId, questions, initial, submitted, sta
     <section className="staff-eval__sec exam-grade">
       <p className="eyebrow">คำตอบของ {name}</p>
       <div className="staff-eval__card staff-eval__sum">
-        <div className="staff-eval__big">{live.percent}<small> %</small></div>
+        {result.passed !== null ? <div className="staff-eval__big">{live.percent}<small> %</small></div> : null}
         <div>
           <b>{live.raw} / {live.max} คะแนน</b>
           <div className="staff-eval__parts">
@@ -124,23 +128,27 @@ export function ExamGrader({ name, attemptId, questions, initial, submitted, sta
           <p className="staff-eval__muted">เริ่ม {startedLabel}{submittedLabel ? ` · ส่ง ${submittedLabel}` : " · ยังทำอยู่"}{attempt.submitMode === "auto" || attempt.submitMode === "expired" ? " (หมดเวลา ระบบส่งให้)" : ""}</p>
         </div>
       </div>
+      {submitted ? <ExamResultTable result={result} /> : null}
       {!submitted ? <p className="staff-eval__muted">ยังทำไม่เสร็จ ตรวจได้หลังส่งหรือหมดเวลา</p> : null}
 
       {questions.map((q, i) => {
-        const ans = attempt.answers?.[q.qid];
-        if (q.type === "mc") {
+        const value = attempt.answers?.[q.qid];
+        const correct = chainCorrect(q, value);
+        const max = writtenMax(q.type, correct);
+        const ans = typeof value === "object" ? value.choice : value;
+        if (q.type === "mc" || (q.type === "chain" && (typeof value !== "object" || !value.essay.trim()))) {
           const right = ans === q.answer;
           return (
             <div key={q.qid} className="staff-eval__card exam-grade__q">
               <div className="exam-grade__head">
-                <span className="exam-bank__meta">ข้อ {i + 1} · {q.cat} · ปรนัย</span>
+                <span className="exam-bank__meta">ข้อ {i + 1} · {q.cat} · {q.type === "mc" ? "ปรนัย" : right ? "เลือกถูก ไม่ได้เขียนต่อ 2/10" : "เลือกแล้วอธิบาย 0/10"}</span>
                 {right ? (
                   <span className="staff-eval__st staff-eval__st--ok"><CheckCircle2 size={14} aria-hidden /> ถูก</span>
                 ) : (
                   <span className="staff-eval__st staff-eval__st--low"><XCircle size={14} aria-hidden /> {typeof ans === "number" ? "ผิด" : "ไม่ได้ตอบ"}</span>
                 )}
               </div>
-              <p className="exam-bank__text">{q.text}</p>
+              <p className="exam-bank__text">{lintQuestion(q).length > 0 && <span className="exam-bank__pill exam-bank__pill--drop">ต้องแก้</span>} {q.text}</p>
               <ul className="exam-bank__choices">
                 {q.choices.map((c, k) => (
                   <li key={k} className={`${k === q.answer ? "is-right" : ""}${k === ans && k !== q.answer ? " exam-grade__wrong" : ""}`}>
@@ -152,30 +160,46 @@ export function ExamGrader({ name, attemptId, questions, initial, submitted, sta
             </div>
           );
         }
+        const audit = attempt.grades?.[q.qid];
         const r = rows[q.qid] || { score: "", note: "" };
         const s = ai[q.qid];
         return (
           <div key={q.qid} className="staff-eval__card exam-grade__q">
             <div className="exam-grade__head">
-              <span className="exam-bank__meta">ข้อ {i + 1} · {q.cat} · อธิบาย 10 คะแนน</span>
-              <span className="staff-eval__st">{attempt.grades?.[q.qid] ? `${attempt.grades[q.qid].score}/10` : "ยังไม่ตรวจ"}</span>
+              <span className="exam-bank__meta">ข้อ {i + 1} · {q.cat} · อธิบาย {max} คะแนน</span>
+              <span className="staff-eval__st">{attempt.grades?.[q.qid] ? `${attempt.grades[q.qid].score}/${max}` : "ยังไม่ตรวจ"}</span>
             </div>
-            <p className="exam-bank__text">{q.text}</p>
+            <p className="exam-bank__text">{lintQuestion(q).length > 0 && <span className="exam-bank__pill exam-bank__pill--drop">ต้องแก้</span>} {q.text}</p>
+            {q.type === "chain" && <>
+              <p>{correct ? "เลือกถูก 2 คะแนน" : "เลือกผิด 0 คะแนน"} · เขียนได้สูงสุด {max} คะแนน</p>
+              <ul className="exam-bank__choices">
+                {q.choices.map((c, k) => (
+                  <li key={k} className={`${k === q.answer ? "is-right" : ""}${k === ans && k !== q.answer ? " exam-grade__wrong" : ""}`}>
+                    {L[k]}. {c}
+                    {k === ans ? " · คำตอบที่เลือก" : ""}
+                  </li>
+                ))}
+              </ul>
+              <p>{q.essayPrompt}</p>
+            </>}
             <div className="exam-grade__answer">
               <small>คำตอบ</small>
-              <p>{String(ans ?? "").trim() || "(ไม่ได้ตอบ)"}</p>
+              <p>{String(typeof value === "object" ? value.essay : ans ?? "").trim() || "(ไม่ได้ตอบ)"}</p>
             </div>
+            {audit?.aiScore !== undefined && <p>AI ให้ {audit.aiScore}/{max} · {audit.aiNote}</p>}
+            {audit && audit.by !== "AI" && <p>แอดมินให้ {audit.score}/{max} · {audit.by} · {new Date(audit.at).toLocaleString("th-TH", { timeZone: "Asia/Bangkok" })} {audit.note}</p>}
+            {!audit && submitted && (q.type === "essay" || (typeof value === "object" && value.essay.trim())) && <p>รอแอดมินตรวจ</p>}
             <details className="exam-grade__rubric" open>
               <summary>เกณฑ์ให้คะแนน</summary>
               <p className="exam-bank__explain">{q.explain || "ไม่มีเกณฑ์ในคลัง"}</p>
             </details>
             <div className="exam-grade__inputs">
               <label className="staff-eval__field">
-                <span>คะแนน (0–10)</span>
-                <input type="number" inputMode="decimal" min={0} max={10} step={0.5} value={r.score} disabled={!canSave || !submitted} onChange={(e) => setRow(q.qid, { score: e.target.value })} />
+                <span>คะแนน (0–{max})</span>
+                <input type="number" inputMode="decimal" min={0} max={max} step={0.5} value={r.score} disabled={!canSave || !submitted} onChange={(e) => setRow(q.qid, { score: e.target.value })} />
               </label>
               <label className="staff-eval__field">
-                <span>หมายเหตุ (พนักงานเห็นเมื่อประกาศผล)</span>
+                <span>หมายเหตุสำหรับแอดมิน</span>
                 <input type="text" maxLength={500} value={r.note} disabled={!canSave || !submitted} onChange={(e) => setRow(q.qid, { note: e.target.value })} />
               </label>
             </div>
@@ -192,7 +216,7 @@ export function ExamGrader({ name, attemptId, questions, initial, submitted, sta
                   <p className="exam-take__error">{s.error}</p>
                 ) : (
                   <>
-                    <b>AI เสนอ {s.score}/10</b>
+                    <b>AI เสนอ {s.score}/{max}</b>
                     <p className="staff-eval__muted">{s.reason}</p>
                     <p className="staff-eval__muted">ยังไม่บันทึก กดใช้คะแนนนี้แล้วกดบันทึกคะแนนด้านล่าง</p>
                     <div className="staff-eval__bar">

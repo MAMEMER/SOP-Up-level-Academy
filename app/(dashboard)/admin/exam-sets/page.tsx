@@ -6,15 +6,17 @@ import { displayNameFor, employeeDirectory } from "../../../../lib/employee-dire
 import { fetchQuestions } from "../../../../lib/exam-bank-store.ts";
 import {
   ATTEMPT_STATE_LABEL,
-  attemptId,
+  history, setAvailability, pickQuestions,
   attemptState,
   newSetId,
+  parsePassRules,
   sanitizeSetInput,
-  snapshotQuestion,
+
   type AttemptState,
   type ExamSet
 } from "../../../../lib/exam-run.ts";
-import { fetchAttempts, fetchSet, fetchSets, saveSet } from "../../../../lib/exam-run-store.ts";
+import { ExamRulesPanel } from "../../../../components/ExamRulesPanel.tsx";
+import { fetchPassRules, savePassRules, fetchAttempts, fetchSet, fetchSets, saveSet } from "../../../../lib/exam-run-store.ts";
 import { ExamSetBuilder } from "../../../../components/ExamSetBuilder.tsx";
 
 // ชุดข้อสอบออนไลน์ — แอดมินสุ่มข้อจากคลัง (เฉพาะข้อที่ใช้) แล้วส่งให้พนักงานทำบน /exam.
@@ -33,6 +35,22 @@ async function editor(): Promise<Editor> {
   return { ok: true, by: user.actualName || user.actualEmail || "แอดมิน" };
 }
 
+async function saveRulesAction(input: unknown): Promise<string> {
+  "use server";
+  const who = await editor();
+  if (!who.ok) return who.error;
+  const rules = parsePassRules(input);
+  if (!rules) return "กรอกเกณฑ์ทุกหมวดตั้งแต่ 0 ถึง 100";
+  try {
+    await savePassRules(rules);
+    revalidatePath("/exam");
+    revalidatePath("/admin/exam-sets");
+    return "";
+  } catch {
+    return "บันทึกไม่ได้ ลองอีกครั้ง";
+  }
+}
+
 async function createSetAction(payload: string): Promise<CreateSetResult> {
   "use server";
   const who = await editor();
@@ -46,9 +64,10 @@ async function createSetAction(payload: string): Promise<CreateSetResult> {
   const res = sanitizeSetInput(raw, employeeDirectory.map((e) => e.code));
   if (!res.ok) return res;
   try {
-    const bank = new Map((await fetchQuestions()).map((q) => [q.id, q]));
-    const picked = res.input.questionIds.map((id) => bank.get(id)).filter((q) => q && (q.status || "use") === "use");
-    if (picked.length !== res.input.questionIds.length) return { ok: false, error: "มีบางข้อถูกแก้เป็นไม่เอาหรือถูกลบ สุ่มใหม่หรือเอาข้อนั้นออก" };
+    const plan = res.input.plan;
+    if (!plan) return { ok: false, error: "ระบุจำนวนข้อแต่ละหมวด" };
+    const { short } = pickQuestions(await fetchQuestions(), plan, "validate");
+    if (short.length) return { ok: false, error: short.join(" · ") };
     const now = new Date().toISOString();
     const set: ExamSet = {
       id: newSetId(),
@@ -58,7 +77,7 @@ async function createSetAction(payload: string): Promise<CreateSetResult> {
       openUntil: res.input.openUntil,
       assignAll: res.input.assignAll,
       assignees: res.input.assignees,
-      questions: picked.map((q) => snapshotQuestion(q!)),
+      questions: [], plan,
       status: "open",
       released: false,
       createdBy: who.by,
@@ -98,12 +117,13 @@ const STATE_TONE: Record<AttemptState, string> = { not_started: "", in_progress:
 export default async function ExamSetsPage() {
   const user = await requireUser();
   if (user.role !== "admin") redirect("/");
-  const [sets, attempts, bank] = await Promise.all([
+  const [sets, attempts, bank, rules] = await Promise.all([
     fetchSets().catch(() => []),
     fetchAttempts().catch(() => []),
-    fetchQuestions().catch(() => [])
+    fetchQuestions().catch(() => []),
+    fetchPassRules()
   ]);
-  const byId = new Map(attempts.map((a) => [a.id, a]));
+
   const staff = employeeDirectory.map((e) => ({ code: e.code, name: displayNameFor(e.code) }));
   const now = Date.now();
   const writable = canWrite(user);
@@ -119,14 +139,16 @@ export default async function ExamSetsPage() {
         </div>
       </section>
 
+      {writable ? <ExamRulesPanel initial={rules} save={saveRulesAction} /> : null}
       <ExamSetBuilder bank={bank} staff={staff} canSave={writable} create={createSetAction} />
 
       <section className="staff-eval__sec">
         <p className="eyebrow">ชุดที่สร้างแล้ว</p>
         {sets.length === 0 ? <div className="staff-eval__card"><p className="staff-eval__muted">ยังไม่มีชุดข้อสอบ</p></div> : null}
         {sets.map((s) => {
+          const { count: available, short } = setAvailability(s, bank);
           const people = s.assignAll ? staff : staff.filter((p) => s.assignees.includes(p.code));
-          const rows = people.map((p) => ({ ...p, state: attemptState(s, byId.get(attemptId(s.id, p.code)) || null, now) }));
+          const rows = people.map((p) => ({ ...p, state: attemptState(s, history(attempts, s.id, p.code)[0] || null, now) }));
           const count = (st: AttemptState) => rows.filter((r) => r.state === st).length;
           return (
             <div key={s.id} className="staff-eval__card">
@@ -134,14 +156,14 @@ export default async function ExamSetsPage() {
                 <div className="exam-sets__head-text">
                   <b className="exam-sets__title">{s.title}</b>
                   <span className="staff-eval__muted">
-                    {s.questions.length} ข้อ · {s.durationMin} นาที · {thaiDateTime(s.openFrom)} – {thaiDateTime(s.openUntil)}
+                    {available} ข้อ · {s.durationMin} นาที · {thaiDateTime(s.openFrom)} – {thaiDateTime(s.openUntil)}
                   </span>
                 </div>
                 <span className={`staff-eval__st${s.status === "open" ? " staff-eval__st--ok" : ""}`}>{s.status === "open" ? "เปิดอยู่" : "ปิดแล้ว"}</span>
               </div>
+              {short.map(message => <p key={message} className="exam-take__notice">{message}</p>)}
               <div className="exam-bank__stats">
                 {(Object.keys(ATTEMPT_STATE_LABEL) as AttemptState[]).map((st) => <span key={st}>{ATTEMPT_STATE_LABEL[st]} {count(st)}</span>)}
-                {s.released ? <span>ประกาศผลแล้ว</span> : null}
               </div>
               <ul className="exam-sets__people">
                 {rows.map((r) => (

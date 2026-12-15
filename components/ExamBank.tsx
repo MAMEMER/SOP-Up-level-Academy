@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Copy, HelpCircle, Pencil, Plus, RotateCcw, Sparkles, Undo2, X } from "lucide-react";
-import { AI_LABEL, bodyOf, EXAM_CATS, exportText, type AiKind, type ExamQuestion, type QuestionBody } from "../lib/exam-bank.ts";
+import { lintQuestion, questionLabel, type QuestionType, AI_LABEL, bodyOf, EXAM_CATS, exportText, type AiKind, type ExamQuestion, type QuestionBody } from "../lib/exam-bank.ts";
+import { ChoicePoolReview } from "./ChoicePoolReview.tsx";
+import type { PoolAction } from "../lib/exam-bank.ts";
 import { QuestionText } from "./QuestionText.tsx";
 
 type BankResult = { ok: true; question: ExamQuestion } | { ok: false; error: string };
@@ -16,25 +18,29 @@ type Props = {
   setStatus: (id: string, status: "use" | "drop") => Promise<BankResult>;
   undo: (id: string) => Promise<BankResult>;
   importSeed: () => Promise<ImportResult>;
+  poolAction: (id: string, version: string, action: PoolAction) => Promise<BankResult>;
+  variants: (id: string, version: string, action: "generate" | "bulk" | number) => Promise<BankResult>;
+  rewrite: (id: string, version: string) => Promise<BankResult>;
   ai: (kind: AiKind, base: string, hint: string) => Promise<AiResult>;
 };
 
+type Draft = QuestionBody & { review?: boolean };
 type Proposal = { kind: AiKind; hint: string; base: QuestionBody; loading?: boolean; error?: string; body?: QuestionBody };
 
 const L = "กขคงจฉ";
 const NEW = "__new";
 const FILTER_KEY = "exam-bank-filter";
 const draftKey = (id: string) => `exam-bank-draft-${id}`;
-const blank = (cat: string, type: "mc" | "essay"): QuestionBody => ({ cat, type, topic: "", text: "", choices: type === "mc" ? ["", "", "", ""] : [], answer: -1, explain: "" });
+const blank = (cat: string, type: QuestionType): QuestionBody => ({ cat, type, topic: "", text: "", choices: type !== "essay" ? ["", "", "", ""] : [], answer: -1, explain: "" });
 
-function readDraft(id: string): QuestionBody | null {
+function readDraft(id: string): Draft | null {
   try {
-    return JSON.parse(localStorage.getItem(draftKey(id)) || "null") as QuestionBody | null;
+    return JSON.parse(localStorage.getItem(draftKey(id)) || "null") as Draft | null;
   } catch {
     return null;
   }
 }
-function writeDraft(id: string, body: QuestionBody | null) {
+function writeDraft(id: string, body: Draft | null) {
   try {
     if (body) localStorage.setItem(draftKey(id), JSON.stringify(body));
     else localStorage.removeItem(draftKey(id));
@@ -43,7 +49,7 @@ function writeDraft(id: string, body: QuestionBody | null) {
   }
 }
 
-export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, ai }: Props) {
+export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, ai, rewrite, variants, poolAction }: Props) {
   const [list, setList] = useState<ExamQuestion[]>(initial);
   const [cat, setCat] = useState("");
   const [type, setType] = useState("");
@@ -80,18 +86,72 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
     return () => clearTimeout(t);
   }, [toast]);
 
-  const filtered = useMemo(() => {
+  const matching = useMemo(() => {
     const needle = q.trim();
     return list.filter(
       (x) =>
         (!cat || x.cat === cat) &&
         (!type || x.type === type) &&
-        (!status || (x.status || "use") === status) &&
-        (!needle || `${x.text} ${x.choices.join(" ")} ${x.topic}`.includes(needle))
+        (!status || status === "lint" || (x.status || "use") === status) &&
+        (!needle || `${x.text} ${x.essayPrompt || ""} ${x.choices.join(" ")} ${x.topic}`.includes(needle))
     );
   }, [list, cat, type, status, q]);
 
+  const flagged = list.filter(x => lintQuestion(x).length);
+  const [poolFilter, setPoolFilter] = useState("");
+  const filtered = (status === "lint" ? matching.filter(x => lintQuestion(x).length) : matching).filter(x =>
+    !poolFilter || (x.type === "mc" && (poolFilter === "review" ? x.pool?.status === "review" : !x.pool))
+  );
   const using = list.filter((x) => (x.status || "use") === "use");
+  const rewritten = new Set(list.filter(x => x.status !== "drop").map(x => x.rewriteOf));
+  const targets = using.filter(x => lintQuestion(x).length && !rewritten.has(x.id));
+  const missing = using.filter(x => !x.variants?.length && !lintQuestion(x).length);
+  const [progress, setProgress] = useState("");
+  const [bulk, setBulk] = useState(false);
+
+  async function rewriteAll() {
+    if (!confirm(`สร้างร่างรอตรวจจากข้อที่ใช้ทุกหมวด ${targets.length} ข้อ ข้ามข้อที่มีร่างแล้ว ต้นฉบับยังอยู่ มีค่าใช้ AI เปิดหน้านี้ไว้จนเสร็จ`)) return;
+    setBulk(true);
+    let count = 0;
+    let error = "";
+    for (const [i, x] of targets.entries()) {
+      setProgress(`กำลังเขียนใหม่ ${i + 1}/${targets.length}`);
+      const res = await rewrite(x.id, x.updatedAt).catch(() => ({ ok: false as const, error: "เชื่อมต่อไม่ได้" }));
+      if (res.ok) {
+        upsert(res.question);
+        count++;
+      } else {
+        error = res.error;
+        if (error === "ยังไม่ได้ตั้งค่า AI" || error === "เชื่อมต่อไม่ได้") break;
+      }
+    }
+    setProgress(`บันทึกรอตรวจ ${count} จาก ${targets.length} ข้อ${error ? " · " + error : ""}`);
+    setBulk(false);
+  }
+
+  const missingPools = using.filter(x => x.type === "mc" && !x.pool);
+  async function generateMissing(pools = false) {
+    const queue = pools ? missingPools : missing;
+    if (!confirm(`${pools ? "สร้างกองช้อยส์" : "สร้างแบบอื่น"}ให้ ${queue.length} ข้อ มีค่าใช้ AI เปิดหน้านี้ไว้จนเสร็จ`)) return;
+    setBulk(true);
+    let count = 0;
+    for (const [i, x] of queue.entries()) {
+      setProgress(`กำลังสร้าง ${i + 1}/${queue.length}`);
+      const res = await (pools ? poolAction(x.id, x.updatedAt, "generate") : variants(x.id, x.updatedAt, "bulk")).catch(() => ({ ok: false as const, error: "เชื่อมต่อไม่ได้" }));
+      if (res.ok) {
+        upsert(res.question);
+        count++;
+      } else if (res.error === "ไม่มีแบบที่ผ่านการตรวจ") continue;
+      else {
+        setProgress(`สร้างแล้ว ${count} ข้อ · ${res.error}`);
+        setBulk(false);
+        return;
+      }
+    }
+    setProgress(`สร้างแล้ว ${count} จาก ${queue.length} ข้อ`);
+    setBulk(false);
+  }
+
   const upsert = (question: ExamQuestion) => setList((rows) => (rows.some((r) => r.id === question.id) ? rows.map((r) => (r.id === question.id ? question : r)) : [...rows, question]));
   const resetShown = () => setShown(40);
 
@@ -105,8 +165,9 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
     return true;
   }
 
-  async function saveEdit(id: string, body: QuestionBody) {
-    const ok = await run(id, () => save(id === NEW ? null : id, JSON.stringify(body)), id === NEW ? "เพิ่มข้อแล้ว" : "บันทึกแล้ว");
+  async function saveEdit(id: string, body: Draft) {
+    if (list.find(x => x.id === id)?.pool && !confirm("แก้ต้นฉบับแล้วกองช้อยส์เดิมจะถูกล้าง บันทึกต่อไหม?")) return;
+    const ok = await run(id, () => save(id === NEW ? null : id, JSON.stringify(body)), body.review ? "บันทึกไว้ในรอตรวจแล้ว" : id === NEW ? "เพิ่มข้อแล้ว" : "บันทึกแล้ว");
     if (!ok) return;
     writeDraft(id, null);
     if (id === NEW) setNewMode(null);
@@ -123,8 +184,9 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
   async function acceptProp(id: string) {
     const p = props[id];
     if (!p?.body) return;
-    const body = id === NEW ? { ...p.body, topic: p.hint.slice(0, 80) } : p.body;
-    const ok = await run(id, () => save(id === NEW ? null : id, JSON.stringify(body)), id === NEW ? "เพิ่มเข้าคลังแล้ว" : "บันทึกแล้ว · กดย้อนได้ถ้าเปลี่ยนใจ");
+    const body = id === NEW ? { ...p.body, review: true, topic: p.hint.slice(0, 80) } : p.body;
+    if (list.find(x => x.id === id)?.pool && !confirm("แก้ต้นฉบับแล้วกองช้อยส์เดิมจะถูกล้าง บันทึกต่อไหม?")) return;
+    const ok = await run(id, () => save(id === NEW ? null : id, JSON.stringify(body)), id === NEW ? "บันทึกไว้ในรอตรวจแล้ว" : "บันทึกแล้ว · กดย้อนได้ถ้าเปลี่ยนใจ");
     if (ok) {
       closeProp(id);
       if (id === NEW) setNewMode(null);
@@ -133,7 +195,7 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
   function propToEdit(id: string) {
     const p = props[id];
     if (!p?.body) return;
-    writeDraft(id, { ...p.base, ...p.body });
+    writeDraft(id, { ...p.base, ...p.body, ...(id === NEW ? { review: true } : {}) });
     closeProp(id);
     if (id === NEW) setNewMode("manual");
     else setEditing(id);
@@ -168,10 +230,12 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
         <select aria-label="ประเภท" value={type} onChange={(e) => (setType(e.target.value), resetShown())}>
           <option value="">ทุกประเภท</option>
           <option value="mc">ปรนัย</option>
-          <option value="essay">อธิบาย</option>
+          <option value="essay">อธิบาย</option><option value="chain">เลือกแล้วอธิบาย</option>
         </select>
         <select aria-label="สถานะ" value={status} onChange={(e) => (setStatusFilter(e.target.value), resetShown())}>
           <option value="use">ข้อที่ใช้</option>
+          <option value="lint">ต้องแก้เท่านั้น ({flagged.length})</option>
+          <option value="review">รอตรวจ</option>
           <option value="drop">ข้อที่ไม่เอา</option>
           <option value="">ทั้งหมด</option>
         </select>
@@ -186,7 +250,7 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
           <b>วิธีใช้</b>
           <p className="staff-eval__muted"><b>แก้เอง</b> พิมพ์คำถาม ช้อยส์ กดวงกลมหน้าข้อที่ถูก แล้วบันทึก · ระหว่างพิมพ์เก็บร่างในเครื่องไว้ให้ ปิดหน้าไปก็ไม่หาย</p>
           <p className="staff-eval__muted"><b>อ่านง่ายขึ้น</b> AI เขียนให้สั้นและชัด ความหมายเดิม · <b>ปรับช้อยส์</b> AI ทำช้อยส์ผิดให้ดูเป็นไปได้ ไม่เดาง่าย · <b>ทำมาใหม่</b> AI ออกข้อใหม่แทนข้อนี้</p>
-          <p className="staff-eval__muted">AI โชว์ร่างก่อนเสมอ พิมพ์บอกเพิ่มแล้วกดลองอีกครั้งได้ · <b>ไม่เอา</b> ย้ายไปกองข้อที่ไม่เอา เอากลับมาได้ · <b>ย้อน</b> คืนฉบับก่อนแก้ครั้งล่าสุด</p>
+          <p className="staff-eval__muted">ข้อใหม่จาก AI อยู่ในรอตรวจจนกว่าจะกดใช้ข้อนี้ พิมพ์บอกเพิ่มแล้วกดลองอีกครั้งได้ · <b>ไม่เอา</b> ย้ายไปกองข้อที่ไม่เอา เอากลับมาได้ · <b>ย้อน</b> คืนฉบับก่อนแก้ครั้งล่าสุด</p>
           <p className="staff-eval__muted"><b>คัดลอกชุดข้อสอบ</b> คัดลอกข้อที่ใช้ตามตัวกรองตอนนี้ พร้อมเฉลย ไปวางใน Google Form หรือเอกสาร</p>
         </div>
       ) : null}
@@ -194,8 +258,23 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
       <div className="exam-bank__stats">
         <span>ทั้งหมด {list.length}</span>
         <span>ใช้ {using.length}</span>
-        <span>ไม่เอา {list.length - using.length}</span>
+        <span>รอตรวจ {list.filter(x => x.status === "review").length}</span>
+        <span>ไม่เอา {list.filter(x => x.status === "drop").length}</span>
         {EXAM_CATS.map((c) => <span key={c}>{c} {using.filter((x) => x.cat === c).length}</span>)}
+      </div>
+
+      {canSave && <div className="staff-eval__bar">
+        <button className="staff-eval__btn exam-bank__ai" style={{ minHeight: 44 }} disabled={bulk || !targets.length} onClick={rewriteAll}>ให้ AI เขียนใหม่ทุกข้อที่ต้องแก้ ({targets.length})</button>
+        <button className="staff-eval__btn" disabled={bulk || !missing.length} onClick={() => generateMissing()}>สร้างแบบอื่นทุกข้อที่ยังไม่มี ({missing.length})</button>
+        <button className="staff-eval__btn" disabled={bulk || !missingPools.length} onClick={() => generateMissing(true)}>สร้างกองช้อยส์ทุกข้อที่ยังไม่มี ({missingPools.length})</button>
+        <span role="status">{progress}</span>
+      </div>}
+
+      <div className="staff-eval__bar pool-filters">
+        {(["review", "missing"] as const).map(value => <button key={value} className="staff-eval__btn"
+          aria-pressed={poolFilter === value} onClick={() => { setPoolFilter(poolFilter === value ? "" : value); resetShown(); }}>
+          {value === "review" ? "มีกองรออนุมัติ" : "ยังไม่มีกอง"}
+        </button>)}
       </div>
 
       {!list.length ? (
@@ -223,7 +302,7 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
       {newMode === "manual" ? (
         <div className="staff-eval__card">
           <b>เพิ่มข้อเอง</b>
-          <Editor id={NEW} initial={readDraft(NEW) || blank(cat || EXAM_CATS[0], type === "essay" ? "essay" : "mc")} busy={!!busy[NEW]} onSave={(b) => saveEdit(NEW, b)} onCancel={() => { writeDraft(NEW, null); setNewMode(null); }} />
+          <Editor id={NEW} initial={readDraft(NEW) || blank(cat || EXAM_CATS[0], type === "chain" || type === "essay" ? type : "mc")} busy={!!busy[NEW]} onSave={(b) => saveEdit(NEW, b)} onCancel={() => { writeDraft(NEW, null); setNewMode(null); }} />
         </div>
       ) : null}
       {newMode === "ask" && !props[NEW] ? (
@@ -231,7 +310,7 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
       ) : null}
       {newMode === "ask" && props[NEW] ? (
         <div className="staff-eval__card">
-          <ProposalBox p={props[NEW]} busy={!!busy[NEW]} onAccept={() => acceptProp(NEW)} onRetry={(h) => askAi(NEW, "add", props[NEW].base, h)} onEdit={() => propToEdit(NEW)} onClose={() => { closeProp(NEW); setNewMode(null); }} acceptLabel="เพิ่มเข้าคลัง" />
+          <ProposalBox p={props[NEW]} busy={!!busy[NEW]} onAccept={() => acceptProp(NEW)} onRetry={(h) => askAi(NEW, "add", props[NEW].base, h)} onEdit={() => propToEdit(NEW)} onClose={() => { closeProp(NEW); setNewMode(null); }} acceptLabel="บันทึกรอตรวจ" />
         </div>
       ) : null}
 
@@ -249,13 +328,35 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
           return (
             <div key={x.id} className={`staff-eval__card exam-bank__q${st === "drop" ? " exam-bank__q--drop" : ""}`}>
               <QuestionView q={x} n={i + 1} />
+              {x.type === "mc" && x.pool && <ChoicePoolReview
+                pool={x.pool} draftKey={`pool:${x.id}:${x.updatedAt}`} canSave={canSave} busy={bulk || !!busy[x.id]}
+                submit={action => run(x.id, () => poolAction(x.id, x.updatedAt, action), action === "active" ? "เปิดใช้แล้ว" : "บันทึกแล้ว · รออนุมัติ")}
+              />}
+              {x.suggestedRubric && <details className="exam-variants">
+                <summary>เกณฑ์ที่เสนอให้ตรวจ (ยังไม่ใช้ให้คะแนน)</summary>
+                <ul>{x.suggestedRubric.rubric.map((line, i) => <li key={i}>{line}</li>)}</ul>
+              </details>}
+              {!!x.variants?.length && <details className="exam-variants">
+                <summary>คำถามแบบอื่น ({x.variants.length})</summary>
+                {x.variants.map((v, index) => <section key={v.text}>
+                  <small>{v.source} · {new Date(v.at).toLocaleString("th-TH", { timeZone: "Asia/Bangkok" })}</small>
+                  <QuestionView q={{ ...bodyOf(x), ...v, explain: "" }} />
+                  {canSave && <button className="staff-eval__btn" disabled={bulk || busy[x.id]} onClick={() => {
+                    if (confirm("ลบคำถามแบบนี้ออกจากคลัง?")) void run(x.id, () => variants(x.id, x.updatedAt, index), "ลบแบบนี้แล้ว");
+                  }}>ลบแบบนี้</button>}
+                </section>)}
+              </details>}
               {canSave ? (
                 <div className="staff-eval__bar">
+                  {x.type === "mc" && !x.pool && <button className="staff-eval__btn exam-bank__ai" disabled={bulk || busy[x.id]}
+                    onClick={() => run(x.id, () => poolAction(x.id, x.updatedAt, "generate"), "สร้างกองแล้ว · รออนุมัติ")}>สร้างกองช้อยส์</button>}
+                  <button className="staff-eval__btn exam-bank__ai" disabled={bulk || busy[x.id]} onClick={() => run(x.id, () => variants(x.id, x.updatedAt, "generate"), "บันทึกแบบที่ผ่านการตรวจแล้ว")}>{busy[x.id] ? "กำลังบันทึก" : "สร้างคำถามแบบอื่น"}</button>
                   <button type="button" className="staff-eval__btn" onClick={() => setEditing(x.id)}><Pencil size={16} /> แก้เอง</button>
                   <button type="button" className="staff-eval__btn exam-bank__ai" disabled={p?.loading} onClick={() => askAi(x.id, "simple", bodyOf(x), "")}>อ่านง่ายขึ้น</button>
-                  {x.type === "mc" ? <button type="button" className="staff-eval__btn exam-bank__ai" disabled={p?.loading} onClick={() => askAi(x.id, "choices", bodyOf(x), "")}>ปรับช้อยส์</button> : null}
+                  {x.type !== "essay" ? <button type="button" className="staff-eval__btn exam-bank__ai" disabled={p?.loading} onClick={() => askAi(x.id, "choices", bodyOf(x), "")}>ปรับช้อยส์</button> : null}
                   <button type="button" className="staff-eval__btn exam-bank__ai" disabled={p?.loading} onClick={() => askAi(x.id, "redo", bodyOf(x), "")}><RotateCcw size={16} /> ทำมาใหม่</button>
-                  {x.prev ? <button type="button" className="staff-eval__btn" disabled={busy[x.id]} onClick={() => run(x.id, () => undo(x.id), "ย้อนแล้ว")}><Undo2 size={16} /> ย้อน</button> : null}
+                  {x.prev ? <button type="button" className="staff-eval__btn" disabled={busy[x.id]} onClick={() => (!x.pool || confirm("ย้อนแล้วกองช้อยส์เดิมจะถูกล้าง ย้อนต่อไหม?")) && run(x.id, () => undo(x.id), "ย้อนแล้ว")}><Undo2 size={16} /> ย้อน</button> : null}
+                  {st === "review" && <button type="button" className="staff-eval__btn staff-eval__btn--primary" disabled={busy[x.id]} onClick={() => run(x.id, () => setStatus(x.id, "use"), "นำข้อนี้ไปใช้แล้ว")}>ใช้ข้อนี้</button>}
                   {st === "drop" ? (
                     <button type="button" className="staff-eval__btn" disabled={busy[x.id]} onClick={() => run(x.id, () => setStatus(x.id, "use"), "เอากลับมาแล้ว")}>เอากลับมา</button>
                   ) : (
@@ -280,23 +381,29 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
 }
 
 function QuestionView({ q, n }: { q: QuestionBody & Partial<ExamQuestion>; n?: number }) {
+  const issues = lintQuestion(q);
   return (
     <>
       <div className="exam-bank__meta">
         {n ? <span>ข้อ {n}</span> : null}
         <span className="exam-bank__pill">{q.cat}</span>
         {q.topic ? <span className="exam-bank__pill">{q.topic}</span> : null}
-        <span className="exam-bank__pill">{q.type === "mc" ? "ปรนัย" : "อธิบาย"}</span>
+        <span className="exam-bank__pill">{questionLabel[q.type]}</span>
+        {!!issues.length && <span className="exam-bank__pill exam-bank__pill--drop">ต้องแก้</span>}
+        {q.rewriteOf && <span>เขียนใหม่จาก {q.rewriteOf}</span>}
+        {q.status === "review" && <span className="exam-bank__pill">รอตรวจ</span>}
         {q.status === "drop" ? <span className="exam-bank__pill exam-bank__pill--drop">ไม่เอา</span> : null}
         {q.note ? <span className="exam-bank__pill exam-bank__pill--note">{q.note}</span> : null}
         {q.by && q.updatedAt ? <span>แก้ล่าสุด {q.by}</span> : null}
       </div>
+      {!!issues.length && <p className="staff-eval__muted">{issues.join(" · ")}</p>}
       <QuestionText className="exam-bank__text" text={q.text} type={q.type} />
-      {q.type === "mc" ? (
+      {q.type !== "essay" ? (
         <ul className="exam-bank__choices">
           {q.choices.map((c, k) => <li key={k} className={k === q.answer ? "is-right" : ""}>{L[k]}. {c}</li>)}
         </ul>
       ) : null}
+      {q.type === "chain" && <p className="exam-bank__text">{q.essayPrompt}</p>}
       {q.explain ? <p className="staff-eval__muted exam-bank__explain">{q.type === "mc" ? "เหตุผล" : "แนวคำตอบ"}: {q.explain}</p> : null}
     </>
   );
@@ -330,14 +437,14 @@ function ProposalBox({ p, busy, onAccept, onRetry, onEdit, onClose, acceptLabel 
 
 function AskNew({ defaultCat, onAsk, onCancel }: { defaultCat: string; onAsk: (base: QuestionBody, hint: string) => void; onCancel: () => void }) {
   const [cat, setCat] = useState(defaultCat);
-  const [type, setType] = useState<"mc" | "essay">("mc");
+  const [type, setType] = useState<QuestionType>("mc");
   const [hint, setHint] = useState("");
   return (
     <div className="staff-eval__card">
       <b>ให้ AI ออกข้อใหม่</b>
       <div className="staff-eval__who">
         <label className="staff-eval__field"><span>หมวด</span><select value={cat} onChange={(e) => setCat(e.target.value)}>{EXAM_CATS.map((c) => <option key={c}>{c}</option>)}</select></label>
-        <label className="staff-eval__field"><span>ประเภท</span><select value={type} onChange={(e) => setType(e.target.value === "essay" ? "essay" : "mc")}><option value="mc">ปรนัย</option><option value="essay">อธิบาย</option></select></label>
+        <label className="staff-eval__field"><span>ประเภท</span><select value={type} onChange={(e) => setType(e.target.value as QuestionType)}><option value="mc">ปรนัย</option><option value="essay">อธิบาย</option><option value="chain">เลือกแล้วอธิบาย</option></select></label>
       </div>
       <label className="staff-eval__field"><span>อยากได้ข้อเรื่องอะไร (ไม่ใส่ก็ได้)</span><input type="text" value={hint} onChange={(e) => setHint(e.target.value)} placeholder="เช่น Riftbound กฎพื้นฐานการเริ่มเกม" /></label>
       <div className="staff-eval__bar">
@@ -348,9 +455,9 @@ function AskNew({ defaultCat, onAsk, onCancel }: { defaultCat: string; onAsk: (b
   );
 }
 
-function Editor({ id, initial, busy, onSave, onCancel }: { id: string; initial: QuestionBody; busy: boolean; onSave: (b: QuestionBody) => void; onCancel: () => void }) {
-  const [b, setB] = useState<QuestionBody>(() => ({ ...initial, choices: initial.type === "mc" && !initial.choices.length ? ["", "", "", ""] : [...initial.choices] }));
-  const update = (next: QuestionBody) => {
+function Editor({ id, initial, busy, onSave, onCancel }: { id: string; initial: Draft; busy: boolean; onSave: (b: Draft) => void; onCancel: () => void }) {
+  const [b, setB] = useState<Draft>(() => ({ ...initial, choices: initial.type !== "essay" && !initial.choices.length ? ["", "", "", ""] : [...initial.choices] }));
+  const update = (next: Draft) => {
     setB(next);
     writeDraft(id, next);
   };
@@ -360,16 +467,16 @@ function Editor({ id, initial, busy, onSave, onCancel }: { id: string; initial: 
     <div className="exam-bank__editor">
       <div className="staff-eval__who">
         <label className="staff-eval__field"><span>หมวด</span><select value={b.cat} onChange={(e) => update({ ...b, cat: e.target.value })}>{EXAM_CATS.map((c) => <option key={c}>{c}</option>)}</select></label>
-        <label className="staff-eval__field"><span>ประเภท</span><select value={b.type} onChange={(e) => update({ ...b, type: e.target.value === "essay" ? "essay" : "mc", choices: e.target.value === "mc" && !b.choices.length ? ["", "", "", ""] : b.choices })}><option value="mc">ปรนัย</option><option value="essay">อธิบาย</option></select></label>
+        <label className="staff-eval__field"><span>ประเภท</span><select value={b.type} onChange={(e) => update({ ...b, type: e.target.value as QuestionType, choices: e.target.value !== "essay" && !b.choices.length ? ["", "", "", ""] : b.choices })}><option value="mc">ปรนัย</option><option value="essay">อธิบาย</option><option value="chain">เลือกแล้วอธิบาย</option></select></label>
       </div>
       <label className="staff-eval__field"><span>หัวข้อย่อย (ไม่ใส่ก็ได้ เช่น Pokémon, ปิดยอด)</span><input type="text" value={b.topic} onChange={(e) => update({ ...b, topic: e.target.value })} /></label>
       <label className="staff-eval__field"><span>คำถาม</span><textarea rows={b.type === "essay" ? 6 : 3} value={b.text} onChange={(e) => update({ ...b, text: e.target.value })} /></label>
-      {b.type === "mc" ? (
+      {b.type !== "essay" ? (
         <div className="staff-eval__field">
           <span>ช้อยส์ (กดวงกลมหน้าข้อที่ถูก)</span>
           {b.choices.map((c, k) => (
             <div key={k} className="exam-bank__chrow">
-              <input type="radio" name={`ans-${id}`} checked={b.answer === k} onChange={() => update({ ...b, answer: k })} aria-label={`ข้อ ${L[k]} ถูก`} />
+              <label className="exam-bank__radio"><input type="radio" name={`ans-${id}`} checked={b.answer === k} onChange={() => update({ ...b, answer: k })} aria-label={`ข้อ ${L[k]} ถูก`} /></label>
               <input type="text" value={c} placeholder={`ช้อยส์ ${L[k] || ""}`} onChange={(e) => setChoice(k, e.target.value)} />
               <button type="button" className="staff-eval__btn" aria-label="ลบช้อยส์" onClick={() => removeChoice(k)}><X size={16} /></button>
             </div>
@@ -377,9 +484,10 @@ function Editor({ id, initial, busy, onSave, onCancel }: { id: string; initial: 
           {b.choices.length < 6 ? <div><button type="button" className="staff-eval__btn" onClick={() => update({ ...b, choices: [...b.choices, ""] })}><Plus size={16} /> เพิ่มช้อยส์</button></div> : null}
         </div>
       ) : null}
-      <label className="staff-eval__field"><span>{b.type === "mc" ? "เหตุผลของข้อที่ถูก" : "แนวคำตอบ"} (ไม่ใส่ก็ได้)</span><textarea rows={b.type === "essay" ? 8 : 2} value={b.explain} onChange={(e) => update({ ...b, explain: e.target.value })} /></label>
+      {b.type === "chain" && <label className="staff-eval__field"><span>คำถามเขียนต่อ (ตอบอย่างน้อย N อย่าง)</span><textarea rows={2} value={b.essayPrompt || ""} onChange={e => update({ ...b, essayPrompt: e.target.value })} /></label>}
+      <label className="staff-eval__field"><span>{b.type === "chain" ? "เกณฑ์ให้คะแนนส่วนเขียน (8 คะแนน)" : b.type === "mc" ? "เหตุผลของข้อที่ถูก (ไม่ใส่ก็ได้)" : "แนวคำตอบ (ไม่ใส่ก็ได้)"}</span><textarea rows={b.type === "essay" ? 8 : 2} value={b.explain} onChange={(e) => update({ ...b, explain: e.target.value })} /></label>
       <div className="staff-eval__bar">
-        <button type="button" className="staff-eval__btn staff-eval__btn--primary" disabled={busy} onClick={() => onSave(b)}>{busy ? "กำลังบันทึก..." : "บันทึก"}</button>
+        <button type="button" className="staff-eval__btn staff-eval__btn--primary" disabled={busy} onClick={() => onSave(b)}>{busy ? "กำลังบันทึก..." : b.review ? "บันทึกรอตรวจ" : "บันทึก"}</button>
         <button type="button" className="staff-eval__btn" onClick={onCancel}>ยกเลิก</button>
       </div>
     </div>

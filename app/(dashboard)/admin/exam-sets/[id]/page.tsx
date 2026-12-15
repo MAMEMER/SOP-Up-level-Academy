@@ -1,3 +1,4 @@
+import { gradeOne } from "../../../../../lib/exam-ai.ts";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -5,22 +6,23 @@ import { canWrite, requireUser } from "../../../../../lib/auth.ts";
 import { displayNameFor, employeeDirectory } from "../../../../../lib/employee-directory.ts";
 import {
   ATTEMPT_STATE_LABEL,
-  attemptId,
+  history, bestAttempt, setAvailability, forAttempt,
   attemptState,
-  buildGradePrompt,
+  examResult, monthlyThreshold,
   isGraded,
   isSubmitted,
   mergeGrades,
-  parseGradeReply,
   sanitizeGradePatch,
   totals,
   type ExamAttempt,
   type SetQuestion
 } from "../../../../../lib/exam-run.ts";
-import { fetchAttempt, fetchAttempts, fetchSet, mutateAttempt, saveSet } from "../../../../../lib/exam-run-store.ts";
+import { lintQuestion } from "../../../../../lib/exam-bank.ts";
+import { fetchQuestions } from "../../../../../lib/exam-bank-store.ts";
+import { fetchPassRules, fetchAttempt, fetchAttempts, fetchSet, mutateAttempt, saveSet } from "../../../../../lib/exam-run-store.ts";
 import { ExamGrader } from "../../../../../components/ExamGrader.tsx";
 
-// ตรวจข้อสอบออนไลน์ — ปรนัยตรวจอัตโนมัติ, ข้ออธิบายแอดมินให้ 0–10 (AI เสนอได้ แต่แอดมินต้องกดยืนยันเอง).
+// ตรวจย้อนหลังและปรับคะแนนโดยเก็บผล AI เดิมไว้
 // ไม่ผูก KPI / เงินเดือน.
 
 export const dynamic = "force-dynamic";
@@ -48,14 +50,16 @@ async function gradeAction(id: string, gradesJson: string): Promise<GradeResult>
     if (!set) return { ok: false, error: "ไม่พบชุดข้อสอบ" };
     if (!isSubmitted(attempt, Date.now())) return { ok: false, error: "ยังทำไม่เสร็จ รอส่งหรือหมดเวลาก่อน" };
     // only the essays this admin changed — grades another admin saved on other essays stay
-    const patch = sanitizeGradePatch(JSON.parse(gradesJson), set);
+    const patch = sanitizeGradePatch(JSON.parse(gradesJson), forAttempt(set, attempt), attempt.answers);
     if (!Object.keys(patch).length) return { ok: true, attempt };
     const now = new Date().toISOString();
+    const rules = await fetchPassRules();
     const next = await mutateAttempt(attempt.id, (cur) => {
       const merged = { ...cur, grades: mergeGrades(cur.grades, patch, who.by, now), gradedBy: who.by };
       return {
         ...merged,
         // หมดเวลาแต่ยังไม่มีเวลาส่ง → บันทึกให้ชัดว่าส่งตอนหมดเวลา
+        threshold: cur.threshold ?? (cur.instant ? monthlyThreshold(Date.parse(cur.submittedAt || cur.deadlineAt), rules.monthly) : rules.minPercent),
         submittedAt: cur.submittedAt || cur.deadlineAt,
         submitMode: cur.submitMode || "expired",
         gradedAt: isGraded(set, merged) ? now : null,
@@ -93,23 +97,10 @@ async function aiGradeAction(id: string, qid: string): Promise<AiGradeResult> {
   try {
     const attempt = await fetchAttempt(String(id));
     const set = attempt ? await fetchSet(attempt.setId) : null;
-    const q = set?.questions.find((x) => x.qid === qid && x.type === "essay");
+    const q = (attempt?.questions ?? set?.questions)?.find((x) => x.qid === qid && x.type !== "mc");
     if (!attempt || !q) return { ok: false, error: "ไม่พบข้อนี้" };
-    const answer = String(attempt.answers?.[qid] ?? "").trim();
-    if (!answer) return { ok: true, score: 0, reason: "ไม่ได้ตอบ" };
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({
-        model: "claude-sonnet-5-5",
-        max_tokens: 400,
-        messages: [{ role: "user", content: buildGradePrompt(q, answer) }]
-      })
-    });
-    if (!res.ok) return { ok: false, error: "AI ใช้ไม่ได้ตอนนี้ ลองใหม่อีกครั้ง" };
-    const data = (await res.json()) as { content?: { type: string; text?: string }[] };
-    const text = (data.content || []).filter((c) => c.type === "text").map((c) => c.text || "").join("");
-    return parseGradeReply(text);
+    const value = attempt.answers?.[qid];
+    return await gradeOne(q, value);
   } catch {
     return { ok: false, error: "AI ใช้ไม่ได้ตอนนี้ ลองใหม่อีกครั้ง" };
   }
@@ -123,8 +114,7 @@ async function setFlagAction(formData: FormData) {
   if (!set) return;
   const what = String(formData.get("what") || "");
   const now = new Date().toISOString();
-  if (what === "release") await saveSet({ ...set, released: !set.released, updatedAt: now });
-  else if (what === "open") await saveSet({ ...set, status: set.status === "open" ? "closed" : "open", updatedAt: now });
+  if (what === "open") await saveSet({ ...set, status: set.status === "open" ? "closed" : "open", updatedAt: now });
   else return;
   revalidatePath(`/admin/exam-sets/${set.id}`);
   revalidatePath("/admin/exam-sets");
@@ -138,7 +128,7 @@ function thaiDateTime(iso: string | null | undefined) {
   return new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }).format(d);
 }
 
-type PageProps = { params: Promise<{ id: string }>; searchParams?: Promise<{ staff?: string }> };
+type PageProps = { params: Promise<{ id: string }>; searchParams?: Promise<{ staff?: string; round?: string }> };
 
 export default async function ExamSetDetailPage({ params, searchParams }: PageProps) {
   const user = await requireUser();
@@ -147,8 +137,13 @@ export default async function ExamSetDetailPage({ params, searchParams }: PagePr
   const sp = searchParams ? await searchParams : {};
   const set = await fetchSet(id).catch(() => null);
   if (!set) notFound();
-  const attempts = await fetchAttempts({ setId: set.id }).catch(() => []);
-  const byCode = new Map(attempts.map((a) => [a.staffCode, a]));
+  const [attempts, rules, bank] = await Promise.all([
+    fetchAttempts({ setId: set.id }).catch(() => []),
+    fetchPassRules(),
+    set.plan ? fetchQuestions().catch(() => []) : []
+  ]);
+  const { count, short } = setAvailability(set, bank);
+
   const now = Date.now();
   const writable = canWrite(user);
 
@@ -156,16 +151,25 @@ export default async function ExamSetDetailPage({ params, searchParams }: PagePr
   // คนที่เคยทำแต่ถูกเอาออกจากรายชื่อทีหลัง ก็ยังโชว์
   for (const a of attempts) if (!codes.includes(a.staffCode)) codes.push(a.staffCode);
   const rows = codes.map((code) => {
-    const a = byCode.get(code) || null;
-    return { code, name: displayNameFor(code), attempt: a, state: attemptState(set, a, now) };
+    const rounds = history(attempts, set.id, code);
+    const best = bestAttempt(set, rounds, now);
+    const a = best ?? rounds[0];
+    return { code, rounds, best, name: displayNameFor(code), attempt: a, state: attemptState(set, a, now) };
   });
 
+  function duration(a: ExamAttempt) {
+    const end = a.submittedAt ? Date.parse(a.submittedAt) : Math.min(now, Date.parse(a.deadlineAt));
+    const seconds = Math.max(0, Math.floor((end - Date.parse(a.startedAt)) / 1000));
+    return `${Math.floor(seconds / 60)} นาที${seconds % 60 ? ` ${seconds % 60} วิ` : ""}`;
+  }
+
   const selected = sp.staff ? rows.find((r) => r.code === sp.staff) : undefined;
-  const selAttempt = selected?.attempt || null;
+  const selAttempt = selected?.rounds.find(a => a.id === sp.round) ?? selected?.attempt;
+  const questions = selAttempt?.questions ?? set.questions;
   const ordered: SetQuestion[] = selAttempt
-    ? (selAttempt.order.map((qid) => set.questions.find((q) => q.qid === qid)).filter(Boolean) as SetQuestion[])
+    ? (selAttempt.order.map((qid) => questions.find((q) => q.qid === qid)).filter(Boolean) as SetQuestion[])
     : [];
-  if (selAttempt) for (const q of set.questions) if (!ordered.includes(q)) ordered.push(q);
+  if (selAttempt) for (const q of questions) if (!ordered.includes(q)) ordered.push(q);
   const gradedCount = rows.filter((r) => r.state === "graded").length;
 
   return (
@@ -176,15 +180,21 @@ export default async function ExamSetDetailPage({ params, searchParams }: PagePr
           <p className="eyebrow">ตรวจข้อสอบออนไลน์</p>
           <h2>{set.title}</h2>
           <p>
-            {set.questions.length} ข้อ · {set.durationMin} นาที · เริ่มได้ {thaiDateTime(set.openFrom)} – {thaiDateTime(set.openUntil)} · สร้างโดย {set.createdBy}
+            {count} ข้อ · {set.durationMin} นาที · เริ่มได้ {thaiDateTime(set.openFrom)} – {thaiDateTime(set.openUntil)} · สร้างโดย {set.createdBy}
           </p>
         </div>
       </section>
 
       <div className="staff-eval__card">
+        {short.map(message => <p key={message} className="exam-take__notice">{message}</p>)}
+        {!set.plan && set.questions.map((q, i) => lintQuestion(q).length > 0 && (
+          <p key={q.qid} className="exam-bank__text">
+            <span className="exam-bank__pill exam-bank__pill--drop">ต้องแก้</span> ข้อ {i + 1} · {q.text}
+          </p>
+        ))}
         <div className="exam-bank__stats">
           <span>{set.status === "open" ? "เปิดอยู่" : "ปิดแล้ว"}</span>
-          <span>{set.released ? "ประกาศผลแล้ว พนักงานเห็นคะแนน" : "ยังไม่ประกาศผล"}</span>
+          <span>เห็นคะแนนทันทีหลังส่ง</span>
           <span>ตรวจแล้ว {gradedCount}/{rows.length}</span>
         </div>
         <p className="staff-eval__muted">
@@ -192,13 +202,6 @@ export default async function ExamSetDetailPage({ params, searchParams }: PagePr
         </p>
         {writable ? (
           <div className="staff-eval__bar">
-            <form action={setFlagAction}>
-              <input type="hidden" name="id" value={set.id} />
-              <input type="hidden" name="what" value="release" />
-              <button type="submit" className={`staff-eval__btn${set.released ? "" : " staff-eval__btn--primary"}`}>
-                {set.released ? "ซ่อนผลจากพนักงาน" : "ประกาศผลให้พนักงานเห็น"}
-              </button>
-            </form>
             <form action={setFlagAction}>
               <input type="hidden" name="id" value={set.id} />
               <input type="hidden" name="what" value="open" />
@@ -214,16 +217,15 @@ export default async function ExamSetDetailPage({ params, searchParams }: PagePr
         <p className="eyebrow">คนสอบ</p>
         <ul className="exam-sets__people exam-sets__people--wide">
           {rows.map((r) => {
-            const t = r.attempt && (r.state === "graded" || r.state === "submitted") ? totals(set, r.attempt) : null;
+            const t = r.best && examResult(set, r.best, rules);
             return (
               <li key={r.code}>
                 <Link href={`/admin/exam-sets/${set.id}?staff=${encodeURIComponent(r.code)}`} aria-current={selected?.code === r.code ? "page" : undefined}>
-                  <span className="exam-sets__name">{r.name}</span>
+                  <span className="exam-sets__name">{r.name} · {r.rounds.length} ครั้ง
+                    {r.rounds.length > 0 && <small>ล่าสุด {thaiDateTime(r.rounds[0].startedAt)}</small>}
+                  </span>
                   <span className="exam-sets__right">
-                    {t && r.state === "graded" ? <b>{t.percent}%</b> : null}
-                    <span className={`staff-eval__st${r.state === "graded" ? " staff-eval__st--ok" : r.state === "not_started" ? "" : " staff-eval__st--low"}`}>
-                      {ATTEMPT_STATE_LABEL[r.state]}
-                    </span>
+                    {t ? <b>ดีที่สุด {t.overall.percent}% · {t.passed ? "ผ่าน" : "ไม่ผ่าน"}</b> : ATTEMPT_STATE_LABEL[r.state]}
                   </span>
                 </Link>
               </li>
@@ -232,12 +234,22 @@ export default async function ExamSetDetailPage({ params, searchParams }: PagePr
         </ul>
       </section>
 
+      {selected && <section className="exam-history">
+        <h3>ประวัติสอบ · {selected.name}</h3>
+        {selected.rounds.map(a => <Link key={a.id} href={`?staff=${encodeURIComponent(selected.code)}&round=${encodeURIComponent(a.id)}`} aria-current={selAttempt === a ? "page" : undefined}>
+          <span>{thaiDateTime(a.startedAt)}
+            <small>ใช้ {duration(a)} · เกณฑ์ {a.threshold ?? (a.instant ? monthlyThreshold(Date.parse(a.submittedAt || a.deadlineAt), rules.monthly) : rules.minPercent)}%</small>
+          </span>
+          <b>{isSubmitted(a, now) ? `${selected.best === a ? "ดีที่สุด " : !isGraded(set, a) ? "เบื้องต้น " : ""}${totals(set, a).percent}%` : ATTEMPT_STATE_LABEL[attemptState(set, a, now)]}</b>
+        </Link>)}
+      </section>}
       {selected ? (
         selAttempt ? (
           <ExamGrader
+            rules={rules}
             key={selAttempt.id}
             name={selected.name}
-            attemptId={attemptId(set.id, selected.code)}
+            attemptId={selAttempt.id}
             questions={ordered}
             initial={selAttempt}
             submitted={isSubmitted(selAttempt, now)}
