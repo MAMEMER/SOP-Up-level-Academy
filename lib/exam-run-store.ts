@@ -1,9 +1,10 @@
 import "server-only";
+import { gradeWritten } from "./exam-ai.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Query } from "firebase-admin/firestore";
 import { adminDb, hasAdminCredentials } from "./firebase-admin.ts";
-import { defaultPassRules, parsePassRules, type ExamPassRules } from "./exam-run.ts";
+import { isGraded, isExpired, monthlyThreshold, defaultPassRules, parsePassRules, type ExamPassRules } from "./exam-run.ts";
 import type { ExamAttempt, ExamSet } from "./exam-run.ts";
 
 // ข้อสอบออนไลน์ — ชุดข้อสอบ (sop_exam_sets) + การทำข้อสอบของแต่ละคน (sop_exam_attempts, รอบแรกใช้ id เดิม รอบถัดไปต่อท้ายด้วยเลขรอบ).
@@ -230,4 +231,43 @@ export async function fetchAttemptSummaries(staffCode: string): Promise<AttemptS
       .map((a) => ({ id: a.id, setId: a.setId, staffCode: a.staffCode, deadlineAt: a.deadlineAt, submittedAt: a.submittedAt }));
   }
   return [];
+}
+
+// Claim in Firestore, then call the model outside the retryable transaction.
+export async function gradeSubmission(set: ExamSet, attempt: ExamAttempt) {
+  if (!attempt.instant || !attempt.submittedAt || attempt.gradingFinished) return attempt;
+  const started = Date.now();
+  let claimed = false;
+  const row = await mutateAttempt(attempt.id, cur => {
+    claimed = !cur.gradingFinished && started - (cur.gradingStarted || 0) > 35000;
+    return claimed ? { ...cur, gradingStarted: started } : null;
+  });
+  if (!claimed || !row) return row ?? attempt;
+  const ai = await gradeWritten(row.questions ?? set.questions, row.answers);
+  return await mutateAttempt(row.id, cur => {
+    if (cur.gradingStarted !== started) return null;
+    const grades = { ...cur.grades };
+    for (const [id, g] of Object.entries(ai)) {
+      grades[id] = { ...g, ...grades[id] };
+    }
+    const next = { ...cur, grades, gradingFinished: true, gradeRev: (cur.gradeRev || 0) + 1 };
+    return { ...next, gradedBy: cur.gradedBy || "AI", gradedAt: isGraded(set, next) ? new Date().toISOString() : null };
+  }) ?? row;
+}
+
+export async function finishExpired(set: ExamSet, attempt: ExamAttempt, rules: ExamPassRules) {
+  if (!attempt.instant || attempt.gradingFinished) return attempt;
+  const row = attempt.submittedAt ? attempt : await mutateAttempt(attempt.id, cur => {
+    if (cur.submittedAt || !isExpired(cur, Date.now())) return null;
+    return { ...cur, submittedAt: cur.deadlineAt, submitMode: "expired",
+      threshold: monthlyThreshold(Date.parse(cur.deadlineAt), rules.monthly) };
+  });
+  return row ? gradeSubmission(set, row) : attempt;
+}
+
+// Only new attempts opt in. Older documents have no gradingFinished field.
+export async function unfinishedAttempts() {
+  if (storageMode() !== "firestore") return (await readLocal()).attempts.filter(a => a.gradingFinished === false);
+  const snap = await adminDb().collection(EXAM_ATTEMPTS_COLLECTION).where("gradingFinished", "==", false).get();
+  return snap.docs.map(doc => ({ ...doc.data(), id: doc.id } as ExamAttempt));
 }

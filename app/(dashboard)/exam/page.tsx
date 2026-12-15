@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { examShifts } from "../../../lib/exam-shifts.ts";
 import { fetchQuestions } from "../../../lib/exam-bank-store.ts";
 import Link from "next/link";
-import { CheckCircle2, FileText, XCircle } from "lucide-react";
+import { CheckCircle2, FileText } from "lucide-react";
 import { canWrite, requireUser } from "../../../lib/auth.ts";
 import { employeeCodeForEmail } from "../../../lib/employee-directory.ts";
 import {
@@ -16,7 +16,7 @@ import {
   examResult,
   mergeAnswers,
   sanitizePatch,
-  scoreMc,
+  answeredCount, monthlyThreshold,
   setIsOpen,
   drawAttempt, forAttempt, staffAnswers, startBlock, history, bestAttempt, questionCount, isSubmitted,
   toStaffQuestions,
@@ -29,7 +29,7 @@ import {
   type TakePayload
 } from "../../../lib/exam-run.ts";
 import { ExamResultTable } from "../../../components/ExamResultTable.tsx";
-import { fetchPassRules, createAttemptOnce, fetchAttempt, fetchAttempts, fetchSet, fetchSets, mutateAttempt } from "../../../lib/exam-run-store.ts";
+import { finishExpired, gradeSubmission, fetchPassRules, createAttemptOnce, fetchAttempt, fetchAttempts, fetchSet, fetchSets, mutateAttempt } from "../../../lib/exam-run-store.ts";
 import { ExamTake } from "../../../components/ExamTake.tsx";
 
 // ข้อสอบออนไลน์ของพนักงาน — ทำบนมือถือ บันทึกอัตโนมัติ หมดเวลาส่งเอง.
@@ -101,6 +101,8 @@ async function startAction(setId: string, resume?: string): Promise<StartResult>
       savedAt: startedAt,
       rev: 0,
       answerRev: {},
+      instant: true,
+      gradingFinished: false,
       submittedAt: null,
       submitMode: null,
       grades: {},
@@ -170,6 +172,8 @@ async function submitAction(id: string, patchJson: string, baseRev: number, auto
     const patch = sanitizePatch(JSON.parse(patchJson), own.set);
     const base = Number(baseRev) || 0;
     const now = Date.now();
+    const rules = await fetchPassRules();
+    const submitted = (ms: number) => ({ instant: true, gradingFinished: false, threshold: monthlyThreshold(ms, rules.monthly), submittedAt: new Date(ms).toISOString() });
     let mine = true as boolean;
     const res = await mutateAttempt(own.id, (cur) => {
       if (cur.staffCode !== who.staffCode) {
@@ -177,7 +181,7 @@ async function submitAction(id: string, patchJson: string, baseRev: number, auto
         return null;
       }
       if (cur.submittedAt) return null;
-      if (isExpired(cur, now)) return { ...cur, submittedAt: cur.deadlineAt, submitMode: "expired" };
+      if (isExpired(cur, now)) return { ...cur, ...submitted(Date.parse(cur.deadlineAt)), submitMode: "expired" };
       // questions changed on another phone after baseRev keep the server answer
       const merged = mergeAnswers(cur, patch, base);
       return {
@@ -186,11 +190,12 @@ async function submitAction(id: string, patchJson: string, baseRev: number, auto
         answerRev: merged.answerRev,
         rev: merged.rev,
         savedAt: new Date(now).toISOString(),
-        submittedAt: new Date(now).toISOString(),
+        ...submitted(auto && now >= Date.parse(cur.deadlineAt) ? Date.parse(cur.deadlineAt) : now),
         submitMode: auto ? "auto" : "manual"
       };
     });
     if (!res || !mine) return { ok: false, error: "ยังไม่ได้เริ่มทำข้อสอบ" };
+    await gradeSubmission(own.set, res);
     return { ok: true };
   } catch {
     return { ok: false, error: "ส่งไม่สำเร็จ ลองอีกครั้ง", retry: true };
@@ -212,12 +217,15 @@ export default async function ExamPage({ searchParams }: PageProps) {
   const readOnly = !canWrite(user);
   const now = Date.now();
 
+  const rules = await fetchPassRules();
+  const threshold = monthlyThreshold(now, rules.monthly);
   const hero = (
     <section className="board-hero">
       <div>
         <p className="eyebrow">ข้อสอบพนักงาน</p>
         <h2>ข้อสอบออนไลน์</h2>
         <p>สอบซ้ำได้หลังจบรอบ 60 นาที นับคะแนนดีที่สุด</p>
+        <p>เกณฑ์ผ่านเดือนนี้ {threshold}%</p>
       </div>
     </section>
   );
@@ -238,16 +246,21 @@ export default async function ExamPage({ searchParams }: PageProps) {
   const chosen = mine.find(s => s.id === params.set);
   if (chosen) {
     const rows = history(attempts, chosen.id, staffCode);
+    const latest = rows[0];
+    if (!readOnly && latest?.instant && isSubmitted(latest, now) && !latest.gradingFinished) {
+      rows[0] = await finishExpired(chosen, latest, rules);
+    }
     const attempt = rows.find(a => a.id === params.round && isSubmitted(a, now));
     if (!attempt) {
       const last = rows[0];
       const running = last && !isSubmitted(last, now);
       const best = bestAttempt(chosen, rows, now);
-      const counted = best && chosen.released ? examResult(chosen, best, await fetchPassRules()) : null;
+      const counted = best ? examResult(chosen, best, rules) : null;
       const block = running ? "" : !setIsOpen(chosen, now) ? "ปิดรับสอบแล้ว" : startBlock(now, chosen.durationMin, shifts, last);
       return (
         <main className="page staff-eval exam-take">
           <Link href="/exam" className="back-link">← ข้อสอบทั้งหมด</Link>
+          {!running && <b>เกณฑ์ผ่านเดือนนี้ {threshold}%</b>}
           <ExamTake
             key={`${chosen.id}:${last?.id}:${running}`}
             setId={chosen.id}
@@ -267,7 +280,7 @@ export default async function ExamPage({ searchParams }: PageProps) {
             {counted && <p>คะแนนดีที่สุด {counted.overall.percent}% · {counted.passed ? "ผ่าน" : "ไม่ผ่าน"}</p>}
             {rows.map(a => <Link key={a.id} href={`/exam?set=${chosen.id}&round=${encodeURIComponent(a.id)}`}>
               <span>{thaiDateTime(a.startedAt)}</span>
-              <b>{!isGraded(chosen, a) ? "รอตรวจ" : !chosen.released ? "รอประกาศผล" :
+              <b>{!isGraded(chosen, a) ? `เบื้องต้น ${totals(chosen, a).percent}%` :
                 `${best === a ? "ดีที่สุด " : ""}${totals(chosen, a).percent}%`}</b>
             </Link>)}
           </section>}
@@ -276,10 +289,8 @@ export default async function ExamPage({ searchParams }: PageProps) {
     }
     const snapshot = forAttempt(chosen, attempt);
     const graded = isGraded(chosen, attempt);
-    const showScore = chosen.released && graded && attempt;
-    const result = showScore ? examResult(chosen, showScore, await fetchPassRules()) : null;
-    const t = result?.overall;
-    const perQ = scoreMc(snapshot, attempt.answers || {}).perQ;
+    const result = examResult(chosen, attempt, rules);
+    const t = result.overall;
     const ordered = toStaffQuestions(snapshot, attempt.order);
     return (
       <main className="page staff-eval exam-take">
@@ -288,53 +299,23 @@ export default async function ExamPage({ searchParams }: PageProps) {
           <CheckCircle2 size={40} className="exam-take__done-icon" aria-hidden />
           <h2>ส่งข้อสอบแล้ว ขอบคุณ</h2>
           <p className="staff-eval__muted">{chosen.title}{attempt?.submittedAt ? ` · ส่งเมื่อ ${thaiDateTime(attempt.submittedAt)}` : ""}</p>
-          {!showScore ? <p className="staff-eval__muted">{graded ? "รอประกาศผล" : "รอตรวจข้อเขียน"} เมื่อประกาศผลแล้วคะแนนจะขึ้นที่หน้านี้</p> : null}
+          {!graded && <p role="status">คะแนนเบื้องต้น · รอแอดมินตรวจ {t.essayCount - t.essayGraded} ข้อ</p>}
         </div>
-        {showScore && t && result ? (
-          <>
-            <div className="staff-eval__card staff-eval__sum">
-              <div className="staff-eval__big">{t.percent}<small> %</small></div>
-              <div>
-                <b>ได้ {t.raw} จาก {t.max} คะแนน</b>
-                <div className="staff-eval__parts">
-                  <span>ปรนัย <b>{t.mcCorrect}</b> / {t.mcTotal}</span>
-                  {t.essayCount ? <span>อธิบาย <b>{t.essayPoints}</b> / {t.essayMax}</span> : null}
-                </div>
-              </div>
+        <div className="staff-eval__card staff-eval__sum">
+          <div className="staff-eval__big">{t.percent}<small> %</small></div>
+          <div>
+            <b>ได้ {t.raw} จาก {t.max} คะแนน</b>
+            <div className="staff-eval__parts">
+              <span>ปรนัย <b>{t.mcCorrect}</b> / {t.mcTotal}</span>
+              {t.essayCount ? <span>อธิบาย <b>{t.essayPoints}</b> / {t.essayMax}</span> : null}
             </div>
-            <ExamResultTable result={result} />
-            <div className="staff-eval__card">
-              <b>ผลรายข้อ</b>
-              <ol className="exam-take__result">
-                {ordered.map((q, i) => {
-                  const g = attempt.grades?.[q.qid];
-                  const value = attempt.answers[q.qid];
-                  const key = snapshot.questions.find(x => x.qid === q.qid)!;
-                  const chainScore = q.type === "chain" ? totals({ questions: [key] }, { answers: attempt.answers, grades: attempt.grades }).raw : 0;
-                  const selected = typeof value === "object" ? value.choice : value;
-                  return (
-                    <li key={q.qid}>
-                      <span className="exam-take__rn">{i + 1}</span>
-                      <span className="exam-take__rt">{q.text}
-                        {q.choices.map((c, k) => <small key={k} style={{ display: "block" }}>{c}{k === selected && " · คุณเลือก"}{k === key.answer && " · ถูก"}</small>)}
-                      </span>
-                      {q.type === "mc" ? (
-                        perQ[q.qid] ? (
-                          <span className="staff-eval__st staff-eval__st--ok"><CheckCircle2 size={14} aria-hidden /> ถูก</span>
-                        ) : (
-                          <span className="staff-eval__st staff-eval__st--low"><XCircle size={14} aria-hidden /> ผิด</span>
-                        )
-                      ) : (
-                        <span className="staff-eval__st">{q.type === "chain" ? `${chainScore}/10` : g ? `${g.score}/10` : "-"}</span>
-                      )}
-                      {q.type !== "mc" && g?.note ? <small className="exam-take__note">{g.note}</small> : null}
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
-          </>
-        ) : null}
+          </div>
+        </div>
+        <ExamResultTable result={result} />
+        {!graded && ordered.map((q, i) => q.type !== "mc" && !attempt.grades?.[q.qid] &&
+          (q.type === "essay" || answeredCount([q], attempt.answers) > 0) ?
+          <p key={q.qid}>ข้อ {i + 1} · รอแอดมินตรวจ</p> : null)}
+        <Link className="back-link" href={`/exam?set=${chosen.id}`}>ดูประวัติสอบ</Link>
       </main>
     );
   }
@@ -356,7 +337,7 @@ export default async function ExamPage({ searchParams }: PageProps) {
             const block = !setIsOpen(s, now) ? "ปิดรับสอบแล้ว" : startBlock(now, s.durationMin, shifts, a);
             const state = attemptState(s, a, now);
             const label = ATTEMPT_STATE_LABEL[state];
-            const t = best && s.released ? totals(s, best) : null;
+            const t = best ? totals(s, best) : null;
             return (
               <Link key={s.id} href={`/exam?set=${encodeURIComponent(s.id)}`} className="exam-take__item">
                 <FileText size={22} aria-hidden className="exam-take__item-icon" />
@@ -369,7 +350,7 @@ export default async function ExamPage({ searchParams }: PageProps) {
                   {t && <span>คะแนนดีที่สุด {t.percent}%</span>}
                 </span>
                 <span className={`staff-eval__st${state === "not_started" || state === "in_progress" ? " staff-eval__st--low" : " staff-eval__st--ok"}`}>
-                  {state === "submitted" ? "รอตรวจ" : state === "graded" && !s.released ? "รอประกาศผล" : label}
+                  {state === "submitted" ? "รอตรวจ" : label}
                 </span>
               </Link>
             );

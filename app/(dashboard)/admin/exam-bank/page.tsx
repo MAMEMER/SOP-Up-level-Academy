@@ -1,3 +1,4 @@
+import { generateVariants } from "../../../../lib/exam-ai.ts";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canWrite, requireUser } from "../../../../lib/auth.ts";
@@ -46,9 +47,9 @@ async function saveAction(id: string | null, payload: string): Promise<BankResul
     const cur = id ? await fetchQuestion(id) : null;
     if (id && !cur) return { ok: false, error: "ไม่พบข้อนี้ อาจถูกลบไปแล้ว" };
     const question: ExamQuestion = cur
-      ? { ...cur, ...res.body, note: "", prev: bodyOf(cur), by: who.by, updatedAt: now }
+      ? { ...cur, ...res.body, variants: JSON.stringify(bodyOf(cur)) === JSON.stringify(bodyOf(res.body)) ? cur.variants ?? [] : [], note: "", prev: bodyOf(cur), by: who.by, updatedAt: now }
       : { ...res.body, id: newQuestionId(), status: (raw as { review?: boolean }).review === true ? "review" : "use", seq: Date.now(), note: "", by: who.by, updatedAt: now };
-    await saveQuestion(question);
+    await saveQuestion(question, cur?.updatedAt);
     return { ok: true, question };
   } catch {
     return { ok: false, error: "บันทึกไม่สำเร็จ ลองอีกครั้ง" };
@@ -63,7 +64,7 @@ async function statusAction(id: string, status: "use" | "drop"): Promise<BankRes
     const cur = await fetchQuestion(id);
     if (!cur) return { ok: false, error: "ไม่พบข้อนี้" };
     const question: ExamQuestion = { ...cur, status: status === "drop" ? "drop" : "use", by: who.by, updatedAt: new Date().toISOString() };
-    await saveQuestion(question);
+    await saveQuestion(question, cur?.updatedAt);
     return { ok: true, question };
   } catch {
     return { ok: false, error: "บันทึกไม่สำเร็จ ลองอีกครั้ง" };
@@ -77,8 +78,8 @@ async function undoAction(id: string): Promise<BankResult> {
   try {
     const cur = await fetchQuestion(id);
     if (!cur?.prev) return { ok: false, error: "ไม่มีฉบับก่อนหน้าให้ย้อน" };
-    const question: ExamQuestion = { ...cur, ...cur.prev, prev: bodyOf(cur), note: "", by: who.by, updatedAt: new Date().toISOString() };
-    await saveQuestion(question);
+    const question: ExamQuestion = { ...cur, ...cur.prev, variants: [], prev: bodyOf(cur), note: "", by: who.by, updatedAt: new Date().toISOString() };
+    await saveQuestion(question, cur?.updatedAt);
     return { ok: true, question };
   } catch {
     return { ok: false, error: "ย้อนไม่สำเร็จ ลองอีกครั้ง" };
@@ -105,6 +106,36 @@ function aiLimited(key: string): boolean {
   recent.push(now);
   aiHits.set(key, recent);
   return recent.length > 40;
+}
+
+async function variantsAction(id: string, version: string, action: "generate" | "bulk" | number): Promise<BankResult> {
+  "use server";
+  const who = await editor();
+  if (!who.ok) return who;
+  const stale = { ok: false as const, error: "ข้อมูลเปลี่ยนแล้ว โหลดหน้าใหม่อีกครั้ง" };
+  try {
+    if (typeof id !== "string" || id.includes("/")) return stale;
+    const cur = await fetchQuestion(id);
+    if (!cur || cur.updatedAt !== version) return stale;
+    let variants = cur.variants ?? [];
+    if (typeof action === "number") {
+      if (!Number.isInteger(action) || !variants[action]) return stale;
+      variants = variants.filter((_, i) => i !== action);
+    } else {
+      if (action === "bulk" && (cur.status !== "use" || variants.length)) return stale;
+      if (!process.env.ANTHROPIC_API_KEY) return { ok: false, error: "ยังไม่ได้ตั้งค่า AI" };
+      if (action !== "bulk" && action !== "generate") return stale;
+      if (aiLimited(action === "bulk" ? `bulk:${who.by}:${id}` : who.by)) return { ok: false, error: "ใช้ AI ถี่เกิน รอสักครู่แล้วลองใหม่" };
+      const fresh = await generateVariants(cur);
+      if (!fresh.length) return { ok: false, error: "ไม่มีแบบที่ผ่านการตรวจ" };
+      variants = [...variants, ...fresh];
+    }
+    const question = { ...cur, variants, updatedAt: new Date().toISOString(), by: who.by };
+    await saveQuestion(question, version);
+    return { ok: true, question };
+  } catch {
+    return { ok: false, error: "อัปเดตแบบอื่นไม่สำเร็จ ลองโหลดใหม่" };
+  }
 }
 
 async function aiAction(kind: AiKind, basePayload: string, hint: string): Promise<AiResult> {
@@ -181,7 +212,7 @@ export default async function ExamBankPage() {
           <p className="eyebrow">คลังข้อสอบพนักงาน</p>
           <h2>คลังข้อสอบ</h2>
           <p><Link href="/admin/exam-sets" className="btn-soft">สร้างชุดข้อสอบออนไลน์ / ตรวจข้อสอบ</Link></p>
-          <p>แก้ข้อสอบร่วมกันได้ ทุกการแก้บันทึกเข้าระบบทันที · พิมพ์แก้เอง หรือให้ AI ช่วยเขียนให้อ่านง่าย ปรับช้อยส์ ทำข้อใหม่ · AI จะโชว์ร่างก่อนเสมอ กด "ใช้อันนี้" ถึงจะบันทึก</p>
+          <p>แก้ข้อสอบร่วมกันได้ ทุกการแก้บันทึกเข้าระบบทันที · พิมพ์แก้เอง หรือให้ AI ช่วยเขียนให้อ่านง่าย ปรับช้อยส์ ทำข้อใหม่ · แบบอื่นที่ AI ตรวจผ่านจะบันทึกทันที</p>
         </div>
       </section>
       <ExamBank
@@ -191,6 +222,7 @@ export default async function ExamBankPage() {
         setStatus={statusAction}
         undo={undoAction}
         importSeed={importAction}
+        variants={variantsAction}
         ai={aiAction}
       />
     </main>

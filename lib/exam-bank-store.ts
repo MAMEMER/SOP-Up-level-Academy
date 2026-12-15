@@ -52,15 +52,21 @@ export async function fetchQuestion(id: string): Promise<ExamQuestion | null> {
   return null;
 }
 
-export async function saveQuestion(q: ExamQuestion): Promise<void> {
+export async function saveQuestion(q: ExamQuestion, expected?: string): Promise<void> {
   const mode = storageMode();
   if (mode === "unavailable") throw new Error("exam_bank_storage_unavailable");
   const clean = JSON.parse(JSON.stringify(q)) as ExamQuestion; // Firestore rejects undefined
   if (mode === "firestore") {
-    await adminDb().collection(EXAM_BANK_COLLECTION).doc(q.id).set(clean);
+    const ref = adminDb().collection(EXAM_BANK_COLLECTION).doc(q.id);
+    if (expected === undefined) await ref.set(clean);
+    else await adminDb().runTransaction(async tx => {
+      if ((await tx.get(ref)).data()?.updatedAt !== expected) throw Error("stale question");
+      tx.set(ref, clean);
+    });
     return;
   }
   const rows = await readLocal();
+  if (expected !== undefined && rows.find(row => row.id === q.id)?.updatedAt !== expected) throw Error("stale question");
   await writeLocal([...rows.filter((r) => r.id !== q.id), clean]);
 }
 

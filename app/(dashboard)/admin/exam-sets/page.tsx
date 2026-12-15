@@ -43,6 +43,7 @@ async function saveRulesAction(input: unknown): Promise<string> {
   if (!rules) return "กรอกเกณฑ์ทุกหมวดตั้งแต่ 0 ถึง 100";
   try {
     await savePassRules(rules);
+    revalidatePath("/exam");
     revalidatePath("/admin/exam-sets");
     return "";
   } catch {
@@ -161,7 +162,6 @@ export default async function ExamSetsPage() {
               </div>
               <div className="exam-bank__stats">
                 {(Object.keys(ATTEMPT_STATE_LABEL) as AttemptState[]).map((st) => <span key={st}>{ATTEMPT_STATE_LABEL[st]} {count(st)}</span>)}
-                {s.released ? <span>ประกาศผลแล้ว</span> : null}
               </div>
               <ul className="exam-sets__people">
                 {rows.map((r) => (

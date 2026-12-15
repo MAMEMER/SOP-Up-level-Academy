@@ -16,6 +16,7 @@ type Props = {
   setStatus: (id: string, status: "use" | "drop") => Promise<BankResult>;
   undo: (id: string) => Promise<BankResult>;
   importSeed: () => Promise<ImportResult>;
+  variants: (id: string, version: string, action: "generate" | "bulk" | number) => Promise<BankResult>;
   ai: (kind: AiKind, base: string, hint: string) => Promise<AiResult>;
 };
 
@@ -44,7 +45,7 @@ function writeDraft(id: string, body: Draft | null) {
   }
 }
 
-export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, ai }: Props) {
+export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, ai, variants }: Props) {
   const [list, setList] = useState<ExamQuestion[]>(initial);
   const [cat, setCat] = useState("");
   const [type, setType] = useState("");
@@ -93,6 +94,31 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
   }, [list, cat, type, status, q]);
 
   const using = list.filter((x) => (x.status || "use") === "use");
+  const missing = using.filter(x => !x.variants?.length);
+  const [progress, setProgress] = useState("");
+  const [bulk, setBulk] = useState(false);
+
+  async function generateMissing() {
+    if (!confirm(`สร้างแบบอื่นให้ ${missing.length} ข้อ มีค่าใช้ AI เปิดหน้านี้ไว้จนเสร็จ`)) return;
+    setBulk(true);
+    let count = 0;
+    for (const [i, x] of missing.entries()) {
+      setProgress(`กำลังสร้าง ${i + 1}/${missing.length}`);
+      const res = await variants(x.id, x.updatedAt, "bulk").catch(() => ({ ok: false as const, error: "เชื่อมต่อไม่ได้" }));
+      if (res.ok) {
+        upsert(res.question);
+        count++;
+      } else if (res.error === "ไม่มีแบบที่ผ่านการตรวจ") continue;
+      else {
+        setProgress(`สร้างแล้ว ${count} ข้อ · ${res.error}`);
+        setBulk(false);
+        return;
+      }
+    }
+    setProgress(`สร้างแล้ว ${count} จาก ${missing.length} ข้อ`);
+    setBulk(false);
+  }
+
   const upsert = (question: ExamQuestion) => setList((rows) => (rows.some((r) => r.id === question.id) ? rows.map((r) => (r.id === question.id ? question : r)) : [...rows, question]));
   const resetShown = () => setShown(40);
 
@@ -201,6 +227,11 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
         {EXAM_CATS.map((c) => <span key={c}>{c} {using.filter((x) => x.cat === c).length}</span>)}
       </div>
 
+      {canSave && <div className="staff-eval__bar">
+        <button className="staff-eval__btn" disabled={bulk || !missing.length} onClick={generateMissing}>สร้างแบบอื่นทุกข้อที่ยังไม่มี ({missing.length})</button>
+        <span role="status">{progress}</span>
+      </div>}
+
       {!list.length ? (
         <div className="staff-eval__card">
           <b>คลังยังว่าง</b>
@@ -252,8 +283,19 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
           return (
             <div key={x.id} className={`staff-eval__card exam-bank__q${st === "drop" ? " exam-bank__q--drop" : ""}`}>
               <QuestionView q={x} n={i + 1} />
+              {!!x.variants?.length && <details className="exam-variants">
+                <summary>คำถามแบบอื่น ({x.variants.length})</summary>
+                {x.variants.map((v, index) => <section key={v.text}>
+                  <small>{v.source} · {new Date(v.at).toLocaleString("th-TH", { timeZone: "Asia/Bangkok" })}</small>
+                  <QuestionView q={{ ...bodyOf(x), ...v, explain: "" }} />
+                  {canSave && <button className="staff-eval__btn" disabled={bulk || busy[x.id]} onClick={() => {
+                    if (confirm("ลบคำถามแบบนี้ออกจากคลัง?")) void run(x.id, () => variants(x.id, x.updatedAt, index), "ลบแบบนี้แล้ว");
+                  }}>ลบแบบนี้</button>}
+                </section>)}
+              </details>}
               {canSave ? (
                 <div className="staff-eval__bar">
+                  <button className="staff-eval__btn exam-bank__ai" disabled={bulk || busy[x.id]} onClick={() => run(x.id, () => variants(x.id, x.updatedAt, "generate"), "บันทึกแบบที่ผ่านการตรวจแล้ว")}>{busy[x.id] ? "กำลังบันทึก" : "สร้างคำถามแบบอื่น"}</button>
                   <button type="button" className="staff-eval__btn" onClick={() => setEditing(x.id)}><Pencil size={16} /> แก้เอง</button>
                   <button type="button" className="staff-eval__btn exam-bank__ai" disabled={p?.loading} onClick={() => askAi(x.id, "simple", bodyOf(x), "")}>อ่านง่ายขึ้น</button>
                   {x.type !== "essay" ? <button type="button" className="staff-eval__btn exam-bank__ai" disabled={p?.loading} onClick={() => askAi(x.id, "choices", bodyOf(x), "")}>ปรับช้อยส์</button> : null}

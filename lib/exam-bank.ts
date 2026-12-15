@@ -27,7 +27,10 @@ export type QuestionBody = {
   explain: string;
 };
 
+export type QuestionVariant = Pick<QuestionBody, "text" | "choices" | "essayPrompt"> & { source: string; at: string };
+
 export type ExamQuestion = QuestionBody & {
+  variants?: QuestionVariant[];
   id: string;
   status: QuestionStatus;
   seq: number;

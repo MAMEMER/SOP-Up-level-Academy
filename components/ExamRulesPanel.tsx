@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { EXAM_CATS } from "../lib/exam-bank.ts";
-import type { ExamPassRules } from "../lib/exam-run.ts";
+import { monthlyDefaults, type ExamPassRules } from "../lib/exam-run.ts";
 
 type Props = {
   initial: ExamPassRules;
@@ -12,7 +12,7 @@ type Props = {
 const draftKey = "exam-pass-rules-draft";
 function fields(rules: ExamPassRules) {
   return {
-    overall: String(rules.minPercent),
+    months: (rules.monthly ?? monthlyDefaults).map(row => ({ from: row.from, value: String(row.overall) })),
     rows: EXAM_CATS.map(cat => ({ cat, min: String(rules.categories[cat].minPercent), critical: rules.categories[cat].critical }))
   };
 }
@@ -44,7 +44,8 @@ export function ExamRulesPanel({ initial, save }: Props) {
   async function submit() {
     setBusy(true);
     const error = await save({
-      minPercent: Number(draft.overall),
+      minPercent: initial.minPercent,
+      monthly: draft.months.map(m => ({ from: m.from, overall: Number(m.value) })),
       categories: Object.fromEntries(draft.rows.map(r => [r.cat, { minPercent: Number(r.min), critical: r.critical }]))
     }).catch(() => "เชื่อมต่อไม่ได้ ลองอีกครั้ง");
     setBusy(false);
@@ -59,10 +60,12 @@ export function ExamRulesPanel({ initial, save }: Props) {
   return (
     <details className="exam-sets__rules">
       <summary>เกณฑ์ผ่าน · ค่าเริ่มต้น แก้ได้</summary>
-      <p className="staff-eval__muted">ใช้กับทุกชุด รวมถึงผลเดิม ต้องผ่านทั้งคะแนนรวมและทุกหมวดที่เลือกบังคับ</p>
+      <p className="staff-eval__muted">คะแนนรวมใช้ตามเดือนที่ส่ง เกณฑ์รายหมวดมีผลทุกรอบ รวมถึงผลเดิม</p>
       <form onSubmit={e => { e.preventDefault(); void submit(); }}>
         <fieldset disabled={busy}>
-          <label>คะแนนรวมขั้นต่ำ (%) <input {...number} value={draft.overall} onChange={e => update({ ...draft, overall: e.target.value })} /></label>
+          {draft.months.map(m => <label key={m.from}>คะแนนรวมตั้งแต่ {m.from} (%)
+            <input {...number} value={m.value} onChange={e => update({ ...draft, months: draft.months.map(x => x === m ? { ...x, value: e.target.value } : x) })} />
+          </label>)}
           {draft.rows.map(row => {
             const edit = (patch: Partial<typeof row>) => update({ ...draft, rows: draft.rows.map(r => r === row ? { ...r, ...patch } : r) });
             return (

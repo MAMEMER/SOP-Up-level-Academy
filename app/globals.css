@@ -10494,3 +10494,16 @@ a.peer-review__tr:hover,
   .exam-take__list { max-width: 900px; }
 }
 .exam-take > .board-hero { padding-top: 16px; margin-top: 0; }
+
+.exam-variants { margin-block: 12px; overflow-wrap: anywhere; }
+.exam-variants summary, .exam-grade summary { min-height: 44px; padding-block: 10px; cursor: pointer; font-weight: 500; }
+.exam-variants section { border-top: 1px solid var(--se-line); padding-block: 12px; }
+.exam-bank :is(button, select, input:not([type=checkbox],[type=radio]), .back-link) { min-height: 44px; }
+.exam-bank :is(input, select, textarea), .exam-take :is(input, textarea) { font-size: 16px; }
+.exam-history small, .exam-sets__name small { display: block; color: var(--se-muted); font-weight: 400; }
+.exam-sets__people--wide { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+.exam-sets__people--wide a { flex-wrap: wrap; }
+.exam-bank .exam-sets__name { white-space: normal; overflow-wrap: anywhere; }
+.exam-bank .btn-soft { display: inline-flex; align-items: center; min-height: 44px; }
+.exam-bank .exam-bank__bar { position: static; }
+.exam-grade .exam-grade__save:not(:has(button:enabled)) { position: static; }

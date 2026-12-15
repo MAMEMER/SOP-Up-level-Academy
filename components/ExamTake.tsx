@@ -317,13 +317,13 @@ function Runner({
         error: "เชื่อมต่อไม่ได้ ลองอีกครั้ง",
         retry: true
       }));
-      setSubmitting(false);
       if (res.ok) {
         finished.current = true;
         writeLocal(store, null);
-        router.refresh();
+        router.replace(`/exam?set=${encodeURIComponent(setId)}&round=${encodeURIComponent(payload.attemptId)}`);
         return;
       }
+      setSubmitting(false);
       // network / temporary server problem: keep trying at time-out. Anything else (e.g. no longer assigned): stop and show it.
       if (auto && res.retry) {
         setError(`${res.error} · ระบบจะลองส่งให้อีกครั้ง`);
@@ -337,16 +337,18 @@ function Runner({
 
   const remaining = ready ? deadline - now : Number.POSITIVE_INFINITY;
   useEffect(() => {
-    if (ready && remaining <= 0 && !autoFired.current && !readOnly) {
+    if (!submitting && ready && remaining <= 0 && !autoFired.current && !readOnly) {
       autoFired.current = true;
       void doSubmit(true);
     }
-  }, [ready, remaining, readOnly, doSubmit]);
+  }, [submitting, ready, remaining, readOnly, doSubmit]);
 
   const answered = useMemo(() => questions.filter((q) => isAnswered(answers[q.qid])).length, [questions, answers]);
   const unanswered = questions.length - answered;
   const timeUp = ready && remaining <= 0;
   const locked = readOnly || !ready || timeUp || saveState === "locked";
+
+  if (submitting) return <p role="status" aria-live="polite">กำลังตรวจข้อเขียน</p>;
 
   function jump(i: number) {
     setJumpOpen(false);

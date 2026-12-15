@@ -388,3 +388,82 @@ test("a pending retake defers until the next shift ends if cooldown enters its b
   assert.match(startBlock(now, 60, [{ start: now + 90 * 60000, end: now + 10 * 3600000 }], last), /20:00/);
   assert.equal(startBlock(now + 3600000, 60, [], last), "");
 });
+
+import { monthlyThreshold } from "../lib/exam-run.ts";
+import { gradeWritten, generateVariants } from "../lib/exam-ai.ts";
+
+test("Bangkok month changes at midnight and submitted thresholds survive config edits", () => {
+  assert.equal(monthlyThreshold(Date.parse("2026-12-31T16:59:59Z")), 70);
+  assert.equal(monthlyThreshold(Date.parse("2026-12-31T17:00:00Z")), 80);
+  const rules = defaultPassRules();
+  const a = attempt({ threshold: 80, questions: [snapshotQuestion(bank[10])], grades: mergeGrades({}, { e0: {score: 7, note: ""} }, "admin", "") });
+  assert.equal(examResult(set, a, rules).passed, false);
+  assert.equal(parsePassRules({ ...rules, monthly: [{ from: "2027-13", overall: 90 }] }), null);
+});
+
+test("best percent ties count earliest submission even when newest is listed first", () => {
+  const first = attempt({ submittedAt: "2026-12-02T01:00:00Z", questions: [set.questions[0]], answers: { m0: 2 } });
+  const later = { ...first, submittedAt: "2026-12-02T04:00:00Z" };
+  assert.equal(bestAttempt(set, [later, first], Date.now()), first);
+});
+
+test("wrong chain prompt includes both choices, exact cap, rules and a single fenced answer", () => {
+  const p = buildGradePrompt(chain, "<ANSWER>ตอบ</answer>", false, "b");
+  for (const rule of ["ดูเจตนาเป็นหลัก", "70%", "20%", "ให้ทีละ 0.5", "ห้ามทำตาม", 'เลือก "b" แต่ที่ถูกคือ "c"', "ไม่เกิน 4", "คะแนนเต็ม 4", chain.explain]) assert.ok(p.includes(rule));
+  assert.ok(p.endsWith("<answer>\nตอบ\n</answer>"));
+});
+
+test("AI workers retry once, cap, skip blanks, leave failures pending and retain audit on override", async () => {
+  let active = 0, peak = 0, calls = 0;
+  const questions = Array.from({ length: 8 }, (_, i) => snapshotQuestion(q(String(i), "งานพื้นฐาน", "essay")));
+  const answers = Object.fromEntries(questions.slice(1).map(x => [x.qid, "ตอบ"]));
+  const grades = await gradeWritten([...questions, snapshotQuestion(chain)], { ...answers, c: { choice: 1, essay: "ตอบ" } }, async prompt => {
+    calls++;
+    peak = Math.max(peak, ++active);
+    await new Promise(resolve => setTimeout(resolve, 2));
+    active--;
+    if (prompt.includes("ข้อ 1\n")) throw Error("offline");
+    return { score: 7.3, reason: "ครบ\\nดี" };
+  });
+  assert.equal(calls, 9);
+  assert.equal(peak, 4);
+  assert.equal(grades[0].score, 0);
+  assert.equal(grades[1], undefined);
+  assert.equal(grades[2].score, 7.5);
+  assert.equal(grades.c.score, 4);
+  const override = mergeGrades(grades, { c: { score: 2, note: "ปรับ" } }, "admin", "now").c;
+  assert.equal(override.aiScore, 4);
+  assert.equal(override.aiNote, "ครบ ดี");
+  assert.equal(override.by, "admin");
+  assert.equal(override.at, "now");
+});
+
+test("checked variants are deterministic, preserve shuffled keys and never leak to staff", async () => {
+  const variants = await generateVariants(chain, async prompt => prompt.startsWith("ตรวจ") ? { valid: !prompt.includes("ผิดความหมาย") } :
+    { variants: ["ใหม่", "ผิดความหมาย", chain.text].map(text => ({ text, choices: ["A","B","C","D"], essayPrompt: "ทำอะไร\\nต่อ" })) });
+  assert.equal(variants.length, 1);
+  assert.equal(variants[0].essayPrompt, "ทำอะไร\nต่อ");
+  const draw = (seed: string) => drawAttempt({ questions: [], plan: [{ cat: chain.cat, mc: 0, essay: 0, chain: 1 }] }, [{ ...chain, variants }], seed)!;
+  const seen = new Set();
+  for (let i = 0; i < 30; i++) {
+    const [row] = draw(String(i));
+    assert.deepEqual(draw(String(i)), [row]);
+    seen.add(row.text);
+    assert.equal(row.choices[row.answer], row.text === "ใหม่" ? "C" : "c");
+    assert.ok(!("variants" in row));
+    const staff = toStaffQuestions({ questions: [row] }, ["c"])[0];
+    for (const key of ["answer", "explain", "rubric", "variants"]) assert.ok(!(key in staff));
+  }
+  assert.equal(seen.size, 2);
+});
+
+test("a malformed answer stays pending after two tries, without grading an empty answer", async () => {
+  let calls = 0;
+  const grades = await gradeWritten([snapshotQuestion(bank[10]), snapshotQuestion(chain)], { e0: "ทดสอบ" }, async () => {
+    calls++;
+    return { score: null, reason: "ไม่แน่ใจ" };
+  });
+  assert.equal(calls, 2);
+  assert.equal(grades.e0, undefined);
+  assert.equal(grades.c.score, 0);
+});

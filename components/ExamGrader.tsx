@@ -85,8 +85,8 @@ export function ExamGrader({ rules, name, attemptId, questions, initial, submitt
       const n = Number(r.score);
       if (r.score.trim() !== "" && Number.isFinite(n)) grades[qid] = { score: clampEssayScore(n)!, note: r.note, by: "", at: "" };
     }
-    return examResult({ questions }, { answers: attempt.answers || {}, grades }, rules);
-  }, [rows, questions, attempt.answers, rules]);
+    return examResult({ questions }, { answers: attempt.answers || {}, grades, threshold: attempt.threshold }, rules);
+  }, [rows, questions, attempt.answers, attempt.threshold, rules]);
   const live = result.overall;
 
   async function askAi(qid: string) {
@@ -159,6 +159,7 @@ export function ExamGrader({ rules, name, attemptId, questions, initial, submitt
             </div>
           );
         }
+        const audit = attempt.grades?.[q.qid];
         const r = rows[q.qid] || { score: "", note: "" };
         const s = ai[q.qid];
         return (
@@ -184,6 +185,9 @@ export function ExamGrader({ rules, name, attemptId, questions, initial, submitt
               <small>คำตอบ</small>
               <p>{String(typeof value === "object" ? value.essay : ans ?? "").trim() || "(ไม่ได้ตอบ)"}</p>
             </div>
+            {audit?.aiScore !== undefined && <p>AI ให้ {audit.aiScore}/{max} · {audit.aiNote}</p>}
+            {audit && audit.by !== "AI" && <p>แอดมินให้ {audit.score}/{max} · {audit.by} · {new Date(audit.at).toLocaleString("th-TH", { timeZone: "Asia/Bangkok" })} {audit.note}</p>}
+            {!audit && submitted && (q.type === "essay" || (typeof value === "object" && value.essay.trim())) && <p>รอแอดมินตรวจ</p>}
             <details className="exam-grade__rubric" open>
               <summary>เกณฑ์ให้คะแนน</summary>
               <p className="exam-bank__explain">{q.explain || "ไม่มีเกณฑ์ในคลัง"}</p>
@@ -194,7 +198,7 @@ export function ExamGrader({ rules, name, attemptId, questions, initial, submitt
                 <input type="number" inputMode="decimal" min={0} max={max} step={0.5} value={r.score} disabled={!canSave || !submitted} onChange={(e) => setRow(q.qid, { score: e.target.value })} />
               </label>
               <label className="staff-eval__field">
-                <span>หมายเหตุ (พนักงานเห็นเมื่อประกาศผล)</span>
+                <span>หมายเหตุสำหรับแอดมิน</span>
                 <input type="text" maxLength={500} value={r.note} disabled={!canSave || !submitted} onChange={(e) => setRow(q.qid, { note: e.target.value })} />
               </label>
             </div>

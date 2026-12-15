@@ -1,7 +1,7 @@
 import type { ExamResult } from "../lib/exam-run.ts";
 
 function status(passed: boolean | null) {
-  if (passed === null) return "รอตรวจข้อเขียน";
+  if (passed === null) return "รอแอดมินตรวจ";
   return <span className={`staff-eval__st staff-eval__st--${passed ? "ok" : "low"}`}>{passed ? "ผ่าน" : "ไม่ผ่าน"}</span>;
 }
 
@@ -9,7 +9,7 @@ export function ExamResultTable({ result }: { result: ExamResult }) {
   return (
     <div className="exam-take__scores">
       <b>ผลรวม {status(result.passed)}</b>
-      <p className="staff-eval__muted">ต้องได้รวมอย่างน้อย {result.minPercent}% และผ่านทุกหมวดบังคับ</p>
+      <p className="staff-eval__muted">เกณฑ์ผ่านเดือนนี้ {result.minPercent}% · ต้องผ่านทุกหมวดบังคับ</p>
       <table aria-label="คะแนนรายหมวด">
         <thead><tr><th>หมวด</th><th>คะแนน</th><th>%</th><th>ผล</th></tr></thead>
         <tbody>
