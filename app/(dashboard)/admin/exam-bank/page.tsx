@@ -159,7 +159,8 @@ async function poolAction(id: string, version: string, action: PoolAction): Prom
     return { ok: true, question };
   } catch (error) {
     console.error("poolAction failed", action, id, error);
-    return { ok: false, error: "บันทึกกองไม่สำเร็จ โหลดใหม่แล้วลองอีกครั้ง" };
+    const detail = error instanceof Error ? error.message.slice(0, 160) : "";
+    return { ok: false, error: `บันทึกกองไม่สำเร็จ โหลดใหม่แล้วลองอีกครั้ง${detail ? ` (${detail})` : ""}` };
   }
 }
 
