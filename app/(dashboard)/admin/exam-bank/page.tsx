@@ -124,7 +124,7 @@ function aiLimited(key: string): boolean {
   return recent.length > 40;
 }
 
-export const maxDuration = 240;
+export const maxDuration = 300;
 
 async function poolAction(id: string, version: string, action: PoolAction): Promise<BankResult> {
   "use server";
@@ -157,7 +157,8 @@ async function poolAction(id: string, version: string, action: PoolAction): Prom
     const question = { ...cur, pool, by: who.by, updatedAt: new Date().toISOString() };
     await saveQuestion(question, version);
     return { ok: true, question };
-  } catch {
+  } catch (error) {
+    console.error("poolAction failed", action, id, error);
     return { ok: false, error: "บันทึกกองไม่สำเร็จ โหลดใหม่แล้วลองอีกครั้ง" };
   }
 }
