@@ -43,17 +43,20 @@ export async function generatePool(q: ExamQuestion, by: string, ask = askExamAI)
   const removed: PoolItems = { stems: [], right: [], wrong: [] };
   const notes: string[] = [];
   const seen = new Set<string>();
+  const started = Date.now();
   for (let round = 0; round < 2; round++) {
+    // The server action has 300s; only top up when a second round still fits.
+    if (round && Date.now() - started > 120000) break;
     const missing = Object.fromEntries(poolKeys.map(k => [k, poolTarget[k] - kept[k].length]));
     if (!Object.values(missing).some(Boolean)) break;
     const extra = round ? `\nรอบเติม ส่งเฉพาะรายการใหม่ตามจำนวนที่ขาด ${JSON.stringify(missing)} ห้ามซ้ำกับกองนี้ ${JSON.stringify(kept)} หรือรายการที่ตัดออก ${JSON.stringify(removed)}` : "";
-    const batch = itemsSchema.parse(await ask(generatePrompt(q) + extra, { stems: list, right: list, wrong: list }, 55000, 6000));
+    const batch = itemsSchema.parse(await ask(generatePrompt(q) + extra, { stems: list, right: list, wrong: list }, 110000, 6000));
     // Check replacements alongside retained items so every new combination is covered.
     const combined = { ...kept };
     for (const k of poolKeys) combined[k] = [...kept[k], ...batch[k].map(t => t.replaceAll("\\n", "\n").trim())];
     const check = checkSchema.parse(await ask(checkPrompt(combined), {
       bad_right: flags, bad_wrong: flags, bad_stems: flags, note: { type: "string" }
-    }, 45000, 4000));
+    }, 60000, 4000));
     notes.push(check.note);
     for (const k of poolKeys) {
       const bad = check[`bad_${k}`];
