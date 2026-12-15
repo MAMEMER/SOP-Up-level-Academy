@@ -46,11 +46,17 @@ export async function generatePool(q: ExamQuestion, by: string, ask = askExamAI)
   const started = Date.now();
   for (let round = 0; round < 2; round++) {
     // The server action has 300s; only top up when a second round still fits.
-    if (round && Date.now() - started > 120000) break;
+    if (round && Date.now() - started > 90000) break;
     const missing = Object.fromEntries(poolKeys.map(k => [k, poolTarget[k] - kept[k].length]));
     if (!Object.values(missing).some(Boolean)) break;
     const extra = round ? `\nรอบเติม ส่งเฉพาะรายการใหม่ตามจำนวนที่ขาด ${JSON.stringify(missing)} ห้ามซ้ำกับกองนี้ ${JSON.stringify(kept)} หรือรายการที่ตัดออก ${JSON.stringify(removed)}` : "";
-    const batch = itemsSchema.parse(await ask(generatePrompt(q) + extra, { stems: list, right: list, wrong: list }, 110000, 6000));
+    // Thai text is token-heavy: 30 strings overflow one reply, so stems+right and wrong are asked in parallel.
+    const [head, tail] = await Promise.all([
+      ask(generatePrompt(q) + extra + "\nรอบนี้ส่งเฉพาะ stems และ right (wrong ให้เป็น [])", { stems: list, right: list, wrong: list }, 150000, 12000),
+      ask(generatePrompt(q) + extra + "\nรอบนี้ส่งเฉพาะ wrong (stems และ right ให้เป็น [])", { stems: list, right: list, wrong: list }, 150000, 12000)
+    ]);
+    const first = itemsSchema.parse(head), second = itemsSchema.parse(tail);
+    const batch = { stems: first.stems, right: first.right, wrong: second.wrong };
     // Check replacements alongside retained items so every new combination is covered.
     const combined = { ...kept };
     for (const k of poolKeys) combined[k] = [...kept[k], ...batch[k].map(t => t.replaceAll("\\n", "\n").trim())];

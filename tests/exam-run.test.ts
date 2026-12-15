@@ -540,23 +540,24 @@ test("pool minimums are inclusive and failed or pending pools fall back", () => 
   assert.deepEqual(pooledDraw("test", { ...minimum, status: "review" }), pooledDraw("test"));
 });
 
-test("generate and check, then top up once, checking new items against retained text", async () => {
-  let calls = 0;
+test("generate in two parallel halves, check, then top up once against retained text", async () => {
+  let gens = 0, checks = 0;
   const ok = { bad_stems: [], bad_right: [], bad_wrong: [], note: "ตรวจแล้ว" };
-  const pool = await generatePool(bank[0], "admin", async (prompt, _, __, tokens) => {
+  const pool = await generatePool(bank[0], "admin", async (prompt, props, __, tokens) => {
     assert.ok(tokens! >= 4000);
-    switch (++calls) {
-      case 1: return entries;
-      case 2: return { ...ok, bad_wrong: [0, 1], bad_right: [2] };
-      case 3:
-        assert.match(prompt, /"wrong":2/);
-        assert.ok(prompt.includes(entries.stems[0]));
-        return { stems: [], right: ["ใหม่"], wrong: ["ลวง2", "เติม", "เติมอีก"] };
-      case 4: return { ...ok, bad_wrong: [20] };
-      default: throw Error("extra round");
+    if ("bad_right" in props) {
+      checks++;
+      return checks === 1 ? { ...ok, bad_wrong: [0, 1], bad_right: [2] } : { ...ok, bad_wrong: [20] };
     }
+    gens++;
+    const headHalf = prompt.includes("ส่งเฉพาะ stems และ right");
+    if (gens <= 2) return headHalf ? { stems: entries.stems, right: entries.right, wrong: [] } : { stems: [], right: [], wrong: entries.wrong };
+    assert.match(prompt, /"wrong":2/);
+    assert.ok(prompt.includes(entries.stems[0]));
+    return headHalf ? { stems: [], right: ["ใหม่"], wrong: [] } : { stems: [], right: [], wrong: ["ลวง2", "เติม", "เติมอีก"] };
   });
-  assert.equal(calls, 4);
+  assert.equal(gens, 4);
+  assert.equal(checks, 2);
   assert.equal(pool.status, "review");
   assert.equal(pool.right.length, 5);
   assert.equal(pool.wrong.length, 19);
