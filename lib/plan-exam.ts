@@ -24,6 +24,32 @@ export type CountItem = { id: string; name: string; stock: number; sold4: number
 export type PlanExam = { order: OrderItem[]; count: CountItem[] };
 
 const WEEK = 7 * 24 * 3600 * 1000;
+
+/** สุ่มแบบกำหนด seed ได้ — แต่ละคนได้สินค้าไม่เหมือนกัน (กันลอก) แต่สร้างซ้ำได้ผลเดิม */
+export function seededRandom(seed: string): () => number {
+  let h = 1779033703 ^ seed.length;
+  for (let i = 0; i < seed.length; i += 1) {
+    h = Math.imul(h ^ seed.charCodeAt(i), 3432918353);
+    h = (h << 13) | (h >>> 19);
+  }
+  let a = h >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** หยิบ n ชิ้นจาก list — ไม่มี rnd = เอาตามลำดับ (มุมแอดมิน) · มี rnd = สุ่ม */
+function pick<T>(list: T[], n: number, rnd?: () => number): T[] {
+  if (!rnd) return list.slice(0, n);
+  const pool = [...list];
+  const out: T[] = [];
+  while (out.length < n && pool.length) out.push(pool.splice(Math.floor(rnd() * pool.length), 1)[0]);
+  return out;
+}
 const EXCLUDE = new Set(["Event", "Other"]);
 const price = (p: PxProduct) => Math.round((p.unitPrice || 0) * 1.07);
 
@@ -46,7 +72,8 @@ export function weeklySales(tx: PxTransaction[], now: number): Map<string, numbe
   return out;
 }
 
-export function buildPlanExam(products: PxProduct[], inventory: PxInventory[], tx: PxTransaction[], now = Date.now()): PlanExam {
+export function buildPlanExam(products: PxProduct[], inventory: PxInventory[], tx: PxTransaction[], now = Date.now(), seed?: string): PlanExam {
+  const rnd = seed ? seededRandom(seed) : undefined;
   const sales = weeklySales(tx, now);
   const stockOf = new Map(inventory.map((r) => [r.productId, typeof r.quantityOnHand === "number" ? r.quantityOnHand : null]));
   const sum = (a: number[]) => a.reduce((s, v) => s + v, 0);
@@ -57,10 +84,11 @@ export function buildPlanExam(products: PxProduct[], inventory: PxInventory[], t
       return { p, stock: stockOf.get(p.id) as number, w, sold4: sum(w.slice(0, 4)), sold8: sum(w) };
     });
 
-  const order: OrderItem[] = rows
-    .filter((r) => price(r.p) > 0 && r.sold4 >= 3)
-    .sort((a, b) => b.sold4 - a.sold4)
-    .slice(0, 10)
+  // ใบสั่งของ: จาก 20 ตัวขายดี — สุ่มแล้วต้องมีกับดัก (ระบบ ≤ 0 แต่ยังขายได้) อย่างน้อย 1 ถ้ามี
+  const sellers = rows.filter((r) => price(r.p) > 0 && r.sold4 >= 3).sort((a, b) => b.sold4 - a.sold4).slice(0, 20);
+  const traps = pick(sellers.filter((r) => r.stock <= 0), rnd ? 1 + Math.floor(rnd() * 2) : 10, rnd);
+  const orderRows = rnd ? [...traps, ...pick(sellers.filter((r) => !traps.includes(r)), 10 - traps.length, rnd)].sort((a, b) => b.sold4 - a.sold4) : sellers.slice(0, 10);
+  const order: OrderItem[] = orderRows
     .map(({ p, stock, w, sold4 }) => {
       const weeks = w.slice(0, 4).reverse();
       const avg = sold4 / 4;
@@ -84,24 +112,22 @@ export function buildPlanExam(products: PxProduct[], inventory: PxInventory[], t
     count.push({ id: r.p.id, name: (r.p.name || "").trim(), stock: r.stock, sold4: r.sold4, sold8: r.sold8, kind, hint });
   };
   // ตัวเลขในระบบเพี้ยน (ติดลบ หรือเหลือ 0 แต่ยังขายได้) — สูงสุด 4 รายการ
-  rows
-    .filter((r) => r.stock < 0 || (r.stock === 0 && r.sold4 > 0))
-    .sort((a, b) => b.sold4 + Math.abs(b.stock) - (a.sold4 + Math.abs(a.stock)))
-    .slice(0, 4)
-    .forEach((r) =>
+  pick(
+    rows.filter((r) => r.stock < 0 || (r.stock === 0 && r.sold4 > 0)).sort((a, b) => b.sold4 + Math.abs(b.stock) - (a.sold4 + Math.abs(a.stock))).slice(0, rnd ? 12 : 4),
+    4,
+    rnd
+  ).forEach((r) =>
       add(r, r.stock < 0 ? "negative" : "zero-selling", r.stock < 0 ? "ติดลบ: ขายหรือแจกออกไปมากกว่าที่ลงรับเข้า เช่น ขายก่อนนำเข้าสต็อกในระบบ หรือแจกในงานแข่ง" : "ระบบบอก 0 แต่ยังขายได้: รับของเข้าแล้วไม่ได้ลงระบบ")
     );
   // ของค้าง มูลค่าสูง — 2 รายการ
-  rows
-    .filter((r) => r.stock > 0 && r.sold8 <= 1 && price(r.p) > 0)
-    .sort((a, b) => b.stock * price(b.p) - a.stock * price(a.p))
-    .slice(0, 2)
-    .forEach((r) => add(r, "slow", `ของค้าง: ขายได้ ${r.sold8} ชิ้นใน 8 สัปดาห์ แต่มีอยู่ ${r.stock} ชิ้น (${(r.stock * price(r.p)).toLocaleString("th-TH")} บาท)`));
-  // เติมด้วยของขายประจำ
-  for (const o of order) {
-    const r = rows.find((x) => x.p.id === o.id);
-    if (r) add(r, "normal", "ของขายประจำ ตัวเลขควรตรงกับของจริง ถ้าไม่ตรง อาจคิดเงินผิดรายการ หรือของหาย");
-  }
+  pick(
+    rows.filter((r) => r.stock > 0 && r.sold8 <= 1 && price(r.p) > 0).sort((a, b) => b.stock * price(b.p) - a.stock * price(a.p)).slice(0, rnd ? 8 : 2),
+    2,
+    rnd
+  ).forEach((r) => add(r, "slow", `ของค้าง: ขายได้ ${r.sold8} ชิ้นใน 8 สัปดาห์ แต่มีอยู่ ${r.stock} ชิ้น (${(r.stock * price(r.p)).toLocaleString("th-TH")} บาท)`));
+  // เติมด้วยของขายประจำ (มีสต็อก ขายใน 4 สัปดาห์) — สุ่มจาก 30 ตัวขายดี
+  const regular = rows.filter((r) => r.stock > 0 && r.sold4 > 0 && !picked.has(r.p.id)).sort((a, b) => b.sold4 - a.sold4).slice(0, 30);
+  for (const r of pick(regular, 10 - count.length, rnd)) add(r, "normal", "ของขายประจำ ตัวเลขควรตรงกับของจริง ถ้าไม่ตรง อาจคิดเงินผิดรายการ หรือของหาย");
   return { order, count };
 }
 
@@ -112,6 +138,7 @@ export const PLAN_ANSWERS_COLLECTION = "sop_plan_exam_answers";
 export type PlanAnswerRecord = {
   id: string;
   staffCode: string;
+  /** สาขาที่สอบ · "" = มอบโจทย์แล้ว น้องยังไม่ได้เลือกสาขา (ยังไม่มีโจทย์) */
   branch: string;
   /** โจทย์ ณ ตอนสอบ (ตัวเลขเปลี่ยนทุกวัน — เก็บไว้เทียบกับเฉลยทีหลัง) */
   exam: PlanExam & { generatedAt: string };
@@ -120,7 +147,37 @@ export type PlanAnswerRecord = {
   by: string;
   createdAt: string;
   savedAt: string;
+  /** สต็อกในระบบ StoreHub ของสาขา ตอนน้องกดส่ง = เฉลยโจทย์นับของ (productId → จำนวน) */
+  stockAtSubmit?: Record<string, number | null>;
+  /** "assigned" = มอบให้น้องทำเองในหน้าของน้อง · "submitted" = น้องกดส่งแล้ว · ไม่มี = คนคุมสอบกรอกให้ */
+  status?: "assigned" | "submitted";
+  submittedAt?: string;
 };
+
+/** โจทย์ฉบับที่ส่งให้เครื่องน้อง — ตัดเฉลยออก (ค่าเฉลี่ย จำนวนที่ควรสั่ง หมายเหตุ และจำนวนในระบบของโจทย์นับของ) */
+export type StaffPlanExam = {
+  generatedAt: string;
+  order: { id: string; name: string; price: number; weeks: number[]; stock: number }[];
+  count: { id: string; name: string }[];
+};
+export function toStaffPlan(exam: PlanExam & { generatedAt: string }): StaffPlanExam {
+  return {
+    generatedAt: exam.generatedAt,
+    order: exam.order.map((o) => ({ id: o.id, name: o.name, price: o.price, weeks: o.weeks, stock: o.stock })),
+    count: exam.count.map((c) => ({ id: c.id, name: c.name }))
+  };
+}
+
+/** คำตอบจากน้อง — รับเฉพาะ key ที่อยู่ในโจทย์ */
+export function sanitizeStaffAnswers(raw: unknown, exam: PlanExam): Record<string, string> {
+  const allowed = new Set([...exam.order.map((o) => `o:${o.id}`), ...exam.count.map((c) => `c:${c.id}`)]);
+  const out: Record<string, string> = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (allowed.has(k) && typeof v === "string" && v.trim()) out[k] = v.slice(0, 1000);
+  }
+  return out;
+}
 
 const str = (v: unknown, max = 200) => (typeof v === "string" ? v.slice(0, max) : "");
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -152,3 +209,5 @@ export function sanitizePlanSubmission(raw: unknown): { exam: PlanExam & { gener
   }
   return { exam: { order, count, generatedAt }, answers };
 }
+
+export const EMPTY_PLAN_EXAM: PlanExam & { generatedAt: string } = { order: [], count: [], generatedAt: "" };

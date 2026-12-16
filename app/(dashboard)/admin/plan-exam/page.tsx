@@ -3,9 +3,9 @@ import { redirect } from "next/navigation";
 import { canWrite, requireUser } from "../../../../lib/auth.ts";
 import { displayNameFor, employeeDirectory } from "../../../../lib/employee-directory.ts";
 import { getPlanAnswer, listPlanAnswers, savePlanAnswer } from "../../../../lib/plan-exam-store.ts";
-import { sanitizePlanSubmission, type PlanAnswerRecord } from "../../../../lib/plan-exam.ts";
+import { EMPTY_PLAN_EXAM, sanitizePlanSubmission, type PlanAnswerRecord } from "../../../../lib/plan-exam.ts";
 import { hasStoreHubCreds } from "../../../../lib/storehub-api.ts";
-import { fetchPlanExam } from "../../../../lib/plan-exam-server.ts";
+import { fetchPlanExam, fetchStockNow } from "../../../../lib/plan-exam-server.ts";
 import { branchConfigs } from "../../../../lib/store-config.ts";
 import { PlanExamView } from "../../../../components/PlanExamView.tsx";
 
@@ -40,6 +40,30 @@ async function savePlanAction(staffCode: string, branch: string, payload: string
   }
 }
 
+export type AssignResult = { ok: true; names: string[] } | { ok: false; error: string };
+
+/** มอบโจทย์ — ยังไม่มีตัวโจทย์: น้องเปิดแล้วเลือกสาขาที่สอบอยู่ก่อน ระบบค่อยสุ่มสินค้าจากสาขานั้น (แต่ละคนไม่ซ้ำกัน) */
+async function assignPlanAction(staffCodes: string[]): Promise<AssignResult> {
+  "use server";
+  const user = await requireUser();
+  if (user.role !== "admin") return { ok: false, error: "เฉพาะแอดมิน" };
+  if (!canWrite(user)) return { ok: false, error: "กำลังดูในมุมคนอื่น มอบโจทย์ไม่ได้" };
+  const codes = [...new Set(Array.isArray(staffCodes) ? staffCodes : [])].filter((c) => employeeDirectory.some((e) => e.code === c)).slice(0, 40);
+  if (!codes.length) return { ok: false, error: "เลือกพนักงานก่อน" };
+  const names: string[] = [];
+  try {
+    for (const code of codes) {
+      await savePlanAnswer({ staffCode: code, branch: "", exam: EMPTY_PLAN_EXAM, answers: {}, by: user.actualName || user.actualEmail, status: "assigned" });
+      names.push(displayNameFor(code));
+    }
+  } catch {
+    return names.length ? { ok: true, names } : { ok: false, error: "มอบโจทย์ไม่สำเร็จ ลองอีกครั้ง" };
+  }
+  return { ok: true, names };
+}
+
+const STATUS_LABEL = { assigned: "รอน้องทำ", submitted: "น้องส่งแล้ว" } as const;
+
 export default async function PlanExamPage({ searchParams }: PageProps) {
   const user = await requireUser();
   if (user.role !== "admin") redirect("/");
@@ -50,6 +74,9 @@ export default async function PlanExamPage({ searchParams }: PageProps) {
   const staff = employeeDirectory.map((e) => ({ code: e.code, name: displayNameFor(e.code) }));
   const recent = await listPlanAnswers().catch(() => []);
   const saved = params.saved ? await getPlanAnswer(params.saved).catch(() => null) : null;
+  // ตรวจคำตอบ: ดูสต็อกในระบบของสาขาตอนนี้ด้วย (real time)
+  const savedStore = saved ? branchConfigs.find((b) => b.key === saved.branch)?.storeHubStoreId : undefined;
+  const stockNow = saved && savedStore && hasStoreHubCreds() ? await fetchStockNow(savedStore, saved.exam.count.map((c) => c.id)).catch(() => null) : null;
 
   let exam: Awaited<ReturnType<typeof fetchPlanExam>> | null = saved ? saved.exam : null;
   let error = "";
@@ -81,7 +108,8 @@ export default async function PlanExamPage({ searchParams }: PageProps) {
         ))}
       </nav>
       {params.saved && !saved ? <p className="plan-exam__error">ไม่พบคำตอบที่บันทึกไว้</p> : null}
-      {exam ? (
+      {saved && !saved.branch ? <p className="plan-exam__muted">มอบให้ {displayNameFor(saved.staffCode)} แล้ว น้องยังไม่ได้เปิดโจทย์และเลือกสาขาที่สอบ</p> : null}
+      {exam && !(saved && !saved.branch) ? (
         <PlanExamView
           key={saved?.id || `live-${branch.key}`}
           exam={exam}
@@ -91,6 +119,8 @@ export default async function PlanExamPage({ searchParams }: PageProps) {
           saved={saved}
           canSave={canWrite(user)}
           save={savePlanAction}
+          assign={assignPlanAction}
+          stockNow={stockNow}
         />
       ) : (
         <p className="plan-exam__error">{error}</p>
@@ -104,8 +134,8 @@ export default async function PlanExamPage({ searchParams }: PageProps) {
             {recent.map((r) => (
               <li key={r.id}>
                 <Link href={`/admin/plan-exam?saved=${r.id}`} aria-current={r.id === saved?.id ? "page" : undefined}>
-                  <b>{displayNameFor(r.staffCode)}</b>
-                  <span>สาขา{branches.find((b) => b.key === r.branch)?.name || r.branch} · สอบ {new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }).format(new Date(r.createdAt))} · ตอบ {Object.keys(r.answers).length}/{r.exam.order.length + r.exam.count.length} ข้อ · คุมสอบ {r.by}</span>
+                  <b>{displayNameFor(r.staffCode)} · {r.status ? STATUS_LABEL[r.status] : "คุมสอบเอง"}</b>
+                  <span>{r.branch ? `สาขา${branches.find((b) => b.key === r.branch)?.name || r.branch}` : "ยังไม่เลือกสาขา"} · มอบ/สอบ {new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }).format(new Date(r.createdAt))} · ตอบ {Object.keys(r.answers).length}/{r.exam.order.length + r.exam.count.length} ข้อ · คุมสอบ {r.by}</span>
                 </Link>
               </li>
             ))}

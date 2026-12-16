@@ -151,6 +151,7 @@ export const staffPagesSection: SiteSection = {
     { href: "/meeting-notes", label: "บันทึกการประชุม", detail: "อ่านเรื่องที่ประชุมกันไว้ · กดรับทราบ", keywords: "ประชุม meeting" },
     { href: "/townhall", label: "สไลด์ Townhall", detail: "สไลด์ประชุมทีม เลื่อนดูในเว็บได้เลย · ตั้งค่าที่ sop_config/townhall" },
     { href: "/training", label: "คู่มืองาน", detail: "คู่มือที่พนักงานอ่าน" },
+    { href: "/my-plan-exam", label: "โจทย์วางแผนสินค้า (พนักงาน)", detail: "หน้าที่พนักงานทำโจทย์วางแผนสินค้าที่แอดมินมอบให้ · ไม่เห็นเฉลย กดส่งเอง", keywords: "วางแผนสินค้า สั่งของ นับของ โจทย์ สอบ" },
     { href: "/exam", label: "ข้อสอบออนไลน์ (พนักงาน)", detail: "หน้าที่พนักงานทำข้อสอบบนมือถือ + ดูผลเมื่อประกาศ", keywords: "ข้อสอบ สอบ exam" },
     { href: "/flowers", label: "ดอกไม้", detail: "สวนดอกไม้ของทีม" },
     { href: "/teach-log", label: "บันทึกสอนเกม", detail: "บันทึกการสอนลูกค้า" },

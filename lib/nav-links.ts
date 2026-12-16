@@ -50,7 +50,8 @@ export const staffGroups: NavGroup[] = [
       { href: "/townhall", label: "สไลด์ Townhall" },
       { href: "/meeting-notes", label: "บันทึกการประชุม" },
       { href: "/training", label: "คู่มืองาน" },
-      { href: "/exam", label: "ข้อสอบออนไลน์" }
+      { href: "/exam", label: "ข้อสอบออนไลน์" },
+      { href: "/my-plan-exam", label: "โจทย์วางแผนสินค้า" }
     ]
   }
 ];
