@@ -155,7 +155,10 @@ export type EvalAnswers = {
   gate: boolean;
 };
 /** คะแนนสกิล: ต่อ skill id = ระดับ 1–4 ต่อข้อย่อย (0 = ยังไม่ได้ประเมิน) */
-export type SkillScores = Record<string, number[]>;
+/** ระดับต่อข้อย่อย 0–4 · null = ยังไม่ได้สอบข้อนี้ (ระดับ 0 = สอบแล้วไม่ได้คะแนนเลย — แชมป์เพิ่ม 16 ธ.ค. 69) */
+export type SkillScores = Record<string, (number | null)[]>;
+export const LEVEL_ZERO_TEXT = "ไม่ได้คะแนนในส่วนนี้เลย";
+const isRated = (v: number | null | undefined): v is number => typeof v === "number" && v >= 0;
 
 export function itemsFor<T extends { pos: EvalPosition[] }>(list: T[], pos: EvalPosition): T[] {
   return list.filter((item) => item.pos.includes(pos));
@@ -205,21 +208,21 @@ export function monthlyGrade(total: number | null, gate: boolean): { label: stri
 export type SkillResult =
   | { state: "none" }
   | { state: "partial"; rated: number; of: number; avg: number }
-  | { state: "done"; level: 1 | 2 | 3 | 4; avg: number; score: number };
+  | { state: "done"; level: 0 | 1 | 2 | 3 | 4; avg: number; score: number };
 
 export function skillById(id: string): Skill | undefined {
   return skills.find((s) => s.id === id);
 }
 
-/** ระดับ 1: มีข้อได้ 1 · 2: ทุกข้อ ≥2 · 3: เฉลี่ย ≥3 ทุกข้อ ≥2 · 4: เฉลี่ย ≥3.5 ทุกข้อ ≥3 */
-export function skillResult(skill: Skill, scores: number[] | undefined): SkillResult {
-  const row = skill.criteria.map((_, i) => scores?.[i] || 0);
-  const rated = row.filter((v) => v > 0);
+/** ระดับ 0: มีข้อได้ 0 · ระดับ 1: มีข้อได้ 1 · 2: ทุกข้อ ≥2 · 3: เฉลี่ย ≥3 ทุกข้อ ≥2 · 4: เฉลี่ย ≥3.5 ทุกข้อ ≥3 */
+export function skillResult(skill: Skill, scores: (number | null)[] | undefined): SkillResult {
+  const row = skill.criteria.map((_, i) => scores?.[i]);
+  const rated = row.filter(isRated);
   if (!rated.length) return { state: "none" };
   if (rated.length < row.length) return { state: "partial", rated: rated.length, of: row.length, avg: avg(rated) };
-  const a = avg(row);
-  const min = Math.min(...row);
-  const level = min < 2 ? 1 : a >= 3.5 && min >= 3 ? 4 : a >= 3 ? 3 : 2;
+  const a = avg(rated);
+  const min = Math.min(...rated);
+  const level = min < 1 ? 0 : min < 2 ? 1 : a >= 3.5 && min >= 3 ? 4 : a >= 3 ? 3 : 2;
   return { state: "done", level, avg: a, score: Math.round((a / 4) * 100) };
 }
 
@@ -245,11 +248,11 @@ export function developmentSteps(track: SkillTrack, scores: SkillScores, limit =
   for (const s of skills) {
     if (!groups.includes(s.group)) continue;
     const row = scores[s.id] || [];
-    if (s.group === "game" && !row.some(Boolean)) continue;
+    if (s.group === "game" && !row.some(isRated)) continue;
     s.criteria.forEach((cr, i) => {
-      const v = row[i] || 0;
-      if (!v || v >= 4) return;
-      steps.push({ skillId: s.id, skillName: s.name, criterion: cr.name, current: v, now: cr.levels[v - 1], next: cr.levels[v], rank: (v < TARGET_LEVEL ? 0 : 10) + v });
+      const v = row[i];
+      if (!isRated(v) || v >= 4) return;
+      steps.push({ skillId: s.id, skillName: s.name, criterion: cr.name, current: v, now: v === 0 ? LEVEL_ZERO_TEXT : cr.levels[v - 1], next: cr.levels[v], rank: (v < TARGET_LEVEL ? 0 : 10) + v });
     });
   }
   return steps.sort((a, b) => a.rank - b.rank).slice(0, limit).map(({ rank: _rank, ...step }) => step);
@@ -322,9 +325,9 @@ export function sanitizeSkillScores(raw: unknown): SkillScores {
     if (!Array.isArray(row)) continue;
     const clean = s.criteria.map((_, i) => {
       const v = row[i];
-      return typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 4 ? v : 0;
+      return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 4 ? v : null;
     });
-    if (clean.some(Boolean)) out[s.id] = clean;
+    if (clean.some(isRated)) out[s.id] = clean;
   }
   return out;
 }

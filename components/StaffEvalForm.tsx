@@ -16,6 +16,7 @@ import {
   skillTracks,
   asSkillTrack,
   diffTouched,
+  LEVEL_ZERO_TEXT,
   mergeTouched,
   promotionReadiness,
   skills,
@@ -34,7 +35,7 @@ type StaffOption = { code: string; name: string; position: EvalPosition };
 type SaveResult = { ok: true; record: StaffEvalRecord } | { ok: false; error: string };
 type SessionResult = { ok: true; session: SkillSession } | { ok: false; error: string };
 /** การสอบที่กำลังกรอก (ยังไม่บันทึก) — เก็บร่างในเครื่องกันหาย */
-type SessionDraft = { code: string; skillId: string; scores: number[]; note: string; at: string };
+type SessionDraft = { v?: 2; code: string; skillId: string; scores: (number | null)[]; note: string; at: string };
 const sessionDraftKey = (code: string) => `skill-session-draft:${code}`;
 /** เวลาตอนนี้ในรูปแบบ datetime-local ของเครื่อง */
 function nowLocal() {
@@ -198,7 +199,11 @@ export function StaffEvalForm({
     let d: SessionDraft | null = null;
     try {
       const raw = code ? localStorage.getItem(sessionDraftKey(code)) : null;
-      if (raw) d = { ...(JSON.parse(raw) as SessionDraft), code };
+      if (raw) {
+        const p = JSON.parse(raw) as SessionDraft;
+        // ร่างก่อนมีระดับ 0 ใช้ 0 = ยังไม่ได้สอบ
+        d = { ...p, v: 2, code, scores: p.v === 2 ? p.scores : p.scores.map((x) => (x ? x : null)) };
+      }
     } catch {
       /* ignore */
     }
@@ -225,7 +230,7 @@ export function StaffEvalForm({
   function startSession(skillId: string) {
     const sk = skills.find((x) => x.id === skillId);
     if (!sk) return clearSes();
-    setSes((cur) => (cur && cur.code === code && cur.skillId === skillId ? cur : { code, skillId, scores: sk.criteria.map(() => 0), note: "", at: cur?.code === code && cur.at ? cur.at : nowLocal() }));
+    setSes((cur) => (cur && cur.code === code && cur.skillId === skillId ? cur : { v: 2, code, skillId, scores: sk.criteria.map(() => null), note: "", at: cur?.code === code && cur.at ? cur.at : nowLocal() }));
   }
 
   async function doSaveSession() {
@@ -312,7 +317,9 @@ export function StaffEvalForm({
   const fix = useMemo(() => monthlyFixList(pos, sheet.answers), [pos, sheet.answers]);
   // โปรไฟล์สกิล ณ สิ้นรอบ = ผลแบบเก่าล่าสุด (ฐาน) + ผลล่าสุดของแต่ละข้อย่อยจากรายการสอบแยก
   const profile = useMemo(() => {
-    const legacy = history.filter((h) => h.round <= round && h.skillsFrom !== "sessions").at(-1)?.skills || {};
+    // ใบแบบเก่าใช้ 0 = ยังไม่ได้ประเมิน (ก่อนมีระดับ 0)
+    const old = history.filter((h) => h.round <= round && h.skillsFrom !== "sessions").at(-1)?.skills || {};
+    const legacy = Object.fromEntries(Object.entries(old).map(([id, row]) => [id, row.map((v) => (v ? v : null))]));
     return profileFromSessions(sessions, legacy, roundEndIso(round));
   }, [history, sessions, round]);
   const dev = useMemo(() => developmentSteps(track, profile), [track, profile]);
@@ -636,7 +643,7 @@ export function StaffEvalForm({
           <section className="staff-eval__sec">
             <p className="eyebrow">บันทึกการสอบ</p>
             <h3>สอบครั้งนี้</h3>
-            <p className="staff-eval__muted">เลือกสกิลที่สอบ แล้วกดระดับเฉพาะข้อย่อยที่สอบครั้งนี้ ข้อที่ยังไม่ได้สอบไม่ต้องกด วันอื่นค่อยมาสอบต่อ คะแนนเดิมยังติดตัวอยู่ ระบบเก็บว่าใครสอบ สกิลไหน วันเวลาไหน และใครเป็นคนคุมสอบ</p>
+            <p className="staff-eval__muted">เลือกสกิลที่สอบ แล้วกดระดับเฉพาะข้อย่อยที่สอบครั้งนี้ ถ้าสอบแล้วทำไม่ได้เลยกด "ระดับ 0" ข้อที่ยังไม่ได้สอบไม่ต้องกด วันอื่นค่อยมาสอบต่อ คะแนนเดิมยังติดตัวอยู่ ระบบเก็บว่าใครสอบ สกิลไหน วันเวลาไหน และใครเป็นคนคุมสอบ</p>
             {!code ? (
               <p className="staff-eval__muted">เลือกพนักงานก่อน</p>
             ) : (
@@ -654,7 +661,7 @@ export function StaffEvalForm({
                   const s = skills.find((x) => x.id === ses.skillId);
                   if (!s) return null;
                   const latest = profile[s.id] || [];
-                  const rated = ses.scores.filter((v) => v > 0).length;
+                  const rated = ses.scores.filter((v) => v !== null && v !== undefined).length;
                   return (
                     <div className="staff-eval__skb">
                       <label className="staff-eval__field">
@@ -663,29 +670,30 @@ export function StaffEvalForm({
                       </label>
                       <p className="staff-eval__exam"><b>โจทย์</b> {s.exam}</p>
                       {s.criteria.map((cr, i) => {
-                        const v = ses.scores[i] || 0;
+                        const v = ses.scores[i] ?? null;
                         return (
                           <div key={cr.name} className="staff-eval__crit">
                             <b>{cr.name}</b>
-                            <span className="staff-eval__muted">{cr.how}{latest[i] ? ` · ผลล่าสุด ระดับ ${latest[i]}` : ""}</span>
+                            <span className="staff-eval__muted">{cr.how}{latest[i] != null ? ` · ผลล่าสุด ระดับ ${latest[i]}` : ""}</span>
                             <div className="staff-eval__lvls">
-                              {cr.levels.map((t, k) => (
+                              {[LEVEL_ZERO_TEXT, ...cr.levels].map((t, k) => (
                                 <button
                                   key={k}
                                   type="button"
-                                  aria-pressed={v === k + 1}
+                                  className={k === 0 ? "is-zero" : undefined}
+                                  aria-pressed={v === k}
                                   onClick={() => {
                                     const scores = [...ses.scores];
-                                    scores[i] = scores[i] === k + 1 ? 0 : k + 1;
+                                    scores[i] = scores[i] === k ? null : k;
                                     setSes({ ...ses, scores });
                                   }}
                                 >
-                                  <small>ระดับ {k + 1}</small>
+                                  <small>ระดับ {k}</small>
                                   {t}
                                 </button>
                               ))}
                             </div>
-                            {v && v < 4 ? <p className="staff-eval__nextstep"><b>ขั้นต่อไป</b> {cr.levels[v]}</p> : null}
+                            {v !== null && v < 4 ? <p className="staff-eval__nextstep"><b>ขั้นต่อไป</b> {cr.levels[v]}</p> : null}
                           </div>
                         );
                       })}
@@ -721,7 +729,7 @@ export function StaffEvalForm({
                       <span className="staff-eval__muted">{sessionTime(x.at)} · คุมสอบ {x.by}</span>
                     </div>
                     <p className="staff-eval__ses-l">
-                      {s?.criteria.map((cr, i) => (x.scores[i] ? <span key={cr.name}>{cr.name} <b>{x.scores[i]}</b></span> : null))}
+                      {s?.criteria.map((cr, i) => (x.scores[i] != null ? <span key={cr.name}>{cr.name} <b>{x.scores[i]}</b></span> : null))}
                     </p>
                     {x.note ? <p className="staff-eval__muted">{x.note}</p> : null}
                     {canSave ? (
@@ -778,6 +786,7 @@ export function StaffEvalForm({
           <p>90–100 ดีมาก · 80–89 ดี · 70–79 ผ่าน · 60–69 ต้องปรับ · ต่ำกว่า 60 คุยและวางแผนแก้ทันที · ติ๊กข้อความซื่อสัตย์ = ไม่ผ่านทั้งใบ</p>
           <h3>ระดับสกิล</h3>
           <ul>
+            <li>ระดับ 0 ยังทำไม่ได้: มีข้อย่อยที่ได้ 0 (สอบแล้วไม่ได้คะแนนในส่วนนั้นเลย)</li>
             <li>ระดับ 1 เริ่มต้น: ยังมีข้อย่อยที่ได้ 1</li>
             <li>ระดับ 2 ทำเองได้: ทุกข้อย่อยได้ 2 ขึ้นไป</li>
             <li>ระดับ 3 เก่ง: เฉลี่ย 3 ขึ้นไป และไม่มีข้อไหนต่ำกว่า 2</li>

@@ -39,12 +39,12 @@ test("honesty gate fails the sheet regardless of score", () => {
 
 test("skill level rules", () => {
   const sell = skillById("sell")!;
-  const lv = (row: number[]) => { const r = skillResult(sell, row); return r.state === "done" ? r.level : r.state; };
+  const lv = (row: (number | null)[]) => { const r = skillResult(sell, row); return r.state === "done" ? r.level : r.state; };
   assert.equal(lv([2, 2, 1, 4, 4]), 1);
   assert.equal(lv([2, 2, 2, 2, 2]), 2);
   assert.equal(lv([3, 3, 3, 2, 4]), 3);
   assert.equal(lv([4, 4, 3, 4, 3]), 4);
-  assert.equal(lv([4, 0, 0, 0, 0]), "partial");
+  assert.equal(lv([4, null, null, null, null]), "partial");
 });
 
 test("game group uses the best fully-rated game", () => {
@@ -77,12 +77,23 @@ test("manager promotion needs level 4 on all 6 skill groups", () => {
   assert.equal(promotionReadiness("ft", full, []).ready, true);
 });
 
+test("level 0 = scored zero; any 0 makes the skill level 0; unrated stays partial", () => {
+  const sell = skillById("sell")!;
+  const r = skillResult(sell, [0, 4, 4, 4, 4]);
+  assert.equal(r.state === "done" && r.level, 0);
+  assert.equal(r.state === "done" && r.score, 80);
+  assert.equal(skillResult(sell, [0, null, null, null, null]).state, "partial");
+  const steps = developmentSteps("full", { sell: [0, 4, 4, 4, 4] });
+  assert.equal(steps[0].current, 0);
+  assert.equal(steps[0].next, sell.criteria[0].levels[0]);
+});
+
 test("sanitizers drop unknown ids and out-of-range values", () => {
   const a = sanitizeAnswers({ system: { att: 9, chk: 2, online: 0, stock: "na", svc: "na" }, observe: { greet: [true, "x"] }, gate: "yes" }, "pt");
   assert.deepEqual(a.system, { chk: 2, stock: "na" });
   assert.deepEqual(a.observe.greet, [true, false, false, false]);
   assert.equal(a.gate, false);
-  assert.deepEqual(sanitizeSkillScores({ sell: [5, 2, "3"], nope: [1] }), { sell: [0, 2, 0, 0, 0] });
+  assert.deepEqual(sanitizeSkillScores({ sell: [5, 2, "3"], nope: [1] }), { sell: [null, 2, null, null, null] });
 });
 
 test("two examiners on the same person keep each other's scores", () => {
