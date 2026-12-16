@@ -393,15 +393,15 @@ function Runner({
         return (
           <section key={q.qid} id={`exam-q-${i}`} className="staff-eval__card exam-take__q">
             <p className="exam-take__qmeta">ข้อ {i + 1} · {q.type === "mc" ? "เลือกคำตอบ" : q.type === "chain" ? "เลือกแล้วอธิบาย (10 คะแนน)" : "เขียนอธิบาย (10 คะแนน)"}</p>
-            <QuestionText className="exam-take__qtext" text={q.text} type={q.type} />
+            <QuestionText className="exam-take__qtext" text={q.text} type={q.type} game={q.game} />
             {q.type !== "essay" ? (
               <div className="exam-take__choices" role="radiogroup" aria-label={`ข้อ ${i + 1}`}>
                 {q.choices.map((c, k) => {
                   const on = choice === k;
                   return (
-                    <button key={k} type="button" role="radio" aria-checked={on} disabled={locked || !!chain} className={on ? "is-on" : undefined} onClick={() => q.type === "chain" ? setSelected(prev => ({ ...prev, [q.qid]: k })) : setAnswer(q.qid, k)}>
+                    <button key={k} type="button" role="radio" aria-checked={on} disabled={locked || !!chain} className={on ? "exam-take__choice is-on" : "exam-take__choice"} onClick={() => q.type === "chain" ? setSelected(prev => ({ ...prev, [q.qid]: k })) : setAnswer(q.qid, k)}>
                       <span className="exam-take__dot" aria-hidden>{on ? <Check size={14} /> : null}</span>
-                      <span>{c}</span>
+                      <span className="exam-take__choice-text">{c}</span>
                     </button>
                   );
                 })}

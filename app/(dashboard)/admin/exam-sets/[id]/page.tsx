@@ -198,7 +198,7 @@ export default async function ExamSetDetailPage({ params, searchParams }: PagePr
           <span>ตรวจแล้ว {gradedCount}/{rows.length}</span>
         </div>
         <p className="staff-eval__muted">
-          วิธีคิดคะแนน: ปรนัยถูกข้อละ 1 คะแนน + ข้ออธิบายข้อละ 0–10 คะแนน · เปอร์เซ็นต์ = คะแนนที่ได้ ÷ คะแนนเต็ม × 100
+          วิธีคิดคะแนน: ปรนัยถูกข้อละ 1 คะแนน · ข้อเลือกแล้วอธิบาย เลือกถูก 2 + เขียนได้สูงสุด 8 (เลือกผิดเขียนได้สูงสุด 4) · ข้ออธิบายข้อละ 0–10 คะแนน · เปอร์เซ็นต์ = คะแนนที่ได้ ÷ คะแนนเต็ม × 100
         </p>
         {writable ? (
           <div className="staff-eval__bar">
