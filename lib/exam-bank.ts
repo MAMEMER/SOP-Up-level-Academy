@@ -27,7 +27,11 @@ export type QuestionBody = {
   explain: string;
 };
 
-export type QuestionVariant = Pick<QuestionBody, "text" | "choices" | "essayPrompt"> & { source: string; at: string };
+export type QuestionVariant = Pick<QuestionBody, "text" | "choices" | "essayPrompt"> & {
+  source: string; at: string;
+  /** imported variants: true once the AI confirmed it asks the same thing as the live question + rubric */
+  verified?: boolean; verifiedAt?: string;
+};
 
 export type ExamQuestion = QuestionBody & {
   importVersion?: string;
@@ -35,6 +39,8 @@ export type ExamQuestion = QuestionBody & {
   rewriteOf?: string;
   pool?: ChoicePool;
   variants?: QuestionVariant[];
+  /** audit trail: variants taken out by the import check, never drawn */
+  removedVariants?: (QuestionVariant & { removedAt: string; removedReason: string })[];
   id: string;
   status: QuestionStatus;
   seq: number;

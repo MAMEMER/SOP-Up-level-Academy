@@ -6,6 +6,7 @@ import { lintQuestion, questionLabel, type QuestionType, AI_LABEL, bodyOf, EXAM_
 import { ChoicePoolReview } from "./ChoicePoolReview.tsx";
 import type { PoolAction } from "../lib/exam-bank.ts";
 import { QuestionText } from "./QuestionText.tsx";
+import { drawableVariant } from "../lib/exam-variant-check.ts";
 
 type BankResult = { ok: true; question: ExamQuestion } | { ok: false; error: string };
 type AiResult = { ok: true; body: QuestionBody } | { ok: false; error: string };
@@ -339,7 +340,7 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
               {!!x.variants?.length && <details className="exam-variants">
                 <summary>คำถามแบบอื่น ({x.variants.length})</summary>
                 {x.variants.map((v, index) => <section key={v.text}>
-                  <small>{v.source} · {new Date(v.at).toLocaleString("th-TH", { timeZone: "Asia/Bangkok" })}</small>
+                  <small>{v.source} · {new Date(v.at).toLocaleString("th-TH", { timeZone: "Asia/Bangkok" })}{drawableVariant(v) ? "" : " · ยังไม่ตรวจว่าตรงกับคำถามจริง ไม่ถูกสุ่มเข้าข้อสอบ"}</small>
                   <QuestionView q={{ ...bodyOf(x), ...v, explain: "" }} />
                   {canSave && <button className="staff-eval__btn" disabled={bulk || busy[x.id]} onClick={() => {
                     if (confirm("ลบคำถามแบบนี้ออกจากคลัง?")) void run(x.id, () => variants(x.id, x.updatedAt, index), "ลบแบบนี้แล้ว");

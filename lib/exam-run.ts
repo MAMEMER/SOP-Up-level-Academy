@@ -5,6 +5,7 @@
 
 import { usablePool, type PoolItems, EXAM_CATS, lintQuestion, questionLabel } from "./exam-bank.ts";
 import type { ExamQuestion, QuestionBody, QuestionType } from "./exam-bank.ts";
+import { drawableVariant } from "./exam-variant-check.ts";
 
 /** A question frozen into a set. `qid` is the bank id it was copied from. */
 export type SetQuestion = QuestionBody & { qid: string };
@@ -372,7 +373,7 @@ export type ExamTotals = {
   percent: number;
 };
 
-/** คะแนนรวม = ปรนัยข้อละ 1 + ข้ออธิบายข้อละ 0–10. เปอร์เซ็นต์ = รวม / เต็ม × 100. */
+/** คะแนนรวม = ปรนัยข้อละ 1 + chain (เลือกถูก 2 + เขียน ≤8) + ข้ออธิบายข้อละ 0–10. เปอร์เซ็นต์ = รวม / เต็ม × 100. */
 export function totals(set: Pick<ExamSet, "questions">, attempt: ScoredAttempt): ExamTotals {
   set = forAttempt(set, attempt);
   const mc = scoreMc(set, attempt.answers || {});
@@ -641,7 +642,7 @@ export function drawAttempt(set: Pick<ExamSet, "questions" | "plan">, bank: Exam
     if (original.type === "mc" && original.pool?.status === "active" && usablePool(original.pool)) {
       return snapshotQuestion({ ...original, ...drawPoolItems(original.pool, `${seed}:pool:${original.id}`) });
     }
-    const variants = (original.variants ?? []).filter(v => !lintQuestion({ ...original, choices: v.choices }).length);
+    const variants = (original.variants ?? []).filter(v => drawableVariant(v) && !lintQuestion({ ...original, choices: v.choices }).length);
     const index = Math.floor(seededRandom(`${seed}:variant:${original.id}`)() * (variants.length + 1));
     const v = variants[index];
     return snapshotQuestion(v ? { ...original, text: v.text, choices: v.choices, essayPrompt: v.essayPrompt } : original);

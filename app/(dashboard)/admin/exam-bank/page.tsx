@@ -1,5 +1,7 @@
 import { generatePool, itemsSchema } from "../../../../lib/exam-pool-ai.ts";
-import { generateVariants } from "../../../../lib/exam-ai.ts";
+import { askExamAI, generateVariants } from "../../../../lib/exam-ai.ts";
+import { checkImportedVariants, pendingVariantChecks, variantCheckCount, VARIANT_CHECK_CHUNK } from "../../../../lib/exam-variant-check.ts";
+import { ExamVariantCheck, type VariantCheckResult } from "../../../../components/ExamVariantCheck.tsx";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canWrite, requireUser } from "../../../../lib/auth.ts";
@@ -194,6 +196,42 @@ async function variantsAction(id: string, version: string, action: "generate" | 
   }
 }
 
+// ตรวจแบบอื่นที่นำเข้า: ทีละ 10 ข้อต่อการเรียก. ข้อที่ตรวจแล้วไม่ค้างในรายการ จึงกดใหม่แล้วทำต่อจากที่ค้างได้เสมอ.
+async function variantCheckAction(mode: "count" | "run", after = ""): Promise<VariantCheckResult> {
+  "use server";
+  const who = await editor();
+  if (!who.ok) return { error: who.error };
+  try {
+    const bank = await fetchQuestions();
+    if (mode === "count") return variantCheckCount(bank);
+    if (mode !== "run" || typeof after !== "string") return { error: "คำสั่งไม่ถูกต้อง" };
+    if (!process.env.ANTHROPIC_API_KEY) return { error: "ยังไม่ได้ตั้งค่า AI" };
+    const pending = pendingVariantChecks(bank, after);
+    const chunk = pending.slice(0, VARIANT_CHECK_CHUNK);
+    let checked = 0, removed = 0, failed = 0;
+    const queue = [...chunk];
+    async function worker() {
+      for (let q = queue.shift(); q; q = queue.shift()) {
+        try {
+          const res = await checkImportedVariants(q, askExamAI, new Date().toISOString());
+          await saveQuestion({ ...res.question, by: who.ok ? who.by : q.by, updatedAt: new Date().toISOString() }, q.updatedAt);
+          checked++;
+          removed += res.removed;
+        } catch (error) {
+          console.error("variant check", q.id, error);
+          failed++;
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: 5 }, worker));
+    const next = chunk.length && pending.length > chunk.length ? chunk[chunk.length - 1].id : null;
+    return { checked, removed, failed, next, remaining: next ? pending.length - chunk.length : 0 };
+  } catch (error) {
+    console.error("variant check", error);
+    return { error: "ตรวจไม่สำเร็จ ลองอีกครั้ง" };
+  }
+}
+
 async function aiAction(kind: AiKind, basePayload: string, hint: string): Promise<AiResult> {
   "use server";
   const who = await editor();
@@ -302,6 +340,7 @@ export default async function ExamBankPage() {
         </div>
       </section>
       {canWrite(user) && <ExamImport run={reviewedAction} />}
+      {canWrite(user) && <ExamVariantCheck run={variantCheckAction} />}
       <ExamBank
         initial={questions}
         canSave={canWrite(user)}
