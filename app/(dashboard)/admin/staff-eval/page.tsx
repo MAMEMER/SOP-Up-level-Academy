@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { canWrite, requireUser } from "../../../../lib/auth.ts";
 import { displayNameFor, employeeDirectory, employmentTypeFor } from "../../../../lib/employee-directory.ts";
 import {
+  asSkillTrack,
   monthlyScore,
   sanitizeAnswers,
   sanitizeSkillScores,
@@ -47,6 +48,7 @@ async function saveStaffEvalAction(payload: string): Promise<SaveStaffEvalResult
     staffCode,
     round,
     position,
+    skillTrack: asSkillTrack(raw.skillTrack),
     answers,
     skills: sanitizeSkillScores(raw.skills),
     notes,

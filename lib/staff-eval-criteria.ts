@@ -125,9 +125,18 @@ export const groupNames: Record<SkillGroup, string> = {
 };
 
 export const positions: Record<EvalPosition, { label: string; groups: SkillGroup[] }> = {
-  pt: { label: "ชั่วคราว", groups: ["sell", "game"] },
+  pt: { label: "ชั่วคราว", groups: ["sell", "game", "event", "grade", "art", "plan"] },
   ft: { label: "ประจำ", groups: ["sell", "game", "event", "grade", "art", "plan"] }
 };
+
+/** ชุดสกิลที่สอบ (แชมป์สั่ง 16 ธ.ค. 69): พนักงานตอนนี้ทุกคนสอบชุดเต็ม 6 สกิล เพื่อดูว่าเป็นประจำได้ไหม
+ * · พนักงานใหม่นัดสอบแค่ 2 สกิลแรก (ขาย + เกม). ผลที่บันทึกก่อนมีช่องนี้ถือเป็นชุดเต็ม. */
+export type SkillTrack = "full" | "new";
+export const skillTracks: Record<SkillTrack, { label: string; hint: string; groups: SkillGroup[] }> = {
+  full: { label: "ชุดเต็ม 6 สกิล", hint: "วัดว่าเป็นพนักงานประจำได้ไหม", groups: ["sell", "game", "event", "grade", "art", "plan"] },
+  new: { label: "พนักงานใหม่ 2 สกิล", hint: "สอบแค่การขายกับความรู้เกม", groups: ["sell", "game"] }
+};
+export const asSkillTrack = (v: unknown): SkillTrack => (v === "new" ? "new" : "full");
 
 /** ทุกสกิลที่ตำแหน่งนี้ต้องประเมินต้องได้อย่างน้อยระดับนี้ */
 export const TARGET_LEVEL = 2;
@@ -230,8 +239,8 @@ export function groupResult(group: SkillGroup, scores: SkillScores): SkillResult
 export type DevStep = { skillId: string; skillName: string; criterion: string; current: number; now: string; next: string };
 
 /** 3 ข้อที่ควรฝึกก่อน: ข้อที่ต่ำกว่าเป้าก่อน แล้วข้อที่ได้น้อยสุด */
-export function developmentSteps(pos: EvalPosition, scores: SkillScores, limit = 3): DevStep[] {
-  const groups = positions[pos].groups;
+export function developmentSteps(track: SkillTrack, scores: SkillScores, limit = 3): DevStep[] {
+  const groups = skillTracks[track].groups;
   const steps: (DevStep & { rank: number })[] = [];
   for (const s of skills) {
     if (!groups.includes(s.group)) continue;
@@ -264,9 +273,10 @@ export function monthlyFixList(pos: EvalPosition, answers: EvalAnswers): string[
 
 export type Readiness = { ready: boolean; known: boolean; text: string };
 
-export function promotionReadiness(pos: EvalPosition, scores: SkillScores, recentMonthly: (number | null)[]): Readiness {
-  const results = positions[pos].groups.map((g) => groupResult(g, scores));
-  if (results.some((r) => r.state !== "done")) return { ready: false, known: false, text: "ยังบอกไม่ได้ ประเมินสกิลที่ตำแหน่งนี้ใช้ให้ครบก่อน" };
+export function promotionReadiness(pos: EvalPosition, scores: SkillScores, recentMonthly: (number | null)[], track: SkillTrack = "full"): Readiness {
+  if (track === "new") return { ready: false, known: false, text: "พนักงานใหม่สอบแค่ 2 สกิลแรก ถ้าจะดูว่าพร้อมเป็นประจำไหม ต้องสอบชุดเต็ม 6 สกิล" };
+  const results = skillTracks.full.groups.map((g) => groupResult(g, scores));
+  if (results.some((r) => r.state !== "done")) return { ready: false, known: false, text: "ยังบอกไม่ได้ ประเมินให้ครบทั้ง 6 สกิลก่อน" };
   const levels = results.map((r) => (r.state === "done" ? r.level : 0));
   if (pos === "pt") {
     const skillOk = levels.every((l) => l >= TARGET_LEVEL);

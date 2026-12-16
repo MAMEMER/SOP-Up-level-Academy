@@ -2,7 +2,7 @@ import "server-only";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { adminDb, hasAdminCredentials } from "./firebase-admin.ts";
-import type { EvalAnswers, EvalPosition, SkillScores } from "./staff-eval-criteria.ts";
+import type { EvalAnswers, EvalPosition, SkillScores, SkillTrack } from "./staff-eval-criteria.ts";
 
 // ผลแบบประเมิน ชั่วคราว / ประจำ (/admin/staff-eval). เขียนด้วย service account
 // เหมือน skill-review-store — ไม่ผูก KPI / เงินเดือน. 1 doc ต่อคนต่อรอบ: `${staffCode}__${round}`.
@@ -15,6 +15,8 @@ export type StaffEvalRecord = {
   /** YYYY-MM */
   round: string;
   position: EvalPosition;
+  /** ชุดสกิลที่สอบ — ไม่มีในผลเก่า = ชุดเต็ม */
+  skillTrack?: SkillTrack;
   answers: EvalAnswers;
   /** สกิลติดตัว ณ รอบนี้ (รวมคะแนนที่ยกมาจากรอบก่อน) */
   skills: SkillScores;
