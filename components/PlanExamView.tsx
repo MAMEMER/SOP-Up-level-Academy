@@ -165,7 +165,7 @@ export function PlanExamView({ exam, branchKey, branchName, staff, saved, canSav
           <button type="button" className={assignArmed === "all" ? "is-armed" : undefined} disabled={busy || !canSave} onClick={() => void doAssign(true)}>
             {assignArmed === "all" ? `กดอีกครั้งเพื่อมอบให้ทุกคน (${staff.length} คน)` : "มอบให้ทุกคน"}
           </button>
-          <span className="plan-exam__muted">แต่ละคนได้โจทย์จากสาขาของตัวเอง สุ่มสินค้าไม่ซ้ำกัน น้องทำในเมนู "โจทย์วางแผนสินค้า" บนมือถือ ไม่เห็นเฉลย กดส่งเอง · เฉลยนับของ = สต็อกในระบบตอนน้องกดส่ง · กลับมาตรวจจาก "คำตอบที่บันทึกไว้"</span>
+          <span className="plan-exam__muted">น้องเปิดเมนู "โจทย์วางแผนสินค้า" บนมือถือ กดก่อนว่าสอบอยู่สาขาไหน ระบบสุ่มสินค้าจากสาขานั้นให้แต่ละคนไม่ซ้ำกัน ไม่เห็นเฉลย กดส่งเอง · เฉลยนับของ = สต็อกในระบบตอนน้องกดส่ง · กลับมาตรวจจาก "คำตอบที่บันทึกไว้"</span>
         </div>
       )}
       {saved?.status === "assigned" ? <p className="plan-exam__muted">สถานะ: รอน้องทำ · คำตอบที่เห็นคือที่น้องพิมพ์ไว้ล่าสุด</p> : null}
