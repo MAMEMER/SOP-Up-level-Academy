@@ -546,7 +546,7 @@ export function sanitizeSetInput(raw: unknown, staffCodes: string[]): { ok: true
   const assignAll = src.assignAll === true;
   const known = new Set(staffCodes);
   const assignees = Array.isArray(src.assignees) ? [...new Set(src.assignees.map(String).filter((c) => known.has(c)))] : [];
-  if (!assignAll && !assignees.length) return { ok: false, error: "เลือกคนสอบอย่างน้อย 1 คน หรือเลือกทุกคน" };
+  // No assignees = a draft only admins (TESTER) can try; staff see it once people are added.
   const questionIds = Array.isArray(src.questionIds) ? [...new Set(src.questionIds.map(String))].slice(0, 300) : [];
   const plan = src.plan as PickPlan | undefined;
   if (plan !== undefined && (!Array.isArray(plan) || plan.some(row => !row || !EXAM_CATS.some(cat => cat === row.cat)
