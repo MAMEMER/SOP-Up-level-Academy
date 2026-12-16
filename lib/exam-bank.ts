@@ -11,6 +11,19 @@ export const EXAM_CATS = [
 ] as const;
 
 export type QuestionType = "mc" | "essay" | "chain";
+
+/** Which game a rules/card question is about. Optional — old questions have none. */
+export const EXAM_GAMES = ["pokemon", "lorcana", "riftbound", "general"] as const;
+export type ExamGame = typeof EXAM_GAMES[number];
+export const GAME_LABEL: Record<ExamGame, string> = { pokemon: "Pokémon TCG", lorcana: "Disney Lorcana", riftbound: "Riftbound", general: "ทั่วไป" };
+export function parseGame(v: unknown): ExamGame | undefined {
+  return (EXAM_GAMES as readonly unknown[]).includes(v) ? v as ExamGame : undefined;
+}
+/** Label shown before the question text — only for a specific game, nothing for "general" or untagged. */
+export function gameTag(v: unknown): string {
+  const g = parseGame(v);
+  return g && g !== "general" ? GAME_LABEL[g] : "";
+}
 export const questionLabel = { mc: "ปรนัย", essay: "อธิบาย", chain: "เลือกแล้วอธิบาย" };
 export type QuestionStatus = "use" | "drop" | "review";
 
@@ -25,6 +38,7 @@ export type QuestionBody = {
   answer: number;
   essayPrompt?: string;
   explain: string;
+  game?: ExamGame;
 };
 
 export type QuestionVariant = Pick<QuestionBody, "text" | "choices" | "essayPrompt"> & {
@@ -35,6 +49,8 @@ export type QuestionVariant = Pick<QuestionBody, "text" | "choices" | "essayProm
 
 export type ExamQuestion = QuestionBody & {
   importVersion?: string;
+  /** versions of generic JSON imports already applied to this question (idempotency) */
+  importVersions?: string[];
   suggestedRubric?: { status: "review"; rubric: string[] };
   rewriteOf?: string;
   pool?: ChoicePool;
@@ -89,11 +105,18 @@ export function sanitizeBody(raw: unknown): { ok: true; body: QuestionBody } | {
   if (type === "chain" && (!essayPrompt || !str(src.explain, MAX_TEXT))) {
     return { ok: false, error: "ใส่คำถามอธิบายและเกณฑ์ให้คะแนนให้ครบ" };
   }
-  return { ok: true, body: { cat, type, ...(type === "chain" ? { essayPrompt } : {}), topic: str(src.topic, 80), text, choices, answer, explain: str(src.explain, MAX_TEXT) } };
+  const game = parseGame(src.game);
+  return { ok: true, body: { cat, type, ...(type === "chain" ? { essayPrompt } : {}), ...(game ? { game } : {}), topic: str(src.topic, 80), text, choices, answer, explain: str(src.explain, MAX_TEXT) } };
 }
 
 export function bodyOf(q: QuestionBody): QuestionBody {
-  return { ...(q.type === "chain" ? { essayPrompt: q.essayPrompt || "" } : {}), cat: q.cat, type: q.type, topic: q.topic || "", text: q.text, choices: [...(q.choices || [])], answer: q.answer ?? -1, explain: q.explain || "" };
+  const game = parseGame(q.game);
+  return { ...(q.type === "chain" ? { essayPrompt: q.essayPrompt || "" } : {}), ...(game ? { game } : {}), cat: q.cat, type: q.type, topic: q.topic || "", text: q.text, choices: [...(q.choices || [])], answer: q.answer ?? -1, explain: q.explain || "" };
+}
+
+/** True when two bodies ask the same thing — the game tag alone doesn't count as a change (keeps the choice pool and variants). */
+export function sameContent(a: QuestionBody, b: QuestionBody): boolean {
+  return JSON.stringify({ ...bodyOf(a), game: undefined }) === JSON.stringify({ ...bodyOf(b), game: undefined });
 }
 
 export function newQuestionId(now = Date.now()): string {
@@ -150,8 +173,10 @@ export const AI_RULES = `คุณช่วยร้าน Up Level (ร้า�
 - สมาชิกของร้านเป็นแบบชำระเงิน ห้ามเขียนให้เข้าใจว่าสมาชิกไม่ต้องจ่าย
 - ห้ามใช้อีโมจิ ห้ามขึ้นต้นช้อยส์ด้วย ก. ข. ค. ง.
 ${CHOICE_RULES}
+- ข้อสอบกติกาเกม/การ์ด ต้องบอกในโจทย์เสมอว่าเป็นเกมอะไร (Pokémon TCG / Disney Lorcana / Riftbound) และตั้ง game ให้ตรง (pokemon / lorcana / riftbound ข้อที่ไม่เกี่ยวกับเกมใดเกมหนึ่งใช้ general)
+- Lorcana และ Riftbound ใช้ศัพท์เกมภาษาอังกฤษตามการ์ดจริงได้ (Lorcana เช่น ink, inkwell, quest, lore, exert, ready, challenge, Bodyguard, Evasive, Rush, Ward, Shift, Song / Riftbound: Champion, Legend, Rune, Battlefield, Unit, Gear, Spell, Might, Conquer, Hold, Showdown) ภาษาไทยส่วนอื่นเขียนปกติ
 - หมวดกติกาเกม: ถามแค่กฎพื้นฐานที่ต้องสอนลูกค้าจนเล่นเป็น ใช้คำที่ผู้เล่นเข้าใจ ไม่ถามรายละเอียดที่อ่านจากหน้าการ์ดได้ ถ้าไม่แน่ใจกฎข้อไหน ให้ถามกฎพื้นฐานที่แน่ใจแทน
-ส่งคำตอบด้วยเครื่องมือ save_question (ถ้าใช้เครื่องมือไม่ได้ ให้ตอบเป็น JSON อย่างเดียว ไม่มีข้อความอื่น) รูปแบบ {"text":"คำถาม","essayPrompt":"คำถามเขียนต่อเฉพาะ chain","choices":["..."],"answer":ตำแหน่งข้อถูกเริ่มที่0,"explain":"เหตุผลสั้นๆ"}
+ส่งคำตอบด้วยเครื่องมือ save_question (ถ้าใช้เครื่องมือไม่ได้ ให้ตอบเป็น JSON อย่างเดียว ไม่มีข้อความอื่น) รูปแบบ {"text":"คำถาม","essayPrompt":"คำถามเขียนต่อเฉพาะ chain","choices":["..."],"answer":ตำแหน่งข้อถูกเริ่มที่0,"explain":"เหตุผลสั้นๆ","game":"pokemon|lorcana|riftbound|general"}
 ถ้าเป็นข้ออธิบาย ให้ choices เป็น [] answer เป็น -1
 - ข้ออธิบาย: text เป็นสถานการณ์สั้นๆ แล้วถามหนึ่งคำถาม
 - เลือกแล้วอธิบาย (chain): text เป็นสถานการณ์และคำถามปรนัย 4 ช้อยส์ (2 คะแนน) ใส่คำถามเขียนต่อใน essayPrompt
@@ -170,7 +195,7 @@ export const AI_LABEL: Record<AiKind, string> = { simple: "อ่านง่า
 export function buildAiPrompt(kind: AiKind, base: QuestionBody, hint: string, existing: string[] = []): string {
   const parts = [AI_RULES, "", `งาน: ${TASKS[kind]}`];
   if (kind === "add") {
-    parts.push(`หมวด: ${base.cat}${base.topic ? ` · หัวข้อ: ${base.topic}` : ""} · ประเภท: ${base.type === "chain" ? "เลือกแล้วอธิบาย (chain)" : base.type === "mc" ? "ปรนัย" : "ข้ออธิบาย"}`);
+    parts.push(`หมวด: ${base.cat}${base.topic ? ` · หัวข้อ: ${base.topic}` : ""}${base.game ? ` · เกม: ${GAME_LABEL[base.game]} (game: ${base.game})` : ""} · ประเภท: ${base.type === "chain" ? "เลือกแล้วอธิบาย (chain)" : base.type === "mc" ? "ปรนัย" : "ข้ออธิบาย"}`);
     if (existing.length) parts.push("ข้อที่มีอยู่แล้วในหมวดนี้:", ...existing.slice(0, 20).map((t) => `- ${t}`));
   } else {
     parts.push(`ข้อเดิม (JSON): ${JSON.stringify(bodyOf(base))}`);
@@ -190,7 +215,8 @@ export const AI_TOOL = {
       choices: { type: "array", items: { type: "string" }, description: "ช้อยส์ (ข้ออธิบายให้เป็น [])" },
       answer: { type: "integer", description: "ตำแหน่งข้อถูกเริ่มที่ 0 (ข้ออธิบายให้เป็น -1)" },
       essayPrompt: { type: "string", description: "คำถามเขียนต่อสำหรับ chain" },
-      explain: { type: "string", description: "เหตุผล หรือเกณฑ์ให้คะแนนของข้ออธิบาย" }
+      explain: { type: "string", description: "เหตุผล หรือเกณฑ์ให้คะแนนของข้ออธิบาย" },
+      game: { type: "string", enum: ["pokemon", "lorcana", "riftbound", "general"], description: "เกมที่ข้อนี้ถาม (ข้อที่ไม่เกี่ยวกับเกมใดเกมหนึ่งใช้ general)" }
     },
     required: ["text", "choices", "answer", "explain"]
   }
@@ -239,7 +265,7 @@ export function parseAiReply(reply: string | Record<string, unknown>, base: Ques
   // the model sometimes writes "\n" as two characters inside a tool call — turn them back into real line breaks
   const unescape = (v: unknown) => (typeof v === "string" ? v.replace(/(?:\\r)?\\n/g, "\n") : v);
   obj = { ...obj, text: unescape(obj.text), essayPrompt: unescape(obj.essayPrompt), explain: unescape(obj.explain) };
-  const res = sanitizeBody({ ...obj, cat: base.cat, type: base.type, topic: base.topic });
+  const res = sanitizeBody({ ...obj, cat: base.cat, type: base.type, topic: base.topic, game: parseGame(obj.game) ?? base.game });
   if (!res.ok) return { ok: false, error: `AI ตอบไม่ครบ (${res.error}) ลองอีกครั้ง` };
   const issues = lintQuestion(res.body);
   return issues.length ? { ok: false, error: issues.join(" · ") } : res;

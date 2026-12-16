@@ -6,7 +6,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canWrite, requireUser } from "../../../../lib/auth.ts";
 import {
-  bodyOf, lintPool, usablePool, type PoolAction,
+  bodyOf, lintPool, parseGame, sameContent, usablePool, type PoolAction,
   AI_TOOL,
   buildAiPrompt,
   lintQuestion,
@@ -18,7 +18,10 @@ import {
   type QuestionBody
 } from "../../../../lib/exam-bank.ts";
 import { ExamImport } from "../../../../components/ExamImport.tsx";
-import { importReviewed, fetchQuestion, fetchQuestions, importSeed, saveQuestion } from "../../../../lib/exam-bank-store.ts";
+import { ExamFileImport } from "../../../../components/ExamFileImport.tsx";
+import { MAX_IMPORT_BYTES, type FileImportResult } from "../../../../lib/exam-file-import.ts";
+import { gunzipSync } from "node:zlib";
+import { importFile, importReviewed, fetchQuestion, fetchQuestions, importSeed, saveQuestion } from "../../../../lib/exam-bank-store.ts";
 import { ExamBank } from "../../../../components/ExamBank.tsx";
 
 // คลังข้อสอบพนักงาน — แชมป์กับเนมแก้ร่วมกัน. เห็นเฉพาะแอดมิน. ไม่ผูก KPI / เงินเดือน.
@@ -47,6 +50,30 @@ async function reviewedAction(token?: string) {
   }
 }
 
+async function fileImportAction(form: FormData): Promise<FileImportResult> {
+  "use server";
+  const who = await editor();
+  if (!who.ok) return { error: who.error };
+  const file = form.get("file");
+  const token = form.get("token");
+  if (!(file instanceof Blob)) return { error: "เลือกไฟล์ก่อน" };
+  let raw: string;
+  try {
+    const bytes = Buffer.from(await file.arrayBuffer());
+    const plain = form.get("gzip") === "1" ? gunzipSync(bytes, { maxOutputLength: MAX_IMPORT_BYTES + 1 }) : bytes;
+    if (plain.length > MAX_IMPORT_BYTES) return { error: "ไฟล์ใหญ่เกิน 5 MB" };
+    raw = plain.toString("utf8");
+  } catch {
+    return { error: "อ่านไฟล์ไม่ได้ หรือไฟล์ใหญ่เกิน 5 MB" };
+  }
+  try {
+    return await importFile(who.by, raw, typeof token === "string" && token ? token : undefined);
+  } catch (error) {
+    console.error("exam file import", error);
+    return { error: "ดำเนินการไม่สำเร็จ กรุณาตรวจยอดอีกครั้ง" };
+  }
+}
+
 async function saveAction(id: string | null, payload: string): Promise<BankResult> {
   "use server";
   const who = await editor();
@@ -63,9 +90,9 @@ async function saveAction(id: string | null, payload: string): Promise<BankResul
   try {
     const cur = id ? await fetchQuestion(id) : null;
     if (id && !cur) return { ok: false, error: "ไม่พบข้อนี้ อาจถูกลบไปแล้ว" };
-    const unchanged = cur && JSON.stringify(bodyOf(cur)) === JSON.stringify(bodyOf(res.body));
+    const unchanged = cur && sameContent(cur, res.body);
     const question: ExamQuestion = cur
-      ? { ...cur, ...res.body, pool: unchanged ? cur.pool : undefined, variants: unchanged ? cur.variants ?? [] : [], note: "", prev: bodyOf(cur), by: who.by, updatedAt: now }
+      ? { ...cur, game: undefined, ...res.body, pool: unchanged ? cur.pool : undefined, variants: unchanged ? cur.variants ?? [] : [], note: "", prev: bodyOf(cur), by: who.by, updatedAt: now }
       : { ...res.body, id: newQuestionId(), status: (raw as { review?: boolean }).review === true ? "review" : "use", seq: Date.now(), note: "", by: who.by, updatedAt: now };
     await saveQuestion(question, cur?.updatedAt);
     return { ok: true, question };
@@ -96,7 +123,7 @@ async function undoAction(id: string): Promise<BankResult> {
   try {
     const cur = await fetchQuestion(id);
     if (!cur?.prev) return { ok: false, error: "ไม่มีฉบับก่อนหน้าให้ย้อน" };
-    const question: ExamQuestion = { ...cur, ...cur.prev, pool: undefined, variants: [], prev: bodyOf(cur), note: "", by: who.by, updatedAt: new Date().toISOString() };
+    const question: ExamQuestion = { ...cur, game: undefined, ...cur.prev, pool: undefined, variants: [], prev: bodyOf(cur), note: "", by: who.by, updatedAt: new Date().toISOString() };
     await saveQuestion(question, cur?.updatedAt);
     return { ok: true, question };
   } catch {
@@ -254,7 +281,8 @@ async function aiAction(kind: AiKind, basePayload: string, hint: string): Promis
     text: String(raw.text || "").slice(0, 1500),
     choices: Array.isArray(raw.choices) ? raw.choices.map(String).slice(0, 6) : [],
     answer: Number(raw.answer ?? -1),
-    explain: String(raw.explain || "").slice(0, 1500)
+    explain: String(raw.explain || "").slice(0, 1500),
+    game: parseGame(raw.game)
   };
   return generateQuestion(key, kind, base, hint);
 }
@@ -341,6 +369,7 @@ export default async function ExamBankPage() {
       </section>
       {canWrite(user) && <ExamImport run={reviewedAction} />}
       {canWrite(user) && <ExamVariantCheck run={variantCheckAction} />}
+      {canWrite(user) && <ExamFileImport run={fileImportAction} />}
       <ExamBank
         initial={questions}
         canSave={canWrite(user)}
