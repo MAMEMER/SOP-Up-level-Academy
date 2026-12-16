@@ -5,7 +5,7 @@ import { requireUser } from "../../../lib/auth.ts";
 import { employeeCodeForEmail } from "../../../lib/employee-directory.ts";
 import { branchShortName } from "../../../lib/store-config.ts";
 import { formatWorkDate } from "../../../lib/workflow-records.ts";
-import { fetchMistake, fetchMistakes, saveMistake } from "../../../lib/kpi-v2-store.ts";
+import { fetchMistake, fetchMistakes, markMistakeSeen, saveMistake } from "../../../lib/kpi-v2-store.ts";
 import {
   appealDeadline,
   canAppeal,
@@ -66,6 +66,10 @@ export default async function MyMistakesPage({ searchParams }: PageProps) {
   const staffCode = employeeCodeForEmail(user.email);
   const period = formatWorkDate().slice(0, 7);
   const records = staffCode ? await fetchMistakes(staffCode).catch(() => []) : [];
+  const unseenIds = records.filter((record) => !record.seenAt).map((record) => record.id);
+  // Opening this page = seen. No revalidatePath here: Next 16 forbids it during render, and the
+  // home page is per-request dynamic (requireUser reads cookies) so the banner drops on next visit.
+  if (unseenIds.length) await Promise.all(unseenIds.map((id) => markMistakeSeen(id).catch(() => {})));
   const sorted = [...records].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
   const scores = staffCode ? monthlyGroupScores(records, staffCode, period) : [];
   const now = new Date().toISOString();

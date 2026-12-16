@@ -7,6 +7,7 @@ import { SupplyNeedsBanner } from "../../components/SupplyNeedsBanner.tsx";
 import { StaffDocsBanner } from "../../components/StaffDocsBanner.tsx";
 import { FlowerReminderBanner } from "../../components/FlowerReminderBanner.tsx";
 import { MeetingNotesBanner } from "../../components/MeetingNotesBanner.tsx";
+import { MistakeLogBanner } from "../../components/MistakeLogBanner.tsx";
 import { ExamBanner } from "../../components/ExamBanner.tsx";
 import { TaskInbox } from "../../components/TaskInbox.tsx";
 import { TodayTaskList } from "../../components/TodayTaskList.tsx";
@@ -111,6 +112,7 @@ export default async function HomePage() {
       <StaffDocsBanner email={user.email} />
       <FlowerReminderBanner email={user.email} />
       <MeetingNotesBanner email={user.email} />
+      <MistakeLogBanner email={user.email} />
       <ExamBanner email={user.email} />
 
       {/* ของที่ต้องสั่ง — บนสุดของหน้า เพราะลืมสั่งแล้วของขาดหน้าร้านทันที

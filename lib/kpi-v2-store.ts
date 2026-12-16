@@ -109,6 +109,22 @@ export async function saveMistake(record: MistakeRecord): Promise<void> {
   await writeLocal({ ...store, mistakes: [...store.mistakes.filter((r) => r.id !== record.id), record] });
 }
 
+/** ทำเครื่องหมายว่าพนักงานเปิดดูบันทึกนี้แล้ว (ไม่แตะ field อื่น กันทับข้อมูลที่เพิ่งบันทึก/โต้แย้งพร้อมกัน) */
+export async function markMistakeSeen(id: string): Promise<void> {
+  const mode = storageMode();
+  if (mode === "unavailable") throw new Error("kpi_v2_storage_unavailable");
+  const seenAt = new Date().toISOString();
+  if (mode === "firestore") {
+    await adminDb().collection(MISTAKE_LOG_COLLECTION).doc(id).update({ seenAt });
+    return;
+  }
+  const store = await readLocal();
+  const record = store.mistakes.find((r) => r.id === id);
+  if (!record || record.seenAt) return;
+  record.seenAt = seenAt;
+  await writeLocal(store);
+}
+
 export async function deleteMistake(id: string): Promise<void> {
   const mode = storageMode();
   if (mode === "unavailable") throw new Error("kpi_v2_storage_unavailable");
