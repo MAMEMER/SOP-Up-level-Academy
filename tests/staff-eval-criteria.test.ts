@@ -51,14 +51,17 @@ test("game group uses the best fully-rated game", () => {
 });
 
 test("development steps put below-target criteria first and show the next level", () => {
-  const steps = developmentSteps("pt", { sell: [3, 1, 2, 4, 3] });
+  const steps = developmentSteps("full", { sell: [3, 1, 2, 4, 3] });
   assert.equal(steps[0].criterion, "เสนอตรงงบ");
   assert.equal(steps[0].next, "อยู่ในงบ 2 จาก 3 บท");
   assert.ok(steps.every((s) => s.current < 4));
 });
 
-test("PT promotion needs skills at target and 3 monthly rounds of 80+", () => {
-  const skills = { sell: [2, 2, 2, 2, 2], "game-pkm": [2, 2, 2, 2, 2] };
+test("PT promotion needs all 6 skills at target and 3 monthly rounds of 80+", () => {
+  const two = { sell: [2, 2, 2, 2, 2], "game-pkm": [2, 2, 2, 2, 2] };
+  assert.equal(promotionReadiness("pt", two, [90, 90, 90]).known, false);
+  assert.equal(promotionReadiness("pt", two, [90, 90, 90], "new").ready, false);
+  const skills = { ...two, event: [2, 2, 2, 2, 2], grade: [2, 2, 2, 2, 2], art: [2, 2, 2, 2, 2, 2], plan: [2, 2, 2, 2, 2] };
   assert.equal(promotionReadiness("pt", skills, [85, 90]).ready, false);
   assert.equal(promotionReadiness("pt", skills, [70, 85, 90, 81]).ready, true);
   assert.equal(promotionReadiness("pt", {}, [90, 90, 90]).known, false);

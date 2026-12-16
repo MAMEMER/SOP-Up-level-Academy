@@ -13,6 +13,8 @@ import {
   monthlyScore,
   observeItems,
   positions,
+  skillTracks,
+  asSkillTrack,
   promotionReadiness,
   skillResult,
   skills,
@@ -21,7 +23,8 @@ import {
   type EvalAnswers,
   type EvalPosition,
   type SkillResult,
-  type SkillScores
+  type SkillScores,
+  type SkillTrack
 } from "../lib/staff-eval-criteria.ts";
 import type { StaffEvalRecord } from "../lib/staff-eval-store.ts";
 
@@ -30,6 +33,8 @@ type SaveResult = { ok: true; record: StaffEvalRecord } | { ok: false; error: st
 
 type Sheet = {
   position: EvalPosition;
+  /** ไม่มี = ชุดเต็ม (ร่างและผลเก่า) */
+  skillTrack?: SkillTrack;
   answers: EvalAnswers;
   skills: SkillScores;
   notes: Record<string, string>;
@@ -53,9 +58,9 @@ const draftKey = (code: string, round: string) => `staff-eval-draft:${code}:${ro
 /** สกิลติดตัว = รอบล่าสุดที่ไม่เกินรอบนี้ */
 function sheetFromHistory(history: StaffEvalRecord[], round: string, fallback: EvalPosition): Sheet {
   const same = history.find((h) => h.round === round);
-  if (same) return { position: same.position, answers: same.answers, skills: same.skills, notes: same.notes || {} };
+  if (same) return { position: same.position, skillTrack: asSkillTrack(same.skillTrack), answers: same.answers, skills: same.skills, notes: same.notes || {} };
   const prior = history.filter((h) => h.round < round).at(-1);
-  return { position: prior?.position || fallback, answers: emptyAnswers(), skills: prior?.skills || {}, notes: {} };
+  return { position: prior?.position || fallback, skillTrack: asSkillTrack(prior?.skillTrack), answers: emptyAnswers(), skills: prior?.skills || {}, notes: {} };
 }
 
 function LevelTag({ r }: { r: SkillResult }) {
@@ -197,10 +202,12 @@ export function StaffEvalForm({
   });
 
   const pos = sheet.position;
+  const track = asSkillTrack(sheet.skillTrack);
+  const trackGroups = skillTracks[track].groups;
   const m = useMemo(() => monthlyScore(pos, sheet.answers), [pos, sheet.answers]);
   const grade = monthlyGrade(m.total, sheet.answers.gate);
   const fix = useMemo(() => monthlyFixList(pos, sheet.answers), [pos, sheet.answers]);
-  const dev = useMemo(() => developmentSteps(pos, sheet.skills), [pos, sheet.skills]);
+  const dev = useMemo(() => developmentSteps(track, sheet.skills), [track, sheet.skills]);
   const recentMonthly = useMemo(
     () => [...history.filter((h) => h.round !== round).map((h) => ({ round: h.round, t: h.monthlyTotal })), { round, t: m.total }]
       .filter((x) => x.round <= round)
@@ -208,7 +215,7 @@ export function StaffEvalForm({
       .map((x) => x.t),
     [history, round, m.total]
   );
-  const ready = promotionReadiness(pos, sheet.skills, recentMonthly);
+  const ready = promotionReadiness(pos, sheet.skills, recentMonthly, track);
   const staffName = staff.find((s) => s.code === code)?.name || "";
 
   async function doSave() {
@@ -218,7 +225,7 @@ export function StaffEvalForm({
     }
     setBusy(true);
     try {
-      const res = await save(JSON.stringify({ staffCode: code, round, position: pos, answers: sheet.answers, skills: sheet.skills, notes: sheet.notes }));
+      const res = await save(JSON.stringify({ staffCode: code, round, position: pos, skillTrack: track, answers: sheet.answers, skills: sheet.skills, notes: sheet.notes }));
       if (!res.ok) {
         say(res.error);
         return;
@@ -244,7 +251,7 @@ export function StaffEvalForm({
     ];
     if (fix.length) lines.push("ต้องแก้ก่อน:", ...fix.map((f) => `- ${f}`));
     lines.push("สกิลติดตัว:");
-    for (const g of positions[pos].groups) {
+    for (const g of trackGroups) {
       const r = groupResult(g, sheet.skills);
       lines.push(`- ${groupNames[g]}: ${r.state === "done" ? `ระดับ ${r.level} (${r.score}/100)` : "ยังไม่ครบ"}`);
     }
@@ -259,7 +266,7 @@ export function StaffEvalForm({
 
   const sysList = itemsFor(systemItems, pos);
   const obsList = itemsFor(observeItems, pos);
-  const skillList = skills.filter((s) => positions[pos].groups.includes(s.group));
+  const skillList = skills.filter((s) => trackGroups.includes(s.group));
 
   return (
     <div className="staff-eval__wrap">
@@ -288,6 +295,17 @@ export function StaffEvalForm({
               </button>
             ))}
           </div>
+        </div>
+        <div className="staff-eval__field">
+          <span>ชุดสกิลที่สอบ</span>
+          <div className="staff-eval__seg">
+            {(["full", "new"] as SkillTrack[]).map((t) => (
+              <button key={t} type="button" aria-pressed={track === t} onClick={() => change((s) => ({ ...s, skillTrack: t }))}>
+                {skillTracks[t].label}
+              </button>
+            ))}
+          </div>
+          <small className="staff-eval__muted">{skillTracks[track].hint}</small>
         </div>
         <div className="staff-eval__bar">
           <button type="button" className="staff-eval__btn staff-eval__btn--primary" disabled={busy || !canSave} onClick={() => void doSave()}>
@@ -458,9 +476,9 @@ export function StaffEvalForm({
           <div className="staff-eval__card">
             <p className="eyebrow">โปรไฟล์สกิล</p>
             <h3>สกิลของ{staffName ? ` ${staffName}` : "น้อง"} · {positions[pos].label}</h3>
-            <p className="staff-eval__muted">ระดับ 1–4 คิดจากทุกข้อย่อย · คะแนนเต็ม 100 = ทุกข้อย่อยได้ 4 · เป้าตำแหน่งนี้ระดับ {TARGET_LEVEL}</p>
+            <p className="staff-eval__muted">ระดับ 1–4 คิดจากทุกข้อย่อย · คะแนนเต็ม 100 = ทุกข้อย่อยได้ 4 · เป้าทุกสกิลระดับ {TARGET_LEVEL} · {skillTracks[track].label}</p>
             <div className="staff-eval__prof">
-              {positions[pos].groups.map((g) => {
+              {trackGroups.map((g) => {
                 const r = groupResult(g, sheet.skills);
                 const score = r.state === "done" ? r.score : r.state === "partial" ? Math.round((r.avg / 4) * 100) : null;
                 const name = groupNames[g] + (g === "game" && r.skillId ? ` · ${skills.find((s) => s.id === r.skillId)?.name.split("· ")[1]}` : "");
@@ -577,10 +595,10 @@ export function StaffEvalForm({
               const g = monthlyGrade(h.monthlyTotal, h.answers.gate);
               return (
                 <div key={h.id} className="staff-eval__hr">
-                  <span><b>{h.round}</b><br /><span className="staff-eval__muted">{positions[h.position].label} · {h.by}</span></span>
+                  <span><b>{h.round}</b><br /><span className="staff-eval__muted">{positions[h.position].label}{asSkillTrack(h.skillTrack) === "new" ? " · พนักงานใหม่" : ""} · {h.by}</span></span>
                   <span>{h.monthlyTotal ?? "–"}/100 <span className={`staff-eval__grade staff-eval__grade--${g.tone}`}>{g.label}</span></span>
                   <span className="staff-eval__trend">
-                    {positions[h.position].groups.map((gid) => {
+                    {skillTracks[asSkillTrack(h.skillTrack)].groups.map((gid) => {
                       const r = groupResult(gid, h.skills);
                       return <span key={gid}>{groupNames[gid].split(" (")[0]} <b>{r.state === "done" ? r.level : "–"}</b></span>;
                     })}
@@ -632,7 +650,7 @@ export function StaffEvalForm({
                 onClick={() => {
                   setConfirmReset(false);
                   const prior = history.filter((h) => h.round < round).at(-1);
-                  change((s) => ({ position: s.position, answers: emptyAnswers(), skills: prior?.skills || {}, notes: {} }));
+                  change((s) => ({ position: s.position, skillTrack: s.skillTrack, answers: emptyAnswers(), skills: prior?.skills || {}, notes: {} }));
                   say("ล้างใบแล้ว กดย้อนกลับได้");
                 }}
               >
