@@ -5,6 +5,12 @@ import Link from "next/link";
 import { CheckCircle2, FileText } from "lucide-react";
 import { canWrite, requireUser } from "../../../lib/auth.ts";
 import { employeeCodeForEmail } from "../../../lib/employee-directory.ts";
+
+// Admins without a staff record (the owner) can take any open set as a tester to try the real flow.
+const EXAM_TESTER = "TESTER";
+const examCodeFor = (user: { email?: string | null; role?: string }) =>
+  employeeCodeForEmail(user.email) ?? (user.role === "admin" ? EXAM_TESTER : null);
+const canTake = (set: Parameters<typeof isAssigned>[0], code: string) => code === EXAM_TESTER || isAssigned(set, code);
 import {
   ATTEMPT_STATE_LABEL,
   attemptId,
@@ -42,7 +48,7 @@ type Staff = { ok: true; staffCode: string; email: string; admin: boolean } | { 
 async function staffUser(): Promise<Staff> {
   const user = await requireUser();
   if (!canWrite(user)) return { ok: false, error: "กำลังดูในมุมคนอื่น ทำข้อสอบแทนไม่ได้" };
-  const staffCode = employeeCodeForEmail(user.email);
+  const staffCode = examCodeFor(user);
   if (!staffCode) return { ok: false, error: "บัญชีนี้ยังไม่ผูกกับรายชื่อพนักงาน แจ้งแอดมิน" };
   return { ok: true, staffCode, email: user.email, admin: user.role === "admin" };
 }
@@ -70,7 +76,7 @@ async function startAction(setId: string, resume?: string): Promise<StartResult>
   try {
     if (typeof setId !== "string" || setId.includes("/")) return { ok: false, error: NOT_YOURS };
     const set = await fetchSet(setId);
-    if (!set || !isAssigned(set, who.staffCode)) return { ok: false, error: NOT_YOURS };
+    if (!set || !canTake(set, who.staffCode)) return { ok: false, error: NOT_YOURS };
     const rows = history(await fetchAttempts({ staffCode: who.staffCode, setId: set.id }), set.id, who.staffCode);
     const last = rows[0];
     if (resume && (last?.id !== resume || isSubmitted(last, Date.now()))) return { ok: false, error: "รอบนี้สิ้นสุดแล้ว", done: true };
@@ -125,7 +131,7 @@ async function loadOwn(id: string, staffCode: string): Promise<{ set: ExamSet; i
   const attempt = await fetchAttempt(id);
   if (!attempt || attempt.staffCode !== staffCode) return null;
   const set = await fetchSet(attempt.setId);
-  if (!set || !isAssigned(set, staffCode)) return null;
+  if (!set || !canTake(set, staffCode)) return null;
   return { set: forAttempt(set, attempt), id: attempt.id };
 }
 
@@ -215,7 +221,7 @@ type PageProps = { searchParams?: Promise<{ set?: string; round?: string }> };
 export default async function ExamPage({ searchParams }: PageProps) {
   const user = await requireUser();
   const params = searchParams ? await searchParams : {};
-  const staffCode = employeeCodeForEmail(user.email);
+  const staffCode = examCodeFor(user);
   const readOnly = !canWrite(user);
   const now = Date.now();
 
@@ -243,7 +249,7 @@ export default async function ExamPage({ searchParams }: PageProps) {
   }
 
   const [sets, attempts] = await Promise.all([fetchSets().catch(() => []), fetchAttempts({ staffCode }).catch(() => [])]);
-  const mine = sets.filter((s) => isAssigned(s, staffCode));
+  const mine = sets.filter((s) => canTake(s, staffCode));
   const shifts = user.role === "admin" || readOnly ? [] : await examShifts(staffCode, now);
   const chosen = mine.find(s => s.id === params.set);
   if (chosen) {
