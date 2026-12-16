@@ -12,6 +12,8 @@ import {
   type EvalPosition
 } from "../../../../lib/staff-eval-criteria.ts";
 import { fetchStaffEvals, saveStaffEvalMerged, staffEvalId, type StaffEvalRecord } from "../../../../lib/staff-eval-store.ts";
+import { addSkillSession, deleteSkillSession, fetchSkillSessions } from "../../../../lib/skill-session-store.ts";
+import { sanitizeSession, type SkillSession } from "../../../../lib/skill-sessions.ts";
 import { StaffEvalForm, type ExamResultRow } from "../../../../components/StaffEvalForm.tsx";
 import { history, bestAttempt, examResult } from "../../../../lib/exam-run.ts";
 import { fetchPassRules, fetchAttempts, fetchSets } from "../../../../lib/exam-run-store.ts";
@@ -56,7 +58,9 @@ async function saveStaffEvalAction(payload: string): Promise<SaveStaffEvalResult
     notes,
     monthlyTotal: monthlyScore(position, answers).total,
     by: user.actualName || user.actualEmail,
-    updatedAt: new Date().toISOString()
+    updatedAt: new Date().toISOString(),
+    // สกิลในใบนี้คิดจากรายการสอบแยก (สำเนา ณ ตอนบันทึก) — ไม่ใช่ที่กดในใบแบบเก่า
+    ...(raw.skillsFrom === "sessions" ? { skillsFrom: "sessions" as const } : {})
   };
   // แชมป์กับเนมคุมคนละฐานแล้วบันทึกคนเดียวกันได้: ทับเฉพาะส่วนที่เครื่องนี้แก้ (ใบจากหน้าเก่าที่ไม่ส่ง touched = ทับทั้งใบแบบเดิม)
   const touched = sanitizeTouched(raw.touched);
@@ -65,6 +69,7 @@ async function saveStaffEvalAction(payload: string): Promise<SaveStaffEvalResult
     record = await saveStaffEvalMerged(incoming.id, (existing) => {
       if (!existing || !touched) return incoming;
       const merged = mergeTouched(existing, incoming, touched);
+      if (incoming.skillsFrom === "sessions") Object.assign(merged, { skills: incoming.skills, skillsFrom: "sessions" });
       return { ...merged, monthlyTotal: monthlyScore(merged.position, merged.answers).total };
     });
   } catch {
@@ -81,6 +86,45 @@ async function loadHistoryAction(staffCode: string): Promise<StaffEvalRecord[]> 
   return fetchStaffEvals(staffCode).catch(() => []);
 }
 
+export type SessionResult = { ok: true; session: SkillSession } | { ok: false; error: string };
+
+async function saveSessionAction(staffCode: string, payload: string): Promise<SessionResult> {
+  "use server";
+  const user = await requireUser();
+  if (user.role !== "admin") return { ok: false, error: "เฉพาะแอดมิน" };
+  if (!canWrite(user)) return { ok: false, error: "กำลังดูในมุมคนอื่น บันทึกไม่ได้" };
+  if (!employeeDirectory.some((e) => e.code === staffCode)) return { ok: false, error: "ไม่พบพนักงาน" };
+  let raw: unknown;
+  try {
+    raw = JSON.parse(payload);
+  } catch {
+    return { ok: false, error: "ข้อมูลไม่ถูกต้อง" };
+  }
+  const input = sanitizeSession(raw);
+  if (!input) return { ok: false, error: "กดระดับอย่างน้อย 1 ข้อ และตรวจวันเวลาที่สอบ" };
+  try {
+    const session = await addSkillSession({ ...input, staffCode, by: user.actualName || user.actualEmail });
+    return { ok: true, session };
+  } catch {
+    return { ok: false, error: "บันทึกไม่สำเร็จ ลองอีกครั้ง" };
+  }
+}
+
+async function deleteSessionAction(staffCode: string, id: string): Promise<{ ok: boolean }> {
+  "use server";
+  const user = await requireUser();
+  if (user.role !== "admin" || !canWrite(user) || typeof id !== "string") return { ok: false };
+  return { ok: await deleteSkillSession(id, staffCode).catch(() => false) };
+}
+
+async function loadSessionsAction(staffCode: string): Promise<SkillSession[]> {
+  "use server";
+  const user = await requireUser();
+  if (user.role !== "admin") return [];
+  if (!employeeDirectory.some((e) => e.code === staffCode)) return [];
+  return fetchSkillSessions(staffCode).catch(() => []);
+}
+
 export default async function StaffEvalPage({ searchParams }: PageProps) {
   const user = await requireUser();
   if (user.role !== "admin") redirect("/");
@@ -93,6 +137,7 @@ export default async function StaffEvalPage({ searchParams }: PageProps) {
   }));
   const initialStaff = params.staff && staff.some((s) => s.code === params.staff) ? params.staff : "";
   const initialHistory = initialStaff ? await fetchStaffEvals(initialStaff).catch(() => []) : [];
+  const initialSessions = initialStaff ? await fetchSkillSessions(initialStaff).catch(() => []) : [];
 
   // ผลสอบข้อเขียนออนไลน์ — แสดงอย่างเดียว ไม่เข้าคะแนนประเมิน / KPI / เงินเดือน
   const [rules, examSets, examAttempts] = await Promise.all([fetchPassRules(), fetchSets().catch(() => []), fetchAttempts().catch(() => [])]);
@@ -137,6 +182,10 @@ export default async function StaffEvalPage({ searchParams }: PageProps) {
         canSave={canWrite(user)}
         save={saveStaffEvalAction}
         loadHistory={loadHistoryAction}
+        initialSessions={initialSessions}
+        saveSession={saveSessionAction}
+        deleteSession={deleteSessionAction}
+        loadSessions={loadSessionsAction}
         examResults={examResults}
       />
     </main>

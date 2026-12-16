@@ -18,7 +18,6 @@ import {
   diffTouched,
   mergeTouched,
   promotionReadiness,
-  skillResult,
   skills,
   systemItems,
   TARGET_LEVEL,
@@ -29,9 +28,24 @@ import {
   type SkillTrack
 } from "../lib/staff-eval-criteria.ts";
 import type { StaffEvalRecord } from "../lib/staff-eval-store.ts";
+import { profileFromSessions, roundEndIso, type SkillSession } from "../lib/skill-sessions.ts";
 
 type StaffOption = { code: string; name: string; position: EvalPosition };
 type SaveResult = { ok: true; record: StaffEvalRecord } | { ok: false; error: string };
+type SessionResult = { ok: true; session: SkillSession } | { ok: false; error: string };
+/** การสอบที่กำลังกรอก (ยังไม่บันทึก) — เก็บร่างในเครื่องกันหาย */
+type SessionDraft = { code: string; skillId: string; scores: number[]; note: string; at: string };
+const sessionDraftKey = (code: string) => `skill-session-draft:${code}`;
+/** เวลาตอนนี้ในรูปแบบ datetime-local ของเครื่อง */
+function nowLocal() {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+function sessionTime(iso: string) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }).format(d);
+}
 
 type Sheet = {
   position: EvalPosition;
@@ -87,7 +101,11 @@ export function StaffEvalForm({
   canSave,
   save,
   loadHistory,
-  examResults = {}
+  examResults = {},
+  initialSessions = [],
+  saveSession,
+  deleteSession,
+  loadSessions
 }: {
   staff: StaffOption[];
   initialStaff: string;
@@ -96,7 +114,15 @@ export function StaffEvalForm({
   save: (payload: string) => Promise<SaveResult>;
   loadHistory: (code: string) => Promise<StaffEvalRecord[]>;
   examResults?: Record<string, ExamResultRow[]>;
+  initialSessions?: SkillSession[];
+  saveSession: (staffCode: string, payload: string) => Promise<SessionResult>;
+  deleteSession: (staffCode: string, id: string) => Promise<{ ok: boolean }>;
+  loadSessions: (code: string) => Promise<SkillSession[]>;
 }) {
+  const [sessions, setSessions] = useState<SkillSession[]>(initialSessions);
+  const [ses, setSes] = useState<SessionDraft | null>(null);
+  const [sesBusy, setSesBusy] = useState(false);
+  const [confirmDel, setConfirmDel] = useState("");
   const [code, setCode] = useState(initialStaff);
   const [round, setRound] = useState(thisRound);
   const [history, setHistory] = useState<StaffEvalRecord[]>(initialHistory);
@@ -106,7 +132,6 @@ export function StaffEvalForm({
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [open, setOpen] = useState<Record<string, boolean>>({});
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const loadedKey = useRef("");
   /** ใบตอนเปิด (ก่อนร่างในเครื่อง) — ใช้หาว่าเครื่องนี้แก้ข้อไหน ตอนบันทึกจะทับเฉพาะข้อนั้น */
@@ -168,6 +193,68 @@ export function StaffEvalForm({
     }
   }, [sheet, code, round]);
 
+  // ร่างการสอบที่ยังไม่บันทึก: โหลดเมื่อเปลี่ยนคน · เซฟทุกครั้งที่กด
+  useEffect(() => {
+    let d: SessionDraft | null = null;
+    try {
+      const raw = code ? localStorage.getItem(sessionDraftKey(code)) : null;
+      if (raw) d = { ...(JSON.parse(raw) as SessionDraft), code };
+    } catch {
+      /* ignore */
+    }
+    setSes(d);
+  }, [code]);
+  useEffect(() => {
+    // เขียนเฉพาะร่างของคนที่เลือกอยู่ (กันร่างคนก่อนหลุดไปอยู่กับคนใหม่ตอนสลับ)
+    if (!ses || !ses.code || ses.code !== code) return;
+    try {
+      localStorage.setItem(sessionDraftKey(code), JSON.stringify(ses));
+    } catch {
+      /* ignore */
+    }
+  }, [ses, code]);
+  function clearSes() {
+    setSes(null);
+    try {
+      if (code) localStorage.removeItem(sessionDraftKey(code));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function startSession(skillId: string) {
+    const sk = skills.find((x) => x.id === skillId);
+    if (!sk) return clearSes();
+    setSes((cur) => (cur && cur.code === code && cur.skillId === skillId ? cur : { code, skillId, scores: sk.criteria.map(() => 0), note: "", at: cur?.code === code && cur.at ? cur.at : nowLocal() }));
+  }
+
+  async function doSaveSession() {
+    if (!code || !ses) return;
+    const at = new Date(ses.at);
+    if (Number.isNaN(at.getTime())) return say("ใส่วันเวลาที่สอบก่อน");
+    setSesBusy(true);
+    try {
+      const res = await saveSession(code, JSON.stringify({ skillId: ses.skillId, scores: ses.scores, note: ses.note, at: at.toISOString() }));
+      if (!res.ok) return say(res.error);
+      setSessions((list) => [...list, res.session].sort((a, b) => a.at.localeCompare(b.at)));
+      clearSes();
+      say(`บันทึกผลสอบ ${skills.find((x) => x.id === res.session.skillId)?.name || ""} แล้ว`);
+    } catch {
+      say("บันทึกไม่สำเร็จ ลองอีกครั้ง");
+    } finally {
+      setSesBusy(false);
+    }
+  }
+
+  async function doDeleteSession(id: string) {
+    if (confirmDel !== id) return setConfirmDel(id);
+    setConfirmDel("");
+    const res = await deleteSession(code, id).catch(() => ({ ok: false }));
+    if (!res.ok) return say("ลบไม่สำเร็จ");
+    setSessions((list) => list.filter((x) => x.id !== id));
+    say("ลบรายการแล้ว");
+  }
+
   async function pickStaff(next: string) {
     setCode(next);
     const url = new URL(window.location.href);
@@ -176,11 +263,13 @@ export function StaffEvalForm({
     window.history.replaceState(null, "", url);
     if (!next) {
       setHistory([]);
+      setSessions([]);
       applySheet("", round, []);
       return;
     }
-    const hist = await loadHistory(next);
+    const [hist, ss] = await Promise.all([loadHistory(next), loadSessions(next)]);
     setHistory(hist);
+    setSessions(ss);
     applySheet(next, round, hist);
     if (hist.length) say(`โหลดสกิลล่าสุดของ ${staff.find((s) => s.code === next)?.name || next} แล้ว`);
   }
@@ -221,7 +310,12 @@ export function StaffEvalForm({
   const m = useMemo(() => monthlyScore(pos, sheet.answers), [pos, sheet.answers]);
   const grade = monthlyGrade(m.total, sheet.answers.gate);
   const fix = useMemo(() => monthlyFixList(pos, sheet.answers), [pos, sheet.answers]);
-  const dev = useMemo(() => developmentSteps(track, sheet.skills), [track, sheet.skills]);
+  // โปรไฟล์สกิล ณ สิ้นรอบ = ผลแบบเก่าล่าสุด (ฐาน) + ผลล่าสุดของแต่ละข้อย่อยจากรายการสอบแยก
+  const profile = useMemo(() => {
+    const legacy = history.filter((h) => h.round <= round && h.skillsFrom !== "sessions").at(-1)?.skills || {};
+    return profileFromSessions(sessions, legacy, roundEndIso(round));
+  }, [history, sessions, round]);
+  const dev = useMemo(() => developmentSteps(track, profile), [track, profile]);
   const recentMonthly = useMemo(
     () => [...history.filter((h) => h.round !== round).map((h) => ({ round: h.round, t: h.monthlyTotal })), { round, t: m.total }]
       .filter((x) => x.round <= round)
@@ -229,7 +323,7 @@ export function StaffEvalForm({
       .map((x) => x.t),
     [history, round, m.total]
   );
-  const ready = promotionReadiness(pos, sheet.skills, recentMonthly, track);
+  const ready = promotionReadiness(pos, profile, recentMonthly, track);
   const staffName = staff.find((s) => s.code === code)?.name || "";
 
   async function doSave() {
@@ -240,7 +334,7 @@ export function StaffEvalForm({
     setBusy(true);
     try {
       const touched = baseSheet.current ? diffTouched(baseSheet.current, { ...sheet, skillTrack: track }) : undefined;
-      const res = await save(JSON.stringify({ staffCode: code, round, position: pos, skillTrack: track, answers: sheet.answers, skills: sheet.skills, notes: sheet.notes, touched }));
+      const res = await save(JSON.stringify({ staffCode: code, round, position: pos, skillTrack: track, answers: sheet.answers, skills: profile, skillsFrom: "sessions", notes: sheet.notes, touched }));
       if (!res.ok) {
         say(res.error);
         return;
@@ -272,7 +366,7 @@ export function StaffEvalForm({
     if (fix.length) lines.push("ต้องแก้ก่อน:", ...fix.map((f) => `- ${f}`));
     lines.push("สกิลติดตัว:");
     for (const g of trackGroups) {
-      const r = groupResult(g, sheet.skills);
+      const r = groupResult(g, profile);
       lines.push(`- ${groupNames[g]}: ${r.state === "done" ? `ระดับ ${r.level} (${r.score}/100)` : "ยังไม่ครบ"}`);
     }
     if (dev.length) lines.push("ฝึกต่อ:", ...dev.map((d) => `- ${d.skillName} · ${d.criterion} → ${d.next}`));
@@ -499,7 +593,7 @@ export function StaffEvalForm({
             <p className="staff-eval__muted">ระดับ 1–4 คิดจากทุกข้อย่อย · คะแนนเต็ม 100 = ทุกข้อย่อยได้ 4 · เป้าทุกสกิลระดับ {TARGET_LEVEL} · {skillTracks[track].label}</p>
             <div className="staff-eval__prof">
               {trackGroups.map((g) => {
-                const r = groupResult(g, sheet.skills);
+                const r = groupResult(g, profile);
                 const score = r.state === "done" ? r.score : r.state === "partial" ? Math.round((r.avg / 4) * 100) : null;
                 const name = groupNames[g] + (g === "game" && r.skillId ? ` · ${skills.find((s) => s.id === r.skillId)?.name.split("· ")[1]}` : "");
                 return (
@@ -540,64 +634,105 @@ export function StaffEvalForm({
           </div>
 
           <section className="staff-eval__sec">
-            <p className="eyebrow">ให้คะแนนทีละข้อย่อย</p>
-            <h3>matrix ของแต่ละสกิล</h3>
-            <p className="staff-eval__muted">ให้โจทย์ตามที่เขียนไว้ แล้วกดช่องที่ตรงกับที่เห็นจริงทีละข้อ ข้อที่ไม่ได้สอบรอบนี้ไม่ต้องกด คะแนนเดิมจะติดตัวอยู่</p>
-            {skillList.map((s) => {
-              const row = sheet.skills[s.id] || [];
-              const r = skillResult(s, row);
-              return (
-                <details key={s.id} className="staff-eval__sk" open={!!open[s.id]} onToggle={(e) => { const isOpen = (e.currentTarget as HTMLDetailsElement).open; setOpen((o) => (o[s.id] === isOpen ? o : { ...o, [s.id]: isOpen })); }}>
-                  <summary>
-                    <h4>{s.name}</h4>
-                    <span className="staff-eval__right">
-                      <LevelTag r={r} />
-                      {r.state === "done" ? <span className="staff-eval__muted">{r.score}/100</span> : null}
-                    </span>
-                  </summary>
-                  <div className="staff-eval__skb">
-                    <p className="staff-eval__exam"><b>โจทย์</b> {s.exam}</p>
-                    {s.criteria.map((cr, i) => {
-                      const v = row[i] || 0;
-                      return (
-                        <div key={cr.name} className="staff-eval__crit">
-                          <b>{cr.name}</b>
-                          <span className="staff-eval__muted">{cr.how}</span>
-                          <div className="staff-eval__lvls">
-                            {cr.levels.map((t, k) => (
-                              <button
-                                key={k}
-                                type="button"
-                                aria-pressed={v === k + 1}
-                                onClick={() =>
-                                  change((st) => {
-                                    const cur = [...(st.skills[s.id] || s.criteria.map(() => 0))];
-                                    cur[i] = cur[i] === k + 1 ? 0 : k + 1;
-                                    return { ...st, skills: { ...st.skills, [s.id]: cur } };
-                                  })
-                                }
-                              >
-                                <small>ระดับ {k + 1}</small>
-                                {t}
-                              </button>
-                            ))}
+            <p className="eyebrow">บันทึกการสอบ</p>
+            <h3>สอบครั้งนี้</h3>
+            <p className="staff-eval__muted">เลือกสกิลที่สอบ แล้วกดระดับเฉพาะข้อย่อยที่สอบครั้งนี้ ข้อที่ยังไม่ได้สอบไม่ต้องกด วันอื่นค่อยมาสอบต่อ คะแนนเดิมยังติดตัวอยู่ ระบบเก็บว่าใครสอบ สกิลไหน วันเวลาไหน และใครเป็นคนคุมสอบ</p>
+            {!code ? (
+              <p className="staff-eval__muted">เลือกพนักงานก่อน</p>
+            ) : (
+              <>
+                <label className="staff-eval__field">
+                  <span>สกิลที่สอบ</span>
+                  <select value={ses && ses.code === code ? ses.skillId : ""} onChange={(e) => (e.target.value ? startSession(e.target.value) : clearSes())}>
+                    <option value="">เลือกสกิล</option>
+                    {skillList.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                </label>
+                {ses && ses.code === code ? (() => {
+                  const s = skills.find((x) => x.id === ses.skillId);
+                  if (!s) return null;
+                  const latest = profile[s.id] || [];
+                  const rated = ses.scores.filter((v) => v > 0).length;
+                  return (
+                    <div className="staff-eval__skb">
+                      <label className="staff-eval__field">
+                        <span>วันเวลาที่สอบ</span>
+                        <input type="datetime-local" value={ses.at} onChange={(e) => setSes({ ...ses, at: e.target.value })} />
+                      </label>
+                      <p className="staff-eval__exam"><b>โจทย์</b> {s.exam}</p>
+                      {s.criteria.map((cr, i) => {
+                        const v = ses.scores[i] || 0;
+                        return (
+                          <div key={cr.name} className="staff-eval__crit">
+                            <b>{cr.name}</b>
+                            <span className="staff-eval__muted">{cr.how}{latest[i] ? ` · ผลล่าสุด ระดับ ${latest[i]}` : ""}</span>
+                            <div className="staff-eval__lvls">
+                              {cr.levels.map((t, k) => (
+                                <button
+                                  key={k}
+                                  type="button"
+                                  aria-pressed={v === k + 1}
+                                  onClick={() => {
+                                    const scores = [...ses.scores];
+                                    scores[i] = scores[i] === k + 1 ? 0 : k + 1;
+                                    setSes({ ...ses, scores });
+                                  }}
+                                >
+                                  <small>ระดับ {k + 1}</small>
+                                  {t}
+                                </button>
+                              ))}
+                            </div>
+                            {v && v < 4 ? <p className="staff-eval__nextstep"><b>ขั้นต่อไป</b> {cr.levels[v]}</p> : null}
                           </div>
-                          {v && v < 4 ? <p className="staff-eval__nextstep"><b>ขั้นต่อไป</b> {cr.levels[v]}</p> : null}
-                        </div>
-                      );
-                    })}
-                    <label className="staff-eval__field">
-                      <span>หลักฐาน / สิ่งที่เห็น (ไม่บังคับ)</span>
-                      <textarea
-                        value={sheet.notes[s.id] || ""}
-                        placeholder="เช่น บทที่ 2 เสนอการ์ดเกินงบ 300 บาท"
-                        onChange={(e) => setSheet((st) => ({ ...st, notes: { ...st.notes, [s.id]: e.target.value } }))}
-                      />
-                    </label>
+                        );
+                      })}
+                      <label className="staff-eval__field">
+                        <span>หลักฐาน / สิ่งที่เห็น (ไม่บังคับ)</span>
+                        <textarea value={ses.note} placeholder="เช่น บทที่ 2 เสนอการ์ดเกินงบ 300 บาท" onChange={(e) => setSes({ ...ses, note: e.target.value })} />
+                      </label>
+                      <div className="staff-eval__bar">
+                        <button type="button" className="staff-eval__btn staff-eval__btn--primary" disabled={sesBusy || !canSave || !rated} onClick={() => void doSaveSession()}>
+                          {sesBusy ? "กำลังบันทึก…" : `บันทึกผลสอบครั้งนี้ (${rated}/${s.criteria.length} ข้อ)`}
+                        </button>
+                        <button type="button" className="staff-eval__btn" onClick={clearSes}>ยกเลิก</button>
+                      </div>
+                    </div>
+                  );
+                })() : null}
+              </>
+            )}
+          </section>
+
+          <section className="staff-eval__sec">
+            <p className="eyebrow">ประวัติการสอบ</p>
+            <h3>สอบไปแล้ว{staffName ? `ของ ${staffName}` : ""}</h3>
+            {!sessions.length ? (
+              <p className="staff-eval__muted">ยังไม่มีรายการ</p>
+            ) : (
+              [...sessions].reverse().map((x) => {
+                const s = skills.find((k) => k.id === x.skillId);
+                return (
+                  <div key={x.id} className="staff-eval__ses">
+                    <div className="staff-eval__ses-h">
+                      <b>{s?.name || x.skillId}</b>
+                      <span className="staff-eval__muted">{sessionTime(x.at)} · คุมสอบ {x.by}</span>
+                    </div>
+                    <p className="staff-eval__ses-l">
+                      {s?.criteria.map((cr, i) => (x.scores[i] ? <span key={cr.name}>{cr.name} <b>{x.scores[i]}</b></span> : null))}
+                    </p>
+                    {x.note ? <p className="staff-eval__muted">{x.note}</p> : null}
+                    {canSave ? (
+                      <button type="button" className={`staff-eval__btn${confirmDel === x.id ? " staff-eval__btn--danger" : ""}`} onClick={() => void doDeleteSession(x.id)}>
+                        {confirmDel === x.id ? "กดอีกครั้งเพื่อลบ" : "ลบรายการนี้"}
+                      </button>
+                    ) : null}
                   </div>
-                </details>
-              );
-            })}
+                );
+              })
+            )}
           </section>
         </>
       ) : null}
@@ -636,7 +771,7 @@ export function StaffEvalForm({
           <ol>
             <li>เลือกพนักงานและรอบ ถ้าเคยประเมินแล้ว สกิลล่าสุดจะโหลดมาให้เอง</li>
             <li><b>ผลงานเดือนนี้</b> ส่วน ก เปิดตัวเลขใน SOP แล้วกดช่องที่ตรง ส่วน ข สุ่มดูหน้าร้าน 3 รอบ ติ๊กข้อที่เห็นทำถูกอย่างน้อย 2 รอบ</li>
-            <li><b>สกิลติดตัว</b> ให้โจทย์ของสกิลนั้น แล้วกดระดับทีละข้อย่อย กดเฉพาะข้อที่สอบรอบนี้</li>
+            <li><b>สกิลติดตัว</b> ตรง "สอบครั้งนี้" เลือกสกิล ใส่วันเวลา ให้โจทย์ แล้วกดระดับเฉพาะข้อที่สอบ กด <b>บันทึกผลสอบครั้งนี้</b> 1 ครั้งต่อการสอบ 1 ครั้ง สอบไม่จบวันนี้ค่อยมาต่อวันหลังได้ คนคุมสอบหลายคนบันทึกพร้อมกันได้</li>
             <li>กด <b>บันทึกรอบนี้</b> แล้วกด <b>คัดลอกผล</b> ไปวางใน LINE เพื่อคุยกับน้อง</li>
           </ol>
           <h3>เกรดผลงานรายเดือน (ร่าง ยังไม่ผูกเงิน)</h3>

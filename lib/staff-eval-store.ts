@@ -17,6 +17,8 @@ export type StaffEvalRecord = {
   position: EvalPosition;
   /** ชุดสกิลที่สอบ — ไม่มีในผลเก่า = ชุดเต็ม */
   skillTrack?: SkillTrack;
+  /** "sessions" = skills เป็นสำเนาโปรไฟล์จากรายการสอบแยก ณ ตอนบันทึก · ไม่มี = กดในใบแบบเก่า (ใช้เป็นฐาน) */
+  skillsFrom?: "sessions";
   answers: EvalAnswers;
   /** สกิลติดตัว ณ รอบนี้ (รวมคะแนนที่ยกมาจากรอบก่อน) */
   skills: SkillScores;
