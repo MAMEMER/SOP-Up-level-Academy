@@ -71,20 +71,25 @@ const strip = (s: string) => s.normalize("NFC").toLowerCase().replace(pointsRe, 
  * single shared Thai words ("แจ้ง", "เงิน") and rejected ~85% of guides on the live bank.
  */
 const LEAK_RUN = 6;
-export function guideLeaks(heading: string, explain: string): boolean {
+export function guideLeaks(heading: string, explain: string, question = ""): boolean {
   const rubric = strip(rubricItems(explain).map((r) => r.text).join(" ") || explain);
   if (!rubric) return false;
+  // Words the question itself already uses (เทิร์น, เพื่อน, สาขา …) name the topic, not the answer.
+  const asked = strip(question);
   let rest = heading.normalize("NFC").toLowerCase().replace(pointsRe, " ");
   for (const w of GENERIC) rest = rest.split(w).join("|");
   const segments = rest.split("|").map(strip).filter((s) => s.length >= LEAK_RUN);
   return segments.some((seg) => {
-    for (let i = 0; i + LEAK_RUN <= seg.length; i++) if (rubric.includes(seg.slice(i, i + LEAK_RUN))) return true;
+    for (let i = 0; i + LEAK_RUN <= seg.length; i++) {
+      const run = seg.slice(i, i + LEAK_RUN);
+      if (rubric.includes(run) && !asked.includes(run)) return true;
+    }
     return false;
   });
 }
 
 /** Problems with a guide against its rubric. Empty = ready to save. `total` = expected points when the rubric has none per line. */
-export function guideIssues(guide: string[], explain: string, total = 0): string[] {
+export function guideIssues(guide: string[], explain: string, total = 0, question = ""): string[] {
   const issues: string[] = [];
   const items = rubricItems(explain);
   const min = items.length ? Math.min(2, items.length) : total ? 2 : 1;
@@ -94,7 +99,7 @@ export function guideIssues(guide: string[], explain: string, total = 0): string
   const want = items.reduce((n, r) => n + r.points, 0) || total;
   const got = points.reduce<number>((n, p) => n + (p ?? 0), 0);
   if (want && !points.some((p) => p === null) && Math.abs(want - got) > 0.01) issues.push(`คะแนนรวมของหัวข้อ (${got}) ไม่เท่ากับเกณฑ์ (${want})`);
-  const leaky = guide.filter((h) => guideLeaks(h, explain));
+  const leaky = guide.filter((h) => guideLeaks(h, explain, question));
   if (leaky.length) issues.push(`บอกคำตอบจากเกณฑ์: ${leaky.join(" · ")}`);
   if (guide.some((h) => /เช่น|ตัวอย่าง/.test(h))) issues.push('ห้ามมี "เช่น" หรือตัวอย่าง');
   return issues;
@@ -174,7 +179,7 @@ export async function generateGuide(q: GuideSource, ask: GuideAsk): Promise<stri
       // Thai + default thinking needs room; a cut reply throws "incomplete" and counts as this round.
       const raw = await ask(buildGuidePrompt(q, feedback), headingSchema, 60000, 4000);
       const guide = formatHeadings(raw.headings);
-      const issues = guideIssues(guide, rubric, total);
+      const issues = guideIssues(guide, rubric, total, `${q.text}\n${q.essayPrompt ?? ""}`);
       if (!issues.length) return guide;
       feedback = issues.join(" · ");
       console.error("exam guide rejected", q.text.slice(0, 40), feedback);

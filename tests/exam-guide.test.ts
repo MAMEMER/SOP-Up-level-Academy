@@ -28,6 +28,9 @@ test("leak check: aspect headings pass, headings that copy the rubric are reject
   assert.deepEqual(guideIssues(GOOD, RUBRIC), []);
   assert.equal(guideLeaks(LEAKY[0], RUBRIC), true);
   assert.equal(guideLeaks("จดเลขบิลและจำนวนเงิน (3 คะแนน)", RUBRIC), true);
+  // a topic word the question already uses is not a leak; the same word missing from the question is
+  assert.equal(guideLeaks("ต้นเทิร์นทำอะไรก่อน (2 คะแนน)", "1) จั่วการ์ดตอนต้นเทิร์น (2)", "สอนว่าต้นเทิร์นต้องทำอะไร"), false);
+  assert.equal(guideLeaks("ต้นเทิร์นทำอะไรก่อน (2 คะแนน)", "1) จั่วการ์ดตอนต้นเทิร์น (2)", "สอนวิธีเล่น"), true);
   // one shared everyday word is not a leak
   assert.equal(guideLeaks("ต้องแจ้งเรื่องเงินกับใครบ้าง (3 คะแนน)", RUBRIC), false);
   assert.match(guideIssues(LEAKY, RUBRIC).join(" "), /บอกคำตอบ/);
