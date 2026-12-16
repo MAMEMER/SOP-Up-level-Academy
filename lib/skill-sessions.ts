@@ -9,8 +9,8 @@ export type SkillSession = {
   id: string;
   staffCode: string;
   skillId: string;
-  /** ระดับ 1–4 ต่อข้อย่อยตามลำดับเกณฑ์ · 0 = ไม่ได้สอบข้อนี้ในครั้งนี้ */
-  scores: number[];
+  /** ระดับ 0–4 ต่อข้อย่อยตามลำดับเกณฑ์ · null = ไม่ได้สอบข้อนี้ในครั้งนี้ */
+  scores: (number | null)[];
   note: string;
   /** เวลาที่สอบจริง (ผู้คุมสอบแก้ย้อนหลังได้) */
   at: string;
@@ -18,7 +18,7 @@ export type SkillSession = {
   createdAt: string;
 };
 
-export type SessionInput = { skillId: string; scores: number[]; note: string; at: string };
+export type SessionInput = { skillId: string; scores: (number | null)[]; note: string; at: string };
 
 const DAY = 24 * 3600 * 1000;
 
@@ -30,9 +30,9 @@ export function sanitizeSession(raw: unknown, now = Date.now()): SessionInput | 
   if (!skill || !Array.isArray(src.scores)) return null;
   const scores = skill.criteria.map((_, i) => {
     const v = (src.scores as unknown[])[i];
-    return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 4 ? v : 0;
+    return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 4 ? v : null;
   });
-  if (!scores.some((v) => v > 0)) return null;
+  if (!scores.some((v) => v !== null)) return null;
   const t = typeof src.at === "string" ? Date.parse(src.at) : NaN;
   if (Number.isNaN(t) || t > now + 3600 * 1000 || t < now - 400 * DAY) return null;
   const note = typeof src.note === "string" ? src.note.trim().slice(0, 1000) : "";
@@ -47,9 +47,9 @@ export function profileFromSessions(sessions: SkillSession[], base: SkillScores 
   for (const s of list) {
     const skill = skills.find((k) => k.id === s.skillId);
     if (!skill) continue;
-    const row = out[s.skillId] ? [...out[s.skillId]] : skill.criteria.map(() => 0);
+    const row: (number | null)[] = out[s.skillId] ? [...out[s.skillId]] : skill.criteria.map(() => null);
     s.scores.forEach((v, i) => {
-      if (v > 0 && i < skill.criteria.length) row[i] = v;
+      if (typeof v === "number" && v >= 0 && i < skill.criteria.length) row[i] = v;
     });
     out[s.skillId] = row;
   }
