@@ -4,12 +4,14 @@ import { canWrite, requireUser } from "../../../../lib/auth.ts";
 import { displayNameFor, employeeDirectory, employmentTypeFor } from "../../../../lib/employee-directory.ts";
 import {
   asSkillTrack,
+  mergeTouched,
   monthlyScore,
+  sanitizeTouched,
   sanitizeAnswers,
   sanitizeSkillScores,
   type EvalPosition
 } from "../../../../lib/staff-eval-criteria.ts";
-import { fetchStaffEvals, saveStaffEval, staffEvalId, type StaffEvalRecord } from "../../../../lib/staff-eval-store.ts";
+import { fetchStaffEvals, saveStaffEvalMerged, staffEvalId, type StaffEvalRecord } from "../../../../lib/staff-eval-store.ts";
 import { StaffEvalForm, type ExamResultRow } from "../../../../components/StaffEvalForm.tsx";
 import { history, bestAttempt, examResult } from "../../../../lib/exam-run.ts";
 import { fetchPassRules, fetchAttempts, fetchSets } from "../../../../lib/exam-run-store.ts";
@@ -43,7 +45,7 @@ async function saveStaffEvalAction(payload: string): Promise<SaveStaffEvalResult
   const notes: Record<string, string> = {};
   for (const [k, v] of Object.entries(notesSrc)) if (typeof v === "string" && v.trim()) notes[k.slice(0, 40)] = v.slice(0, 1000);
 
-  const record: StaffEvalRecord = {
+  const incoming: StaffEvalRecord = {
     id: staffEvalId(staffCode, round),
     staffCode,
     round,
@@ -56,8 +58,15 @@ async function saveStaffEvalAction(payload: string): Promise<SaveStaffEvalResult
     by: user.actualName || user.actualEmail,
     updatedAt: new Date().toISOString()
   };
+  // แชมป์กับเนมคุมคนละฐานแล้วบันทึกคนเดียวกันได้: ทับเฉพาะส่วนที่เครื่องนี้แก้ (ใบจากหน้าเก่าที่ไม่ส่ง touched = ทับทั้งใบแบบเดิม)
+  const touched = sanitizeTouched(raw.touched);
+  let record: StaffEvalRecord;
   try {
-    await saveStaffEval(record);
+    record = await saveStaffEvalMerged(incoming.id, (existing) => {
+      if (!existing || !touched) return incoming;
+      const merged = mergeTouched(existing, incoming, touched);
+      return { ...merged, monthlyTotal: monthlyScore(merged.position, merged.answers).total };
+    });
   } catch {
     return { ok: false, error: "บันทึกไม่สำเร็จ ลองอีกครั้ง" };
   }
