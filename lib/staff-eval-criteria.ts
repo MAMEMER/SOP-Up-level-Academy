@@ -328,3 +328,52 @@ export function sanitizeSkillScores(raw: unknown): SkillScores {
   }
   return out;
 }
+
+/* ---------------- สอบพร้อมกันหลายคน ---------------- */
+
+/** สิ่งที่คนบันทึกแก้จริงในเครื่องตัวเอง เทียบกับตอนเปิดใบ — ใช้รวมผลเวลาแชมป์กับเนมคุมคนละฐานแล้วบันทึกคนเดียวกัน */
+export type EvalTouched = { skills: string[]; notes: string[]; answers: boolean; position: boolean; skillTrack: boolean };
+
+export function sanitizeTouched(raw: unknown): EvalTouched | null {
+  if (!raw || typeof raw !== "object") return null;
+  const src = raw as Record<string, unknown>;
+  const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").map((x) => x.slice(0, 40)).slice(0, 50) : []);
+  return { skills: ids(src.skills), notes: ids(src.notes), answers: src.answers === true, position: src.position === true, skillTrack: src.skillTrack === true };
+}
+
+type Mergeable = { position: EvalPosition; skillTrack?: SkillTrack; answers: EvalAnswers; skills: SkillScores; notes: Record<string, string> };
+
+/** เอาของที่บันทึกล่าสุดเป็นฐาน แล้วทับเฉพาะส่วนที่เครื่องนี้แก้ — คะแนนฐานของอีกคนไม่หาย */
+export function mergeTouched<T extends Mergeable>(existing: T, incoming: T, touched: EvalTouched): T {
+  const skills: SkillScores = { ...existing.skills };
+  for (const id of touched.skills) {
+    if (incoming.skills[id]) skills[id] = incoming.skills[id];
+    else delete skills[id];
+  }
+  const notes: Record<string, string> = { ...(existing.notes || {}) };
+  for (const id of touched.notes) {
+    if (incoming.notes[id]) notes[id] = incoming.notes[id];
+    else delete notes[id];
+  }
+  return {
+    ...incoming,
+    position: touched.position ? incoming.position : existing.position,
+    skillTrack: touched.skillTrack ? incoming.skillTrack : existing.skillTrack ?? incoming.skillTrack,
+    answers: touched.answers ? incoming.answers : existing.answers,
+    skills,
+    notes
+  };
+}
+
+/** เทียบใบตอนเปิดกับใบตอนนี้ */
+export function diffTouched(base: Mergeable, now: Mergeable): EvalTouched {
+  const keys = (a: object, b: object) => [...new Set([...Object.keys(a), ...Object.keys(b)])];
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  return {
+    skills: keys(base.skills, now.skills).filter((id) => !same(base.skills[id], now.skills[id])),
+    notes: keys(base.notes || {}, now.notes || {}).filter((id) => !same(base.notes?.[id] || "", now.notes?.[id] || "")),
+    answers: !same(base.answers, now.answers),
+    position: base.position !== now.position,
+    skillTrack: (base.skillTrack ?? "full") !== (now.skillTrack ?? "full")
+  };
+}

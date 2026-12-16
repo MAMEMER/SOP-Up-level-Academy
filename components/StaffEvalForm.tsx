@@ -15,6 +15,8 @@ import {
   positions,
   skillTracks,
   asSkillTrack,
+  diffTouched,
+  mergeTouched,
   promotionReadiness,
   skillResult,
   skills,
@@ -107,6 +109,8 @@ export function StaffEvalForm({
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const loadedKey = useRef("");
+  /** ใบตอนเปิด (ก่อนร่างในเครื่อง) — ใช้หาว่าเครื่องนี้แก้ข้อไหน ตอนบันทึกจะทับเฉพาะข้อนั้น */
+  const baseSheet = useRef<Sheet | null>(null);
 
   const say = useCallback((msg: string) => {
     setToast(msg);
@@ -129,9 +133,15 @@ export function StaffEvalForm({
   const applySheet = useCallback((nextCode: string, nextRound: string, hist: StaffEvalRecord[]) => {
     const fallback = staff.find((s) => s.code === nextCode)?.position || "pt";
     let next = sheetFromHistory(hist, nextRound, fallback);
+    baseSheet.current = next;
     try {
       const draft = nextCode ? localStorage.getItem(draftKey(nextCode, nextRound)) : null;
-      if (draft) next = { ...next, ...(JSON.parse(draft) as Sheet) };
+      if (draft) {
+        const d = JSON.parse(draft) as Sheet | { v: 2; sheet: Sheet; base: Sheet };
+        // ร่างแบบใหม่เก็บใบตอนเปิดไว้ด้วย → เอาเฉพาะข้อที่เครื่องนี้แก้มาวางบนข้อมูลล่าสุด (คะแนนที่อีกคนบันทึกระหว่างนั้นไม่หาย)
+        if ("v" in d && d.v === 2) next = mergeTouched(next, d.sheet, diffTouched(d.base, d.sheet));
+        else next = { ...next, ...d };
+      }
     } catch {
       /* ignore */
     }
@@ -148,7 +158,11 @@ export function StaffEvalForm({
   useEffect(() => {
     if (!code || loadedKey.current !== `${code}:${round}`) return;
     try {
-      localStorage.setItem(draftKey(code, round), JSON.stringify(sheet));
+      const base = baseSheet.current;
+      const t = base ? diffTouched(base, sheet) : null;
+      const dirty = !t || t.skills.length || t.notes.length || t.answers || t.position || t.skillTrack;
+      if (dirty) localStorage.setItem(draftKey(code, round), JSON.stringify(base ? { v: 2, sheet, base } : sheet));
+      else localStorage.removeItem(draftKey(code, round));
     } catch {
       /* ignore */
     }
@@ -225,12 +239,18 @@ export function StaffEvalForm({
     }
     setBusy(true);
     try {
-      const res = await save(JSON.stringify({ staffCode: code, round, position: pos, skillTrack: track, answers: sheet.answers, skills: sheet.skills, notes: sheet.notes }));
+      const touched = baseSheet.current ? diffTouched(baseSheet.current, { ...sheet, skillTrack: track }) : undefined;
+      const res = await save(JSON.stringify({ staffCode: code, round, position: pos, skillTrack: track, answers: sheet.answers, skills: sheet.skills, notes: sheet.notes, touched }));
       if (!res.ok) {
         say(res.error);
         return;
       }
-      setHistory((h) => [...h.filter((x) => x.id !== res.record.id), res.record].sort((a, b) => a.round.localeCompare(b.round)));
+      const nextHistory = [...history.filter((x) => x.id !== res.record.id), res.record].sort((a, b) => a.round.localeCompare(b.round));
+      setHistory(nextHistory);
+      // ใบที่บันทึกแล้วรวมคะแนนที่อีกคนบันทึกไว้ด้วย — โชว์ของรวมและเริ่มนับการแก้ใหม่จากตรงนี้
+      const merged = sheetFromHistory(nextHistory, round, pos);
+      baseSheet.current = merged;
+      setSheet(merged);
       try {
         localStorage.removeItem(draftKey(code, round));
       } catch {

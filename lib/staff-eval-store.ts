@@ -69,3 +69,24 @@ export async function saveStaffEval(record: StaffEvalRecord): Promise<void> {
   await mkdir(dirname(LOCAL_STORE), { recursive: true });
   await writeFile(LOCAL_STORE, JSON.stringify({ evals: [...rows.filter((r) => r.id !== record.id), record] }, null, 2), "utf8");
 }
+
+/** บันทึกแบบรวมกับของที่อยู่ในระบบตอนนี้ (อ่าน-เขียนใน transaction) — build ได้ของเดิม (หรือ null) แล้วคืนใบที่จะเก็บ */
+export async function saveStaffEvalMerged(id: string, build: (existing: StaffEvalRecord | null) => StaffEvalRecord): Promise<StaffEvalRecord> {
+  const mode = storageMode();
+  if (mode === "unavailable") throw new Error("staff_eval_storage_unavailable");
+  if (mode === "firestore") {
+    const db = adminDb();
+    const ref = db.collection(STAFF_EVALS_COLLECTION).doc(id);
+    return db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const record = build(snap.exists ? (snap.data() as StaffEvalRecord) : null);
+      tx.set(ref, record);
+      return record;
+    });
+  }
+  const rows = await readLocal();
+  const record = build(rows.find((r) => r.id === id) || null);
+  await mkdir(dirname(LOCAL_STORE), { recursive: true });
+  await writeFile(LOCAL_STORE, JSON.stringify({ evals: [...rows.filter((r) => r.id !== id), record] }, null, 2), "utf8");
+  return record;
+}

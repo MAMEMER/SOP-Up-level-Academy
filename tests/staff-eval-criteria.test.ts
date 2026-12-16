@@ -6,6 +6,9 @@ import {
   monthlyGrade,
   monthlyScore,
   promotionReadiness,
+  mergeTouched,
+  diffTouched,
+  sanitizeTouched,
   sanitizeAnswers,
   sanitizeSkillScores,
   skillById,
@@ -80,4 +83,20 @@ test("sanitizers drop unknown ids and out-of-range values", () => {
   assert.deepEqual(a.observe.greet, [true, false, false, false]);
   assert.equal(a.gate, false);
   assert.deepEqual(sanitizeSkillScores({ sell: [5, 2, "3"], nope: [1] }), { sell: [0, 2, 0, 0, 0] });
+});
+
+test("two examiners on the same person keep each other's scores", () => {
+  const empty = { position: "pt" as const, answers: { system: {}, observe: {}, gate: false }, skills: {}, notes: {} };
+  // เนมบันทึกฐานประเมินการ์ดไปแล้ว
+  const saved = { ...empty, skills: { grade: [3, 3, 3, 3, 3] }, notes: { grade: "จับปลอมได้ครบ" } };
+  // เครื่องแชมป์เปิดใบตอนยังว่าง แล้วให้คะแนนฐานขาย
+  const champ = { ...empty, skills: { sell: [2, 2, 2, 2, 2] } };
+  const merged = mergeTouched(saved, champ, diffTouched(empty, champ));
+  assert.deepEqual(merged.skills, { grade: [3, 3, 3, 3, 3], sell: [2, 2, 2, 2, 2] });
+  assert.equal(merged.notes.grade, "จับปลอมได้ครบ");
+  // ไม่ได้แตะผลงานรายเดือน → ไม่ทับของเดิม
+  const savedMonthly = { ...saved, answers: { system: { att: 0 }, observe: {}, gate: false } };
+  assert.deepEqual(mergeTouched(savedMonthly, champ, diffTouched(empty, champ)).answers.system, { att: 0 });
+  assert.equal(sanitizeTouched({ skills: ["sell", 3], answers: "yes" })?.answers, false);
+  assert.equal(sanitizeTouched(undefined), null);
 });
