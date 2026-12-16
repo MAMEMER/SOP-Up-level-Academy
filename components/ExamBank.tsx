@@ -559,7 +559,7 @@ function GameSelect({ value, onChange }: { value?: QuestionBody["game"]; onChang
 function GuideField({ b, update }: { b: Draft; update: (next: Draft) => void }) {
   const lines = (b.guide ?? []).map(h => h.trim()).filter(Boolean);
   const { rubric, total } = rubricFor(b);
-  const issues = lines.length ? guideIssues(lines, rubric, total) : [];
+  const issues = lines.length ? guideIssues(lines, rubric, total, `${b.text}\n${b.essayPrompt ?? ""}`) : [];
   return (
     <label className="staff-eval__field">
       <span>หัวข้อแนะนำการตอบ บรรทัดละหัวข้อ บอกว่าต้องเขียนเรื่องอะไร ไม่บอกคำตอบ เช่น จะดูแลลูกค้าคนนี้อย่างไร (3 คะแนน) · ลบทั้งหมด = ไม่แสดง</span>

@@ -281,10 +281,11 @@ export function parseAiReply(reply: string | Record<string, unknown>, base: Ques
   if (res.body.type === "mc") return res;
   // New written questions must come with a safe guide; a rewrite that keeps the rubric may keep the old guide.
   const guide = sanitizeGuide(res.body.guide);
-  if (!guideIssues(guide, res.body.explain).length) return res;
+  const asked = `${res.body.text}\n${res.body.essayPrompt ?? ""}`;
+  if (!guideIssues(guide, res.body.explain, 0, asked).length) return res;
   const kept = sanitizeGuide(base.guide);
-  if (kept.length && base.explain === res.body.explain && !guideIssues(kept, res.body.explain).length) return { ok: true, body: { ...res.body, guide: kept } };
-  return { ok: false, error: `หัวข้อแนะนำการตอบใช้ไม่ได้ (${guideIssues(guide, res.body.explain).join(" · ")})` };
+  if (kept.length && base.explain === res.body.explain && !guideIssues(kept, res.body.explain, 0, asked).length) return { ok: true, body: { ...res.body, guide: kept } };
+  return { ok: false, error: `หัวข้อแนะนำการตอบใช้ไม่ได้ (${guideIssues(guide, res.body.explain, 0, asked).join(" · ")})` };
 }
 
 /** Splits an essay prompt into the scenario and its numbered sub-questions, so they can be shown as a list.
