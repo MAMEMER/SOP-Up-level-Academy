@@ -101,7 +101,22 @@ const guildAdminUrl = "https://guild.uplevelguild.com/admin";
 const facebookInboxUrl =
   "https://business.facebook.com/latest/inbox/all/?business_id=1009409826754244&asset_id=335124913023252";
 
-function GuildChatExpTaskDetails({ index }: { index: number }) {
+function GuildChatExpTaskDetails({
+  index,
+  canEdit,
+  workDate,
+  details,
+  updateDetail
+}: {
+  index: number;
+  canEdit: boolean;
+  workDate: string;
+  details: Record<string, string>;
+  updateDetail: (key: string, value: string) => void;
+}) {
+  const linkKey = evidenceLinkKey("guild-chat-exp", index);
+  const photoKey = evidencePhotoKey("guild-chat-exp", index);
+
   return (
     <div className="detail-panel">
       <div className="detail-panel-head">
@@ -120,6 +135,26 @@ function GuildChatExpTaskDetails({ index }: { index: number }) {
       >
         {index === 0 ? "เปิดกล่องแชทเพจเฟซบุ๊ก" : "เปิดหน้าแอดมินเว็บกิลด์"}
       </a>
+      <label className="workflow-note-field compact">
+        <span>แนบลิงก์หลักฐาน (ไม่บังคับ)</span>
+        <input
+          type="url"
+          inputMode="url"
+          placeholder="https://..."
+          value={details[detailKey(workDate, linkKey)] || ""}
+          disabled={!canEdit}
+          onChange={(event) => updateDetail(linkKey, event.target.value)}
+        />
+      </label>
+      <div className="detail-upload">
+        <span>อัปโหลดรูปแคปหน้าจอ (สูงสุด 3 รูป)</span>
+        <EvidencePhotosInput
+          value={details[detailKey(workDate, photoKey)] || ""}
+          onChange={(value) => updateDetail(photoKey, value)}
+          disabled={!canEdit}
+          max={3}
+        />
+      </div>
     </div>
   );
 }
@@ -1461,7 +1496,15 @@ export function WorkflowChecklist({
                               updateDetail={updateDetail}
                             />
                           ) : null}
-                          {phase.id === "guild-chat-exp" ? <GuildChatExpTaskDetails index={detailIndex} /> : null}
+                          {phase.id === "guild-chat-exp" ? (
+                            <GuildChatExpTaskDetails
+                              index={detailIndex}
+                              canEdit={canEdit}
+                              workDate={workDate}
+                              details={details}
+                              updateDetail={updateDetail}
+                            />
+                          ) : null}
                           {phase.id === "stock-work" ? (
                             <StockTaskDetails
                               index={detailIndex}
