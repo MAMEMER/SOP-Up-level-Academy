@@ -6,6 +6,7 @@ import { Check, CheckCircle2, Sparkles, XCircle } from "lucide-react";
 import { lintQuestion } from "../lib/exam-bank.ts";
 import { ExamResultTable } from "./ExamResultTable.tsx";
 import { chainCorrect, writtenMax, examResult, clampEssayScore, type ExamPassRules, type EssayGrade, type ExamAttempt, type SetQuestion } from "../lib/exam-run.ts";
+import { AnswerGuide } from "./AnswerGuide.tsx";
 
 type GradeResult = { ok: true; attempt: ExamAttempt } | { ok: false; error: string };
 type AiGradeResult = { ok: true; score: number; reason: string } | { ok: false; error: string };
@@ -170,6 +171,7 @@ export function ExamGrader({ rules, name, attemptId, questions, initial, submitt
               <span className="staff-eval__st">{attempt.grades?.[q.qid] ? `${attempt.grades[q.qid].score}/${max}` : "ยังไม่ตรวจ"}</span>
             </div>
             <p className="exam-bank__text">{lintQuestion(q).length > 0 && <span className="exam-bank__pill exam-bank__pill--drop">ต้องแก้</span>} {q.text}</p>
+            {q.type === "essay" && <AnswerGuide guide={q.guide} hint={false} />}
             {q.type === "chain" && <>
               <p>{correct ? "เลือกถูก 2 คะแนน" : "เลือกผิด 0 คะแนน"} · เขียนได้สูงสุด {max} คะแนน</p>
               <ul className="exam-bank__choices">
@@ -181,6 +183,7 @@ export function ExamGrader({ rules, name, attemptId, questions, initial, submitt
                 ))}
               </ul>
               <p>{q.essayPrompt}</p>
+              <AnswerGuide guide={q.guide} hint={false} />
             </>}
             <div className="exam-grade__answer">
               <small>คำตอบ</small>

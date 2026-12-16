@@ -1,10 +1,12 @@
 // ข้อสอบออนไลน์ (/admin/exam-sets + /exam) — pure logic shared by the pages, the store and tests.
 // ชุดใหม่เก็บแผนสุ่ม รอบสอบเก็บสำเนาข้อและลำดับตัวเลือก ชุดเดิมยังใช้รายการเดิม
 // พนักงานไม่เคยได้รับเฉลย (answer) หรือเกณฑ์ให้คะแนน (explain) — ตัดทิ้งที่เซิร์ฟเวอร์ด้วย toStaffQuestions.
+// หัวข้อแนะนำการตอบ (guide) ส่งให้พนักงานได้ — บอกแค่ว่าต้องเขียนเรื่องอะไร ไม่บอกคำตอบ.
 // ไม่ผูก KPI / เงินเดือน.
 
 import { usablePool, type PoolItems, EXAM_CATS, lintQuestion, questionLabel } from "./exam-bank.ts";
 import type { ExamQuestion, QuestionBody, QuestionType } from "./exam-bank.ts";
+import { guideOf } from "./exam-guide.ts";
 
 /** A question frozen into a set. `qid` is the bank id it was copied from. */
 export type SetQuestion = QuestionBody & { qid: string };
@@ -67,8 +69,8 @@ export type ExamAttempt = {
   gradeRev: number;
 };
 
-/** What the staff browser receives — no answer, no rubric. */
-export type StaffQuestion = { qid: string; cat: string; type: QuestionType; text: string; choices: string[]; essayPrompt?: string };
+/** What the staff browser receives — no answer, no rubric. `guide` = what to cover (written questions only). */
+export type StaffQuestion = { qid: string; cat: string; type: QuestionType; text: string; choices: string[]; essayPrompt?: string; guide?: string[] };
 
 /** What /exam sends to the browser when an attempt is running. */
 export type TakePayload = {
@@ -176,7 +178,8 @@ export function snapshotQuestion(q: ExamQuestion): SetQuestion {
     choices: [...(q.choices || [])],
     ...(q.type === "chain" ? { essayPrompt: q.essayPrompt || "" } : {}),
     answer: q.type !== "essay" ? q.answer : -1,
-    explain: q.explain || ""
+    explain: q.explain || "",
+    ...(guideOf(q).length ? { guide: guideOf(q) } : {})
   };
 }
 
@@ -228,7 +231,8 @@ export function toStaffQuestions(set: Pick<ExamSet, "questions">, order: string[
   for (const q of set.questions) if (!ids.includes(q.qid)) ids.push(q.qid);
   return ids.map((id) => {
     const q = byId.get(id)!;
-    return { qid: q.qid, cat: q.cat, type: q.type, text: q.text, ...(q.type === "chain" ? { essayPrompt: q.essayPrompt || "" } : {}), choices: q.type !== "essay" ? [...q.choices] : [] };
+    const guide = guideOf(q);
+    return { qid: q.qid, cat: q.cat, type: q.type, text: q.text, ...(q.type === "chain" ? { essayPrompt: q.essayPrompt || "" } : {}), choices: q.type !== "essay" ? [...q.choices] : [], ...(guide.length ? { guide } : {}) };
   });
 }
 
@@ -571,8 +575,9 @@ export function attemptId(setId: string, staffCode: string, round = 1): string {
 
 /* ---------------- AI grading suggestion ---------------- */
 
-export function buildGradePrompt(q: Pick<SetQuestion, "text" | "explain" | "essayPrompt"> & Partial<Pick<SetQuestion, "type" | "choices" | "answer">>, answer: string, right = true, picked = ""): string {
+export function buildGradePrompt(q: Pick<SetQuestion, "text" | "explain" | "essayPrompt"> & Partial<Pick<SetQuestion, "type" | "choices" | "answer" | "guide">>, answer: string, right = true, picked = ""): string {
   const max = writtenMax(q.type, right);
+  const guide = guideOf({ type: q.type || "essay", guide: q.guide });
   return [
     "คุณตรวจข้อสอบข้อเขียนของพนักงานร้านการ์ดเกม Up Level แบบใจดี ดูเจตนาเป็นหลัก ไม่จับผิดคำ พนักงานหน้าร้านเขียนสั้นๆ ภาษาพูดได้ รวมหลายเรื่องในประโยคเดียวก็ได้",
     "วิธีให้คะแนน: แต่ละข้อในเกณฑ์ ถ้าคำตอบสื่อไปทางนั้นแม้แค่คร่าวๆ ให้เต็มข้อนั้น ถ้าแตะนิดหน่อยให้ครึ่ง เกณฑ์เป็นแค่ตัวอย่างแนวคำตอบ วิธีอื่นที่ใช้ได้จริงและปลอดภัยต่อร้านก็ให้คะแนนเท่ากัน",
@@ -587,6 +592,10 @@ export function buildGradePrompt(q: Pick<SetQuestion, "text" | "explain" | "essa
       `ขั้นแรกพนักงานเลือกผิด: เลือก "${picked}" แต่ที่ถูกคือ "${q.choices?.[q.answer ?? -1]}" ให้อ่านข้อเขียนแล้วให้เศษคะแนนเฉพาะส่วนที่มีเหตุผลใช้ได้จริง ไม่เกิน 4`,
       `ข้อเขียน: ${q.essayPrompt}`] : []),
     `เกณฑ์ให้คะแนน:\n${q.explain || "(ไม่มีเกณฑ์ ให้ดูว่าตอบตรงคำถามและครบตามจำนวนที่ขอหรือไม่)"}`,
+    ...(guide.length ? [
+      `หัวข้อที่พนักงานเห็นใต้คำถาม (ตอบให้ครอบคลุม):\n${guide.map((h, i) => `${i + 1}. ${h}`).join("\n")}`,
+      "ตรวจทีละหัวข้อ: ดูว่าคำตอบส่วนที่ตอบหัวข้อนั้นตรงกับเกณฑ์ข้อที่คู่กัน (ลำดับเดียวกัน) แค่ไหน แล้วให้คะแนนตามสัดส่วนของข้อนั้น พนักงานเขียนเรียงหัวข้อหรือไม่ก็ได้ ใน reason บอกว่าหัวข้อไหนครบ หัวข้อไหนขาด"
+    ] : []),
     `<answer>\n${answer.replace(/<\/?answer\b[^>]*>/gi, "").replaceAll("<", "&lt;").slice(0, MAX_ESSAY_CHARS)}\n</answer>`
   ].join("\n");
 }
@@ -644,7 +653,8 @@ export function drawAttempt(set: Pick<ExamSet, "questions" | "plan">, bank: Exam
     const variants = (original.variants ?? []).filter(v => !lintQuestion({ ...original, choices: v.choices }).length);
     const index = Math.floor(seededRandom(`${seed}:variant:${original.id}`)() * (variants.length + 1));
     const v = variants[index];
-    return snapshotQuestion(v ? { ...original, text: v.text, choices: v.choices, essayPrompt: v.essayPrompt } : original);
+    // a variant keeps the question's guide unless it carries its own (imported variant with a different scenario)
+    return snapshotQuestion(v ? { ...original, text: v.text, choices: v.choices, essayPrompt: v.essayPrompt, guide: v.guide?.length ? v.guide : original.guide } : original);
   }) : set.questions;
   if (!pool.length) return null;
   return shuffle(pool, seed).map(q => {

@@ -1,11 +1,13 @@
+import { sanitizeGuide } from "./exam-guide.ts";
 import { invalidPoolText, poolKey, usablePool, type ExamQuestion, type PoolItems } from "./exam-bank.ts";
 
-type Form = { scene: string; ask: string; c: string[]; write: string };
+/** `guide` (optional) = หัวข้อแนะนำการตอบ for this form when its scenario differs from the first one. */
+type Form = { scene: string; ask: string; c: string[]; write: string; guide?: string[] };
 export type ReviewedBank = {
   version: string;
   mc: (PoolItems & { id: string; checkNote: string })[];
-  chains: { sourceId: string; cat: string; forms: Form[]; a: number; rubric: string[] }[];
-  essays: { id: string; texts: string[]; rubric: string[] }[];
+  chains: { sourceId: string; cat: string; forms: Form[]; a: number; rubric: string[]; guide?: string[] }[];
+  essays: { id: string; texts: string[]; rubric: string[]; guide?: string[] }[];
 };
 
 export function planImport(bank: ExamQuestion[], data: ReviewedBank, by: string, at: string) {
@@ -45,7 +47,8 @@ export function planImport(bank: ExamQuestion[], data: ReviewedBank, by: string,
   }
 
   function body(form: Form) {
-    return { text: [form.scene, form.ask].join("\n"), choices: form.c, essayPrompt: form.write };
+    const guide = sanitizeGuide(form.guide);
+    return { text: [form.scene, form.ask].join("\n"), choices: form.c, essayPrompt: form.write, ...(guide.length ? { guide } : {}) };
   }
   for (const item of data.chains) {
     const id = item.sourceId + "-chain";
@@ -54,8 +57,9 @@ export function planImport(bank: ExamQuestion[], data: ReviewedBank, by: string,
       continue;
     }
     const [first, ...others] = item.forms;
+    const guide = sanitizeGuide(item.guide);
     writes.push({ ...stamp, id, seq: ++seq, cat: item.cat, type: "chain", status: "review",
-      topic: current.get(item.sourceId)?.topic || "", note: "", ...body(first),
+      topic: current.get(item.sourceId)?.topic || "", note: "", ...body(first), ...(guide.length ? { guide } : {}),
       answer: item.a, explain: item.rubric.join("\n"),
       variants: others.map(form => ({ ...body(form), source, at })) });
     chains++;
@@ -68,7 +72,9 @@ export function planImport(bank: ExamQuestion[], data: ReviewedBank, by: string,
     for (const text of new Set(item.texts)) {
       if (text !== q.text && !variants.some(v => v.text === text)) variants.push({ text, choices: [], source, at });
     }
-    writes.push({ ...q, ...stamp, variants, suggestedRubric: { status: "review", rubric: item.rubric } });
+    const guide = sanitizeGuide(item.guide);
+    writes.push({ ...q, ...stamp, variants, suggestedRubric: { status: "review", rubric: item.rubric },
+      ...(guide.length && !q.guide?.length ? { guide } : {}) });
     essays++;
   }
   return { writes, summary: { total: writes.length, unknown, already, dropped, active, review, chains, essays } };

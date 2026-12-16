@@ -22,7 +22,7 @@ import {
   examResult,
   mergeAnswers,
   sanitizePatch,
-  answeredCount, monthlyThreshold,
+  answeredCount, monthlyThreshold, chainCorrect, writtenMax,
   setIsOpen,
   drawAttempt, forAttempt, staffAnswers, startBlock, history, bestAttempt, setAvailability, isSubmitted,
   toStaffQuestions,
@@ -37,6 +37,8 @@ import {
 import { ExamResultTable } from "../../../components/ExamResultTable.tsx";
 import { finishExpired, gradeSubmission, fetchPassRules, createAttemptOnce, fetchAttempt, fetchAttempts, fetchSet, fetchSets, mutateAttempt } from "../../../lib/exam-run-store.ts";
 import { ExamTake } from "../../../components/ExamTake.tsx";
+import { AnswerGuide } from "../../../components/AnswerGuide.tsx";
+import { QuestionText } from "../../../components/QuestionText.tsx";
 
 // ข้อสอบออนไลน์ของพนักงาน — ทำบนมือถือ บันทึกอัตโนมัติ หมดเวลาส่งเอง.
 // เซิร์ฟเวอร์ตัดเฉลยและเกณฑ์ให้คะแนนออกก่อนส่งให้เบราว์เซอร์เสมอ. ไม่ผูก KPI / เงินเดือน.
@@ -322,9 +324,27 @@ export default async function ExamPage({ searchParams }: PageProps) {
           </div>
         </div>
         <ExamResultTable result={result} />
-        {!graded && ordered.map((q, i) => q.type !== "mc" && !attempt.grades?.[q.qid] &&
-          (q.type === "essay" || answeredCount([q], attempt.answers) > 0) ?
-          <p key={q.qid}>ข้อ {i + 1} · รอแอดมินตรวจ</p> : null)}
+        {ordered.some(q => q.type !== "mc") && <section className="staff-eval__card exam-take__written">
+          <p className="eyebrow">ข้อเขียนของคุณ</p>
+          {ordered.map((q, i) => {
+            if (q.type === "mc") return null;
+            const full = snapshot.questions.find(x => x.qid === q.qid);
+            const value = attempt.answers[q.qid];
+            const text = typeof value === "object" ? value.essay : typeof value === "string" ? value : "";
+            const grade = attempt.grades?.[q.qid];
+            const max = full ? writtenMax(q.type, chainCorrect(full, value)) : 10;
+            const pending = !grade && (q.type === "essay" || answeredCount([q], attempt.answers) > 0);
+            return (
+              <article key={q.qid} className="exam-take__written-q">
+                <p className="exam-take__qmeta">ข้อ {i + 1} · {grade ? `ได้ ${grade.score}/${max}` : pending ? "รอแอดมินตรวจ" : "ไม่ได้เขียน"}</p>
+                <QuestionText className="exam-take__qtext" text={q.text} type={q.type} />
+                {q.type === "chain" && <p className="exam-take__qtext">{q.essayPrompt}</p>}
+                <AnswerGuide guide={q.guide} hint={false} />
+                <p className="exam-take__mine"><small>คำตอบของคุณ</small>{text.trim() || "(ไม่ได้ตอบ)"}</p>
+              </article>
+            );
+          })}
+        </section>}
         <Link className="back-link" href={`/exam?set=${chosen.id}`}>ดูประวัติสอบ</Link>
       </main>
     );
