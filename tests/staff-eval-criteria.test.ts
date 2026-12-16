@@ -64,14 +64,14 @@ test("PT promotion needs all 6 skills at target and 3 monthly rounds of 80+", ()
   const two = { sell: [2, 2, 2, 2, 2], "game-pkm": [2, 2, 2, 2, 2] };
   assert.equal(promotionReadiness("pt", two, [90, 90, 90]).known, false);
   assert.equal(promotionReadiness("pt", two, [90, 90, 90], "new").ready, false);
-  const skills = { ...two, event: [2, 2, 2, 2, 2], grade: [2, 2, 2, 2, 2], art: [2, 2, 2, 2, 2, 2], plan: [2, 2, 2, 2, 2] };
+  const skills = { ...two, event: [2, 2, 2, 2, 2], grade: [2, 2, 2, 2, 2, 2], art: [2, 2, 2, 2, 2, 2], plan: [2, 2, 2, 2, 2] };
   assert.equal(promotionReadiness("pt", skills, [85, 90]).ready, false);
   assert.equal(promotionReadiness("pt", skills, [70, 85, 90, 81]).ready, true);
   assert.equal(promotionReadiness("pt", {}, [90, 90, 90]).known, false);
 });
 
 test("manager promotion needs level 4 on all 6 skill groups", () => {
-  const near = { sell: [4, 4, 2, 4, 4], "game-lor": [4, 4, 4, 4, 4], event: [4, 4, 4, 4, 4], grade: [4, 4, 4, 4, 4], art: [4, 4, 4, 4, 4, 4], plan: [4, 4, 4, 4, 4] };
+  const near = { sell: [4, 4, 2, 4, 4], "game-lor": [4, 4, 4, 4, 4], event: [4, 4, 4, 4, 4], grade: [4, 4, 4, 4, 4, 4], art: [4, 4, 4, 4, 4, 4], plan: [4, 4, 4, 4, 4] };
   assert.equal(promotionReadiness("ft", near, []).ready, false);
   const full = { ...near, sell: [4, 4, 4, 4, 4] };
   assert.equal(promotionReadiness("ft", full, []).ready, true);
