@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check, CheckCircle2, Sparkles, XCircle } from "lucide-react";
 import { lintQuestion } from "../lib/exam-bank.ts";
 import { ExamResultTable } from "./ExamResultTable.tsx";
+import { GameTag } from "./QuestionText.tsx";
 import { chainCorrect, writtenMax, examResult, clampEssayScore, type ExamPassRules, type EssayGrade, type ExamAttempt, type SetQuestion } from "../lib/exam-run.ts";
 
 type GradeResult = { ok: true; attempt: ExamAttempt } | { ok: false; error: string };
@@ -148,7 +149,7 @@ export function ExamGrader({ rules, name, attemptId, questions, initial, submitt
                   <span className="staff-eval__st staff-eval__st--low"><XCircle size={14} aria-hidden /> {typeof ans === "number" ? "ผิด" : "ไม่ได้ตอบ"}</span>
                 )}
               </div>
-              <p className="exam-bank__text">{lintQuestion(q).length > 0 && <span className="exam-bank__pill exam-bank__pill--drop">ต้องแก้</span>} {q.text}</p>
+              <p className="exam-bank__text">{lintQuestion(q).length > 0 && <span className="exam-bank__pill exam-bank__pill--drop">ต้องแก้</span>} <GameTag game={q.game} />{q.text}</p>
               <ul className="exam-bank__choices">
                 {q.choices.map((c, k) => (
                   <li key={k} className={`${k === q.answer ? "is-right" : ""}${k === ans && k !== q.answer ? " exam-grade__wrong" : ""}`}>
@@ -169,7 +170,7 @@ export function ExamGrader({ rules, name, attemptId, questions, initial, submitt
               <span className="exam-bank__meta">ข้อ {i + 1} · {q.cat} · อธิบาย {max} คะแนน</span>
               <span className="staff-eval__st">{attempt.grades?.[q.qid] ? `${attempt.grades[q.qid].score}/${max}` : "ยังไม่ตรวจ"}</span>
             </div>
-            <p className="exam-bank__text">{lintQuestion(q).length > 0 && <span className="exam-bank__pill exam-bank__pill--drop">ต้องแก้</span>} {q.text}</p>
+            <p className="exam-bank__text">{lintQuestion(q).length > 0 && <span className="exam-bank__pill exam-bank__pill--drop">ต้องแก้</span>} <GameTag game={q.game} />{q.text}</p>
             {q.type === "chain" && <>
               <p>{correct ? "เลือกถูก 2 คะแนน" : "เลือกผิด 0 คะแนน"} · เขียนได้สูงสุด {max} คะแนน</p>
               <ul className="exam-bank__choices">

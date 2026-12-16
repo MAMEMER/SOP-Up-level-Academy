@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Copy, HelpCircle, Pencil, Plus, RotateCcw, Sparkles, Undo2, X } from "lucide-react";
-import { lintQuestion, questionLabel, type QuestionType, AI_LABEL, bodyOf, EXAM_CATS, exportText, type AiKind, type ExamQuestion, type QuestionBody } from "../lib/exam-bank.ts";
+import { lintQuestion, questionLabel, type QuestionType, AI_LABEL, bodyOf, EXAM_CATS, EXAM_GAMES, GAME_LABEL, parseGame, exportText, type AiKind, type ExamQuestion, type QuestionBody } from "../lib/exam-bank.ts";
 import { ChoicePoolReview } from "./ChoicePoolReview.tsx";
 import type { PoolAction } from "../lib/exam-bank.ts";
 import { QuestionText } from "./QuestionText.tsx";
@@ -53,6 +53,7 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
   const [list, setList] = useState<ExamQuestion[]>(initial);
   const [cat, setCat] = useState("");
   const [type, setType] = useState("");
+  const [game, setGame] = useState("");
   const [status, setStatusFilter] = useState("use");
   const [q, setQ] = useState("");
   const [shown, setShown] = useState(40);
@@ -68,6 +69,7 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
       const f = JSON.parse(localStorage.getItem(FILTER_KEY) || "{}") as Record<string, string>;
       if (f.cat != null) setCat(f.cat);
       if (f.type != null) setType(f.type);
+      if (f.game != null) setGame(f.game);
       if (f.status != null) setStatusFilter(f.status);
     } catch {
       /* ignore */
@@ -75,11 +77,11 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
   }, []);
   useEffect(() => {
     try {
-      localStorage.setItem(FILTER_KEY, JSON.stringify({ cat, type, status }));
+      localStorage.setItem(FILTER_KEY, JSON.stringify({ cat, type, status, game }));
     } catch {
       /* ignore */
     }
-  }, [cat, type, status]);
+  }, [cat, type, status, game]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(""), 2800);
@@ -92,10 +94,11 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
       (x) =>
         (!cat || x.cat === cat) &&
         (!type || x.type === type) &&
+        (!game || (game === "none" ? !parseGame(x.game) : x.game === game)) &&
         (!status || status === "lint" || (x.status || "use") === status) &&
         (!needle || `${x.text} ${x.essayPrompt || ""} ${x.choices.join(" ")} ${x.topic}`.includes(needle))
     );
-  }, [list, cat, type, status, q]);
+  }, [list, cat, type, status, game, q]);
 
   const flagged = list.filter(x => lintQuestion(x).length);
   const [poolFilter, setPoolFilter] = useState("");
@@ -270,6 +273,13 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
         <span role="status">{progress}</span>
       </div>}
 
+      <div className="staff-eval__bar pool-filters" role="group" aria-label="กรองตามเกม">
+        {[...EXAM_GAMES, "none" as const].map(value => <button key={value} className="staff-eval__btn"
+          aria-pressed={game === value} onClick={() => { setGame(game === value ? "" : value); resetShown(); }}>
+          {value === "none" ? "ยังไม่ระบุเกม" : GAME_LABEL[value]} ({list.filter(x => value === "none" ? !parseGame(x.game) : x.game === value).length})
+        </button>)}
+      </div>
+
       <div className="staff-eval__bar pool-filters">
         {(["review", "missing"] as const).map(value => <button key={value} className="staff-eval__btn"
           aria-pressed={poolFilter === value} onClick={() => { setPoolFilter(poolFilter === value ? "" : value); resetShown(); }}>
@@ -397,7 +407,7 @@ function QuestionView({ q, n }: { q: QuestionBody & Partial<ExamQuestion>; n?: n
         {q.by && q.updatedAt ? <span>แก้ล่าสุด {q.by}</span> : null}
       </div>
       {!!issues.length && <p className="staff-eval__muted">{issues.join(" · ")}</p>}
-      <QuestionText className="exam-bank__text" text={q.text} type={q.type} />
+      <QuestionText className="exam-bank__text" text={q.text} type={q.type} game={q.game} />
       {q.type !== "essay" ? (
         <ul className="exam-bank__choices">
           {q.choices.map((c, k) => <li key={k} className={k === q.answer ? "is-right" : ""}>{L[k]}. {c}</li>)}
@@ -438,6 +448,7 @@ function ProposalBox({ p, busy, onAccept, onRetry, onEdit, onClose, acceptLabel 
 function AskNew({ defaultCat, onAsk, onCancel }: { defaultCat: string; onAsk: (base: QuestionBody, hint: string) => void; onCancel: () => void }) {
   const [cat, setCat] = useState(defaultCat);
   const [type, setType] = useState<QuestionType>("mc");
+  const [game, setGame] = useState<QuestionBody["game"]>();
   const [hint, setHint] = useState("");
   return (
     <div className="staff-eval__card">
@@ -445,10 +456,11 @@ function AskNew({ defaultCat, onAsk, onCancel }: { defaultCat: string; onAsk: (b
       <div className="staff-eval__who">
         <label className="staff-eval__field"><span>หมวด</span><select value={cat} onChange={(e) => setCat(e.target.value)}>{EXAM_CATS.map((c) => <option key={c}>{c}</option>)}</select></label>
         <label className="staff-eval__field"><span>ประเภท</span><select value={type} onChange={(e) => setType(e.target.value as QuestionType)}><option value="mc">ปรนัย</option><option value="essay">อธิบาย</option><option value="chain">เลือกแล้วอธิบาย</option></select></label>
+        <GameSelect value={game} onChange={setGame} />
       </div>
       <label className="staff-eval__field"><span>อยากได้ข้อเรื่องอะไร (ไม่ใส่ก็ได้)</span><input type="text" value={hint} onChange={(e) => setHint(e.target.value)} placeholder="เช่น Riftbound กฎพื้นฐานการเริ่มเกม" /></label>
       <div className="staff-eval__bar">
-        <button type="button" className="staff-eval__btn exam-bank__ai" onClick={() => onAsk(blank(cat, type), hint)}><Sparkles size={17} /> ออกข้อ</button>
+        <button type="button" className="staff-eval__btn exam-bank__ai" onClick={() => onAsk({ ...blank(cat, type), ...(game ? { game } : {}) }, hint)}><Sparkles size={17} /> ออกข้อ</button>
         <button type="button" className="staff-eval__btn" onClick={onCancel}>ยกเลิก</button>
       </div>
     </div>
@@ -468,6 +480,7 @@ function Editor({ id, initial, busy, onSave, onCancel }: { id: string; initial: 
       <div className="staff-eval__who">
         <label className="staff-eval__field"><span>หมวด</span><select value={b.cat} onChange={(e) => update({ ...b, cat: e.target.value })}>{EXAM_CATS.map((c) => <option key={c}>{c}</option>)}</select></label>
         <label className="staff-eval__field"><span>ประเภท</span><select value={b.type} onChange={(e) => update({ ...b, type: e.target.value as QuestionType, choices: e.target.value !== "essay" && !b.choices.length ? ["", "", "", ""] : b.choices })}><option value="mc">ปรนัย</option><option value="essay">อธิบาย</option><option value="chain">เลือกแล้วอธิบาย</option></select></label>
+        <GameSelect value={b.game} onChange={(g) => update({ ...b, game: g })} />
       </div>
       <label className="staff-eval__field"><span>หัวข้อย่อย (ไม่ใส่ก็ได้ เช่น Pokémon, ปิดยอด)</span><input type="text" value={b.topic} onChange={(e) => update({ ...b, topic: e.target.value })} /></label>
       <label className="staff-eval__field"><span>คำถาม</span><textarea rows={b.type === "essay" ? 6 : 3} value={b.text} onChange={(e) => update({ ...b, text: e.target.value })} /></label>
@@ -491,5 +504,16 @@ function Editor({ id, initial, busy, onSave, onCancel }: { id: string; initial: 
         <button type="button" className="staff-eval__btn" onClick={onCancel}>ยกเลิก</button>
       </div>
     </div>
+  );
+}
+
+function GameSelect({ value, onChange }: { value?: QuestionBody["game"]; onChange: (g: QuestionBody["game"]) => void }) {
+  return (
+    <label className="staff-eval__field"><span>เกม</span>
+      <select value={value || ""} onChange={(e) => onChange(parseGame(e.target.value))}>
+        <option value="">ไม่ระบุ</option>
+        {EXAM_GAMES.map((g) => <option key={g} value={g}>{GAME_LABEL[g]}</option>)}
+      </select>
+    </label>
   );
 }

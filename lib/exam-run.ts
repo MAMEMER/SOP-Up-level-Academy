@@ -3,8 +3,8 @@
 // พนักงานไม่เคยได้รับเฉลย (answer) หรือเกณฑ์ให้คะแนน (explain) — ตัดทิ้งที่เซิร์ฟเวอร์ด้วย toStaffQuestions.
 // ไม่ผูก KPI / เงินเดือน.
 
-import { usablePool, type PoolItems, EXAM_CATS, lintQuestion, questionLabel } from "./exam-bank.ts";
-import type { ExamQuestion, QuestionBody, QuestionType } from "./exam-bank.ts";
+import { usablePool, type PoolItems, EXAM_CATS, lintQuestion, parseGame, questionLabel } from "./exam-bank.ts";
+import type { ExamGame, ExamQuestion, QuestionBody, QuestionType } from "./exam-bank.ts";
 
 /** A question frozen into a set. `qid` is the bank id it was copied from. */
 export type SetQuestion = QuestionBody & { qid: string };
@@ -68,7 +68,7 @@ export type ExamAttempt = {
 };
 
 /** What the staff browser receives — no answer, no rubric. */
-export type StaffQuestion = { qid: string; cat: string; type: QuestionType; text: string; choices: string[]; essayPrompt?: string };
+export type StaffQuestion = { qid: string; cat: string; type: QuestionType; text: string; choices: string[]; essayPrompt?: string; game?: ExamGame };
 
 /** What /exam sends to the browser when an attempt is running. */
 export type TakePayload = {
@@ -167,8 +167,10 @@ export function swapCandidate(bank: ExamQuestion[], current: string[], target: {
 }
 
 export function snapshotQuestion(q: ExamQuestion): SetQuestion {
+  const game = parseGame(q.game);
   return {
     qid: q.id,
+    ...(game ? { game } : {}),
     cat: q.cat,
     type: q.type,
     topic: q.topic || "",
@@ -228,7 +230,9 @@ export function toStaffQuestions(set: Pick<ExamSet, "questions">, order: string[
   for (const q of set.questions) if (!ids.includes(q.qid)) ids.push(q.qid);
   return ids.map((id) => {
     const q = byId.get(id)!;
-    return { qid: q.qid, cat: q.cat, type: q.type, text: q.text, ...(q.type === "chain" ? { essayPrompt: q.essayPrompt || "" } : {}), choices: q.type !== "essay" ? [...q.choices] : [] };
+    const game = parseGame(q.game);
+    // the game is only a label — safe to show; answer/explain never leave the server
+    return { qid: q.qid, cat: q.cat, type: q.type, ...(game ? { game } : {}), text: q.text, ...(q.type === "chain" ? { essayPrompt: q.essayPrompt || "" } : {}), choices: q.type !== "essay" ? [...q.choices] : [] };
   });
 }
 
