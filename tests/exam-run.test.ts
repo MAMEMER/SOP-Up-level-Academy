@@ -175,7 +175,8 @@ test("sanitizeSetInput checks title, window, staff and questions", () => {
     assert.deepEqual(ok.input.questionIds, ["m0"]);
   }
   assert.equal(sanitizeSetInput({ title: "x", durationMin: 60, openFrom: "2026-12-02", openUntil: "2026-12-01", assignAll: true, questionIds: ["a"] }, []).ok, false);
-  assert.equal(sanitizeSetInput({ title: "x", durationMin: 60, openFrom: "2026-12-01", openUntil: "2026-12-02", assignAll: false, assignees: [], questionIds: ["a"] }, ["ICE"]).ok, false);
+  // No assignees is allowed: a draft only the owner can test-take before release.
+  assert.equal(sanitizeSetInput({ title: "x", durationMin: 60, openFrom: "2026-12-01", openUntil: "2026-12-02", assignAll: false, assignees: [], questionIds: ["a"] }, ["ICE"]).ok, true);
 });
 
 test("AI grading prompt fences the answer and the reply is clamped", () => {
