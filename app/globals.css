@@ -10329,6 +10329,10 @@ a.peer-review__tr:hover,
 .exam-bank__q--drop { opacity: 0.6; background: var(--se-soft); }
 .exam-bank__meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 0.82rem; color: var(--se-muted); }
 .exam-bank__pill { background: var(--se-soft); color: var(--se-ink); padding: 2px 9px; border-radius: 999px; }
+.exam-game { display: inline-block; margin: 0 8px 2px 0; padding: 1px 9px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; line-height: 1.6; letter-spacing: 0.01em; vertical-align: 0.1em; white-space: nowrap; background: #FFF1E6; color: #A4501C; }
+.exam-game[data-game="pokemon"] { background: #FFF4D6; color: #8A6200; }
+.exam-game[data-game="lorcana"] { background: #F1EAFB; color: #6A3FA8; }
+.exam-game[data-game="riftbound"] { background: #E3F4F1; color: #1F6F62; }
 .exam-bank__pill--drop { background: var(--se-risk-soft); color: var(--se-risk); }
 .exam-bank__pill--note { background: var(--se-warn-soft); color: var(--se-warn); }
 .exam-bank__text { margin: 0; font-size: 1.05rem; font-weight: 500; white-space: pre-wrap; }
@@ -10372,7 +10376,8 @@ a.peer-review__tr:hover,
 .exam-take__qmeta { margin: 0; font-size: 0.85rem; color: var(--se-muted); }
 .exam-take__qtext { margin: 0; font-size: 1.05rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .exam-take__choices { display: flex; flex-direction: column; gap: 8px; }
-.exam-take__choices button { display: flex; gap: 12px; align-items: flex-start; text-align: left; min-height: 52px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--se-line); background: var(--se-soft); color: var(--se-ink); font: inherit; font-size: 1rem; line-height: 1.5; cursor: pointer; overflow-wrap: anywhere; }
+.exam-take__choices button { display: flex; width: 100%; gap: 12px; align-items: flex-start; justify-content: flex-start; text-align: left; min-height: 52px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--se-line); background: var(--se-soft); color: var(--se-ink); font: inherit; font-size: 1rem; line-height: 1.5; cursor: pointer; overflow-wrap: anywhere; }
+.exam-take__choice-text { flex: 1 1 auto; min-width: 0; text-align: left; }
 .exam-take__choices button.is-on { background: #EAF1FC; border-color: #2F80ED; box-shadow: inset 0 0 0 1px #2F80ED; }
 .exam-take__choices button:disabled { cursor: default; opacity: 0.8; }
 .exam-take__dot { flex: none; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%; border: 2px solid #B9B2A3; background: #fff; display: inline-flex; align-items: center; justify-content: center; color: #fff; }
@@ -10544,6 +10549,14 @@ a.peer-review__tr:hover,
   width: 100px;
 }
 
+/* /admin/exam-bank — นำเข้าไฟล์ข้อสอบ (JSON) */
+.exam-file-import { display: grid; gap: 8px; margin-bottom: 24px; overflow-wrap: anywhere; }
+.exam-file-import__row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.exam-file-import__row .staff-eval__btn { min-height: 44px; }
+.exam-file-import__pick { display: inline-flex; align-items: center; gap: 6px; position: relative; }
+.exam-file-import__pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.exam-file-import__name { font-size: 0.9rem; color: var(--se-muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exam-file-import__status ul { margin: 6px 0 0; padding-left: 18px; font-size: 0.9rem; }
 /* หัวข้อแนะนำการตอบ (ข้อเขียน) — editorial, no box: accent rule on the left, list, muted hint */
 .answer-guide { display: grid; gap: 6px; margin: 10px 0 12px; padding-left: 12px; border-left: 3px solid var(--color-orange, #2f80ed); }
 .answer-guide > p { margin: 0; }

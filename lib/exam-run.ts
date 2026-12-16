@@ -4,8 +4,9 @@
 // หัวข้อแนะนำการตอบ (guide) ส่งให้พนักงานได้ — บอกแค่ว่าต้องเขียนเรื่องอะไร ไม่บอกคำตอบ.
 // ไม่ผูก KPI / เงินเดือน.
 
-import { usablePool, type PoolItems, EXAM_CATS, lintQuestion, questionLabel } from "./exam-bank.ts";
-import type { ExamQuestion, QuestionBody, QuestionType } from "./exam-bank.ts";
+import { usablePool, type PoolItems, EXAM_CATS, lintQuestion, parseGame, questionLabel } from "./exam-bank.ts";
+import type { ExamGame, ExamQuestion, QuestionBody, QuestionType } from "./exam-bank.ts";
+import { drawableVariant } from "./exam-variant-check.ts";
 import { guideOf } from "./exam-guide.ts";
 
 /** A question frozen into a set. `qid` is the bank id it was copied from. */
@@ -70,7 +71,7 @@ export type ExamAttempt = {
 };
 
 /** What the staff browser receives — no answer, no rubric. `guide` = what to cover (written questions only). */
-export type StaffQuestion = { qid: string; cat: string; type: QuestionType; text: string; choices: string[]; essayPrompt?: string; guide?: string[] };
+export type StaffQuestion = { qid: string; cat: string; type: QuestionType; text: string; choices: string[]; essayPrompt?: string; game?: ExamGame; guide?: string[] };
 
 /** What /exam sends to the browser when an attempt is running. */
 export type TakePayload = {
@@ -169,8 +170,10 @@ export function swapCandidate(bank: ExamQuestion[], current: string[], target: {
 }
 
 export function snapshotQuestion(q: ExamQuestion): SetQuestion {
+  const game = parseGame(q.game);
   return {
     qid: q.id,
+    ...(game ? { game } : {}),
     cat: q.cat,
     type: q.type,
     topic: q.topic || "",
@@ -231,8 +234,10 @@ export function toStaffQuestions(set: Pick<ExamSet, "questions">, order: string[
   for (const q of set.questions) if (!ids.includes(q.qid)) ids.push(q.qid);
   return ids.map((id) => {
     const q = byId.get(id)!;
+    const game = parseGame(q.game);
     const guide = guideOf(q);
-    return { qid: q.qid, cat: q.cat, type: q.type, text: q.text, ...(q.type === "chain" ? { essayPrompt: q.essayPrompt || "" } : {}), choices: q.type !== "essay" ? [...q.choices] : [], ...(guide.length ? { guide } : {}) };
+    // the game is only a label — safe to show; answer/explain never leave the server
+    return { qid: q.qid, cat: q.cat, type: q.type, ...(game ? { game } : {}), text: q.text, ...(q.type === "chain" ? { essayPrompt: q.essayPrompt || "" } : {}), choices: q.type !== "essay" ? [...q.choices] : [], ...(guide.length ? { guide } : {}) };
   });
 }
 
@@ -376,7 +381,7 @@ export type ExamTotals = {
   percent: number;
 };
 
-/** คะแนนรวม = ปรนัยข้อละ 1 + ข้ออธิบายข้อละ 0–10. เปอร์เซ็นต์ = รวม / เต็ม × 100. */
+/** คะแนนรวม = ปรนัยข้อละ 1 + chain (เลือกถูก 2 + เขียน ≤8) + ข้ออธิบายข้อละ 0–10. เปอร์เซ็นต์ = รวม / เต็ม × 100. */
 export function totals(set: Pick<ExamSet, "questions">, attempt: ScoredAttempt): ExamTotals {
   set = forAttempt(set, attempt);
   const mc = scoreMc(set, attempt.answers || {});
@@ -650,7 +655,7 @@ export function drawAttempt(set: Pick<ExamSet, "questions" | "plan">, bank: Exam
     if (original.type === "mc" && original.pool?.status === "active" && usablePool(original.pool)) {
       return snapshotQuestion({ ...original, ...drawPoolItems(original.pool, `${seed}:pool:${original.id}`) });
     }
-    const variants = (original.variants ?? []).filter(v => !lintQuestion({ ...original, choices: v.choices }).length);
+    const variants = (original.variants ?? []).filter(v => drawableVariant(v) && !lintQuestion({ ...original, choices: v.choices }).length);
     const index = Math.floor(seededRandom(`${seed}:variant:${original.id}`)() * (variants.length + 1));
     const v = variants[index];
     // a variant keeps the question's guide unless it carries its own (imported variant with a different scenario)

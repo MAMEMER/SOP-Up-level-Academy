@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Plus, Shuffle, Trash2, X } from "lucide-react";
 import { questionLabel, type QuestionType, EXAM_CATS, type ExamQuestion } from "../lib/exam-bank.ts";
 import { DEFAULT_DURATION_MIN, pickQuestions, type PickPlan } from "../lib/exam-run.ts";
+import { GameTag } from "./QuestionText.tsx";
 
 type CreateResult = { ok: true; id: string } | { ok: false; error: string };
 
@@ -238,7 +239,7 @@ export function ExamSetBuilder({ bank, staff, canSave, create }: Props) {
                 <span className="exam-take__rn">{i + 1}</span>
                 <span className="exam-sets__ptext">
                   <small className="exam-bank__meta">{x.cat} · {questionLabel[x.type]}</small>
-                  <span>{x.text}</span>
+                  <span><GameTag game={x.game} />{x.text}</span>
                 </span>
               </li>
             ))}
