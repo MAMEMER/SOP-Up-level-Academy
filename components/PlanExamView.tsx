@@ -176,6 +176,13 @@ export function PlanExamView({ exam, branchKey, branchName, staff, saved, canSav
         </div>
       ))}
 
+      <div className="plan-exam__end">
+        <button type="button" className="is-primary" disabled={busy || !canSave} onClick={() => void doSave()}>
+          {busy ? "กำลังบันทึก…" : recordId ? (dirty ? "บันทึกคำตอบ (มีแก้ใหม่)" : "บันทึกแล้ว") : "บันทึกคำตอบ"}
+        </button>
+        {!staffCode ? <span className="plan-exam__muted">เลือกพนักงานที่สอบด้านบนก่อนบันทึก</span> : null}
+      </div>
+
       <h3>ให้คะแนนยังไง</h3>
       <ul className="plan-exam__rules">
         <li><b>เหตุผลประกอบ</b> ติ๊ก 4 ข้อ: อ้างยอดขายจริง · นับของที่กำลังเข้า · คิดอีเวนต์และเซ็ตใหม่ · รวมไม่เกินงบ (คนคุมสอบกำหนดงบเอง ราคาทุนในระบบยังใช้ไม่ได้)</li>
