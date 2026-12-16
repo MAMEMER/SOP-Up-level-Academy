@@ -14,6 +14,9 @@ type Props = {
   saved: PlanAnswerRecord | null;
   canSave: boolean;
   save: (staffCode: string, branch: string, payload: string, id?: string) => Promise<SaveResult>;
+  assign: (staffCodes: string[]) => Promise<{ ok: true; names: string[] } | { ok: false; error: string }>;
+  /** สต็อกในระบบตอนนี้ (ตอนเปิดดูคำตอบที่บันทึกไว้) */
+  stockNow?: Record<string, number | null> | null;
 };
 type Local = { answers: Record<string, string>; staffCode: string; recordId: string };
 
@@ -21,7 +24,7 @@ function thaiTime(iso: string) {
   return new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }).format(new Date(iso));
 }
 
-export function PlanExamView({ exam, branchKey, branchName, staff, saved, canSave, save }: Props) {
+export function PlanExamView({ exam, branchKey, branchName, staff, saved, canSave, save, assign, stockNow }: Props) {
   const router = useRouter();
   // คำตอบเก็บในเครื่องต่อสาขาต่อวัน — ปิดหน้าแล้วไม่หาย
   const key = saved ? `plan-exam:saved:${saved.id}` : `plan-exam:${branchKey}:${exam.generatedAt.slice(0, 10)}`;
@@ -69,6 +72,29 @@ export function PlanExamView({ exam, branchKey, branchName, staff, saved, canSav
     setAnswers((a) => ({ ...a, [id]: v }));
     setDirty(true);
   };
+
+  const [assignArmed, setAssignArmed] = useState<"" | "one" | "all">("");
+  async function doAssign(all: boolean) {
+    const mode = all ? "all" : "one";
+    if (!all && !staffCode) return say("เลือกพนักงานที่จะมอบโจทย์ก่อน");
+    if (assignArmed !== mode) {
+      setAssignArmed(mode);
+      setTimeout(() => setAssignArmed(""), 4000);
+      return;
+    }
+    setAssignArmed("");
+    setBusy(true);
+    try {
+      const res = await assign(all ? staff.map((x) => x.code) : [staffCode]);
+      if (!res.ok) return say(res.error);
+      say(`มอบโจทย์ให้ ${res.names.join(", ")} แล้ว · แต่ละคนได้สินค้าไม่ซ้ำกัน`);
+      router.refresh();
+    } catch {
+      say("มอบโจทย์ไม่สำเร็จ ลองอีกครั้ง");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function doSave() {
     if (!staffCode) return say("เลือกพนักงานที่สอบก่อน");
@@ -131,6 +157,19 @@ export function PlanExamView({ exam, branchKey, branchName, staff, saved, canSav
         </select>
       </label>
       {saved ? <p className="plan-exam__muted">คำตอบที่บันทึกไว้ · คุมสอบ {saved.by} · บันทึกล่าสุด {thaiTime(saved.savedAt)} · ให้คะแนนแล้วไปกดที่ <a href={`/admin/staff-eval?staff=${saved.staffCode}#skills`}>แบบประเมิน › สกิลวางแผนสินค้า</a></p> : null}
+      {saved ? null : (
+        <div className="plan-exam__assign">
+          <button type="button" className={assignArmed === "one" ? "is-armed" : undefined} disabled={busy || !canSave} onClick={() => void doAssign(false)}>
+            {assignArmed === "one" ? `กดอีกครั้งเพื่อมอบให้ ${staff.find((x) => x.code === staffCode)?.name || ""}` : "มอบโจทย์ให้คนที่เลือก"}
+          </button>
+          <button type="button" className={assignArmed === "all" ? "is-armed" : undefined} disabled={busy || !canSave} onClick={() => void doAssign(true)}>
+            {assignArmed === "all" ? `กดอีกครั้งเพื่อมอบให้ทุกคน (${staff.length} คน)` : "มอบให้ทุกคน"}
+          </button>
+          <span className="plan-exam__muted">แต่ละคนได้โจทย์จากสาขาของตัวเอง สุ่มสินค้าไม่ซ้ำกัน น้องทำในเมนู "โจทย์วางแผนสินค้า" บนมือถือ ไม่เห็นเฉลย กดส่งเอง · เฉลยนับของ = สต็อกในระบบตอนน้องกดส่ง · กลับมาตรวจจาก "คำตอบที่บันทึกไว้"</span>
+        </div>
+      )}
+      {saved?.status === "assigned" ? <p className="plan-exam__muted">สถานะ: รอน้องทำ · คำตอบที่เห็นคือที่น้องพิมพ์ไว้ล่าสุด</p> : null}
+      {saved?.status === "submitted" && saved.submittedAt ? <p className="plan-exam__muted">สถานะ: น้องส่งแล้ว {thaiTime(saved.submittedAt)}</p> : null}
       <div className="plan-exam__bar">
         <button type="button" className="is-primary" disabled={busy || !canSave} onClick={() => void doSave()}>{busy ? "กำลังบันทึก…" : recordId ? (dirty ? "บันทึกคำตอบ (มีแก้ใหม่)" : "บันทึกแล้ว") : "บันทึกคำตอบ"}</button>
         <button type="button" aria-pressed={showKey} onClick={() => setShowKey((v) => !v)}>{showKey ? "ซ่อนเฉลย" : "แสดงเฉลย (คนคุมสอบ)"}</button>
@@ -171,7 +210,11 @@ export function PlanExamView({ exam, branchKey, branchName, staff, saved, canSav
             <textarea rows={2} value={answers[`c:${c.id}`] || ""} onChange={(e) => set(`c:${c.id}`, e.target.value)} />
           </label>
           {showKey ? (
-            <p className="plan-exam__key">ในระบบ <b>{c.stock}</b> · ขาย 4 สัปดาห์ {c.sold4} · 8 สัปดาห์ {c.sold8} · {c.hint}</p>
+            <p className="plan-exam__key">
+              {saved?.stockAtSubmit && c.id in saved.stockAtSubmit ? <>ในระบบตอนน้องส่ง <b>{saved.stockAtSubmit[c.id] ?? "–"}</b> · </> : null}
+              {stockNow && c.id in stockNow ? <>ตอนนี้ {stockNow[c.id] ?? "–"} · </> : null}
+              ตอนออกโจทย์ {saved?.stockAtSubmit || stockNow ? c.stock : <b>{c.stock}</b>} · ขาย 4 สัปดาห์ {c.sold4} · 8 สัปดาห์ {c.sold8} · {c.hint}
+            </p>
           ) : null}
         </div>
       ))}

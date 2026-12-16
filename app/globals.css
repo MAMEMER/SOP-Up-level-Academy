@@ -10618,3 +10618,11 @@ a.peer-review__tr:hover,
 .plan-exam__end button { min-height: 52px; border-radius: 999px; border: 1px solid var(--pe-accent); background: var(--pe-accent); color: #fff; font: inherit; font-size: 1rem; cursor: pointer; }
 .plan-exam__end button:disabled { opacity: 0.55; cursor: default; }
 @media (max-width: 720px) { .plan-exam__bar { position: static; } }
+.plan-exam__assign { display: flex; flex-direction: column; gap: 4px; max-width: 520px; }
+.plan-exam__assign button { min-height: 48px; border-radius: 999px; border: 1px solid var(--pe-ink); background: #fff; color: var(--pe-ink); font: inherit; cursor: pointer; padding: 0 16px; }
+.plan-exam__assign button.is-armed { background: var(--pe-ink); color: #fff; }
+.plan-exam__assign button:disabled { opacity: 0.55; cursor: default; }
+.plan-exam__done { margin: 0; padding: 12px 14px; border-radius: 12px; background: #E4F2E6; color: #2F6B3A; font-weight: 600; }
+.plan-exam__picker { display: flex; flex-direction: column; gap: 10px; max-width: 420px; }
+.plan-exam__picker button { min-height: 56px; border-radius: 16px; border: 1px solid var(--pe-line); background: #fff; color: var(--pe-ink); font: inherit; font-size: 1.05rem; cursor: pointer; }
+.plan-exam__picker button:disabled { opacity: 0.6; cursor: default; }
