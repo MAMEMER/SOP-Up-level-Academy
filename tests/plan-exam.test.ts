@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildPlanExam, type PxTransaction } from "../lib/plan-exam.ts";
+
+const NOW = Date.parse("2026-12-16T07:00:00Z");
+const DAY = 24 * 3600 * 1000;
+const sale = (productId: string, quantity: number, daysAgo: number): PxTransaction => ({ transactionTime: new Date(NOW - daysAgo * DAY).toISOString(), transactionType: "Sale", items: [{ productId, quantity }] });
+
+test("order sheet: forecast 4 weeks + 1 week buffer − stock, flags zero-stock-but-selling and overstock", () => {
+  const products = [
+    { id: "w", name: "Water", category: "Drink", unitPrice: 9.35 },
+    { id: "o", name: "Oishi", category: "Drink", unitPrice: 23.36 },
+    { id: "z", name: "Coke Zero", category: "Drink", unitPrice: 18.69 },
+    { id: "e", name: "Event fee", category: "Event", unitPrice: 100 }
+  ];
+  const inventory = [{ productId: "w", quantityOnHand: 35 }, { productId: "o", quantityOnHand: 0 }, { productId: "z", quantityOnHand: 60 }, { productId: "e", quantityOnHand: 0 }];
+  const tx = [sale("w", 10, 1), sale("w", 10, 8), sale("w", 10, 15), sale("w", 10, 22), sale("o", 4, 2), sale("o", 4, 9), sale("z", 7, 3), sale("e", 50, 1), { ...sale("w", 99, 1), isCancelled: true }];
+  const exam = buildPlanExam(products, inventory, tx, NOW);
+  const w = exam.order.find((o) => o.id === "w")!;
+  assert.deepEqual([w.avg, w.forecast, w.safety, w.order, w.price], [10, 40, 10, 15, 10]);
+  assert.match(exam.order.find((o) => o.id === "o")!.notes[0], /กับดัก/);
+  assert.equal(exam.order.find((o) => o.id === "z")!.order, 0);
+  assert.ok(!exam.order.some((o) => o.id === "e"));
+  assert.equal(exam.count.find((c) => c.id === "o")?.kind, "zero-selling");
+});

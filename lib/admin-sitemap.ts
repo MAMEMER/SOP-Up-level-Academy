@@ -96,6 +96,7 @@ export const adminSections: SiteSection[] = [
       { href: "/admin/kpi-v2", label: "คะแนน KPI รายเดือน", detail: "คะแนนรายหมวดและตำแหน่งพนักงาน", keywords: "kpi คะแนน รายเดือน" },
       { href: "/admin/peer-review", label: "ผลประเมิน 360 (KPI ใหม่)", detail: "ค2 · คะแนนทีมเวิร์กรายเดือน ใครประเมินใคร ตัวอย่างที่เขียน", keywords: "360 ทีมเวิร์ก เพื่อนประเมิน peer kpi ใหม่" },
       { href: "/admin/staff-eval", label: "แบบประเมินพนักงาน PT / FT (ร่าง)", detail: "ผลงานเดือนนี้ 100 คะแนน + สกิลติดตัวทีละข้อย่อย · บอกขั้นต่อไปที่ต้องฝึก (ไม่ผูก KPI)", keywords: "ประเมิน แบบประเมิน rubric part-time full-time พาร์ทไทม์ สกิล evaluation" },
+      { href: "/admin/plan-exam", label: "โจทย์สอบวางแผนสินค้า (ข้อมูลจริง)", detail: "ดึงยอดขาย 8 สัปดาห์ + สต็อกสาขาจาก StoreHub · ใบสั่งของ 10 รายการ + นับของจริงเทียบระบบ · มีเฉลย", keywords: "วางแผนสินค้า สั่งของ สต็อก นับของ โจทย์ สอบ plan order stock" },
       { href: "/admin/exam-bank", label: "คลังข้อสอบพนักงาน", detail: "แก้ข้อสอบร่วมกัน · แก้เอง หรือให้ AI เขียนให้อ่านง่าย ปรับช้อยส์ ทำข้อใหม่ · คัดลอกชุดไปใช้", keywords: "ข้อสอบ คลังข้อสอบ exam quiz แบบทดสอบ question bank สอบพนักงาน" },
       { href: "/admin/exam-sets", label: "ชุดข้อสอบออนไลน์ + ตรวจ", detail: "สุ่มข้อจากคลังเป็นชุด เลือกคนสอบ · ดูใครทำถึงไหน · ตรวจข้ออธิบาย (AI เสนอคะแนนได้) · ประกาศผล", keywords: "ข้อสอบออนไลน์ ชุดข้อสอบ สอบ ตรวจข้อสอบ exam set grading online test" },
       { href: "/admin/checklist-audit", label: "สุ่มตรวจ Checklist", detail: "ติ๊กว่าทำแต่ไม่ได้ทำ — หัก 10 คะแนน + ธง coach", keywords: "audit" },
