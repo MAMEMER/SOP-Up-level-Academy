@@ -84,6 +84,8 @@ export type MistakeRecord = {
   createdAt: string;
   appeal?: { text: string; at: string };
   decision?: { result: AppealDecision; by: string; byName?: string; at: string; note?: string };
+  /** เวลาที่พนักงานเจ้าของบันทึกเปิดดูครั้งแรก (ใช้ขึ้นแถบแจ้งเตือนหน้าหลัก) */
+  seenAt?: string;
 };
 
 export const APPEAL_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
