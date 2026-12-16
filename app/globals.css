@@ -10206,6 +10206,9 @@ a.peer-review__tr:hover,
 .staff-eval__nextstep b { color: var(--se-ok); }
 .staff-eval__hr { display: grid; grid-template-columns: 140px 170px 1fr; gap: 10px; padding: 10px 0; border-top: 1px solid var(--se-line); font-size: 0.9rem; align-items: center; }
 .staff-eval__trend { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.staff-eval__ses { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-top: 1px solid var(--se-line); align-items: flex-start; }
+.staff-eval__ses-h { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.staff-eval__ses-l { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; font-size: 0.9rem; }
 .staff-eval__howto ol, .staff-eval__howto ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 .staff-eval__howto p { margin: 0; }
 .staff-eval__dlg { position: fixed; inset: 0; background: rgba(20, 24, 33, 0.45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 60; }
