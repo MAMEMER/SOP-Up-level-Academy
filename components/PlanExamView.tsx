@@ -14,7 +14,7 @@ type Props = {
   saved: PlanAnswerRecord | null;
   canSave: boolean;
   save: (staffCode: string, branch: string, payload: string, id?: string) => Promise<SaveResult>;
-  assign: (staffCodes: string[]) => Promise<{ ok: true; names: string[] } | { ok: false; error: string }>;
+  assign: (staffCodes: string[], dueAt?: string) => Promise<{ ok: true; names: string[] } | { ok: false; error: string }>;
   /** สต็อกในระบบตอนนี้ (ตอนเปิดดูคำตอบที่บันทึกไว้) */
   stockNow?: Record<string, number | null> | null;
 };
@@ -74,6 +74,11 @@ export function PlanExamView({ exam, branchKey, branchName, staff, saved, canSav
   };
 
   const [assignArmed, setAssignArmed] = useState<"" | "one" | "all">("");
+  // กำหนดส่ง: ค่าเริ่ม = พรุ่งนี้ 23:59 (เวลาเครื่อง)
+  const [due, setDue] = useState(() => {
+    const d = new Date(Date.now() + 24 * 3600 * 1000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T23:59`;
+  });
   async function doAssign(all: boolean) {
     const mode = all ? "all" : "one";
     if (!all && !staffCode) return say("เลือกพนักงานที่จะมอบโจทย์ก่อน");
@@ -85,7 +90,8 @@ export function PlanExamView({ exam, branchKey, branchName, staff, saved, canSav
     setAssignArmed("");
     setBusy(true);
     try {
-      const res = await assign(all ? staff.map((x) => x.code) : [staffCode]);
+      const dueDate = due ? new Date(due) : null;
+      const res = await assign(all ? staff.map((x) => x.code) : [staffCode], dueDate && !Number.isNaN(dueDate.getTime()) ? dueDate.toISOString() : undefined);
       if (!res.ok) return say(res.error);
       say(`มอบโจทย์ให้ ${res.names.join(", ")} แล้ว · แต่ละคนได้สินค้าไม่ซ้ำกัน`);
       router.refresh();
@@ -159,6 +165,10 @@ export function PlanExamView({ exam, branchKey, branchName, staff, saved, canSav
       {saved ? <p className="plan-exam__muted">คำตอบที่บันทึกไว้ · คุมสอบ {saved.by} · บันทึกล่าสุด {thaiTime(saved.savedAt)} · ให้คะแนนแล้วไปกดที่ <a href={`/admin/staff-eval?staff=${saved.staffCode}#skills`}>แบบประเมิน › สกิลวางแผนสินค้า</a></p> : null}
       {saved ? null : (
         <div className="plan-exam__assign">
+          <label className="plan-exam__staff">
+            <span>ส่งได้ถึง (เว้นว่าง = ไม่จำกัดเวลา)</span>
+            <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
+          </label>
           <button type="button" className={assignArmed === "one" ? "is-armed" : undefined} disabled={busy || !canSave} onClick={() => void doAssign(false)}>
             {assignArmed === "one" ? `กดอีกครั้งเพื่อมอบให้ ${staff.find((x) => x.code === staffCode)?.name || ""}` : "มอบโจทย์ให้คนที่เลือก"}
           </button>

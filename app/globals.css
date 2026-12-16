@@ -10626,3 +10626,5 @@ a.peer-review__tr:hover,
 .plan-exam__picker { display: flex; flex-direction: column; gap: 10px; max-width: 420px; }
 .plan-exam__picker button { min-height: 56px; border-radius: 16px; border: 1px solid var(--pe-line); background: #fff; color: var(--pe-ink); font: inherit; font-size: 1.05rem; cursor: pointer; }
 .plan-exam__picker button:disabled { opacity: 0.6; cursor: default; }
+.plan-exam__due { margin: 8px 0; padding: 10px 14px; border-radius: 12px; background: #FBEFD9; color: #8A5A10; font-weight: 600; max-width: 820px; }
+.plan-exam__staff input { font: inherit; font-size: 16px; min-height: 44px; border: 1px solid var(--pe-line); border-radius: 10px; padding: 0 10px; background: #fff; color: var(--pe-ink); }
