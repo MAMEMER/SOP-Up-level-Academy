@@ -10576,3 +10576,31 @@ a.peer-review__tr:hover,
 .exam-take__written-q:first-of-type { border-top: 0; padding-top: 0; }
 .exam-take__mine { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 .exam-take__mine small { display: block; font-size: 0.8rem; color: var(--color-ink-soft, #5c5d7a); }
+
+/* โจทย์สอบวางแผนสินค้า /admin/plan-exam */
+.plan-exam { --pe-ink: var(--color-ink, #2D3142); --pe-muted: var(--color-ink-soft, #5C5D7A); --pe-line: #E6E1D6; --pe-soft: #F6F2E9; --pe-accent: var(--color-orange-deep, #B85614); }
+.plan-exam__branches { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+.plan-exam__branches a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 16px; border-radius: 999px; border: 1px solid var(--pe-line); background: #fff; color: var(--pe-ink); text-decoration: none; }
+.plan-exam__branches a[aria-current="page"] { background: var(--pe-ink); color: #fff; border-color: var(--pe-ink); }
+.plan-exam__error { padding: 16px; border-radius: 12px; background: #FBE7E4; color: #B3372C; }
+.plan-exam__wrap { display: flex; flex-direction: column; gap: 10px; max-width: 820px; }
+.plan-exam__wrap h3 { margin: 18px 0 0; }
+.plan-exam__muted { color: var(--pe-muted); font-size: 0.9rem; margin: 0; }
+.plan-exam__bar { position: sticky; top: 0; z-index: 5; display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 0; background: rgba(255, 252, 246, 0.94); backdrop-filter: blur(8px); }
+.plan-exam__bar button { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--pe-line); background: #fff; color: var(--pe-ink); font: inherit; cursor: pointer; }
+.plan-exam__bar button[aria-pressed="true"] { background: var(--pe-ink); color: #fff; border-color: var(--pe-ink); }
+.plan-exam__bar button.is-danger { background: #B3372C; color: #fff; border-color: #B3372C; }
+.plan-exam__it { background: #fff; border: 1px solid var(--pe-line); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.plan-exam__ih { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.plan-exam__ih b { overflow-wrap: anywhere; }
+.plan-exam__wk { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.plan-exam__wk span { background: var(--pe-soft); border-radius: 10px; padding: 6px 4px; text-align: center; display: flex; flex-direction: column; }
+.plan-exam__wk span.is-stock { background: #E6EEFB; }
+.plan-exam__wk small { font-size: 0.7rem; color: var(--pe-muted); }
+.plan-exam__wk b { font-size: 1.1rem; }
+.plan-exam__in { display: flex; flex-direction: column; gap: 4px; font-size: 0.88rem; color: var(--pe-muted); }
+.plan-exam__in textarea { font: inherit; font-size: 16px; border: 1px solid var(--pe-line); border-radius: 10px; padding: 8px 10px; resize: vertical; color: var(--pe-ink); }
+.plan-exam__key { margin: 0; background: #E4F2E6; border-radius: 10px; padding: 8px 10px; font-size: 0.88rem; }
+.plan-exam__rules { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.plan-exam__toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--pe-ink); color: #fff; padding: 10px 18px; border-radius: 999px; font-size: 0.9rem; opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 70; max-width: calc(100% - 32px); text-align: center; }
+.plan-exam__toast.is-show { opacity: 1; }

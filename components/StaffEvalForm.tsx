@@ -669,6 +669,7 @@ export function StaffEvalForm({
                         <input type="datetime-local" value={ses.at} onChange={(e) => setSes({ ...ses, at: e.target.value })} />
                       </label>
                       <p className="staff-eval__exam"><b>โจทย์</b> {s.exam}</p>
+                      {s.id === "plan" ? <a className="staff-eval__btn" href="/admin/plan-exam" target="_blank" rel="noreferrer">เปิดโจทย์จากข้อมูลจริงของสาขา</a> : null}
                       {s.criteria.map((cr, i) => {
                         const v = ses.scores[i] ?? null;
                         return (
