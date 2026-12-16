@@ -28,6 +28,8 @@ test("leak check: aspect headings pass, headings that copy the rubric are reject
   assert.deepEqual(guideIssues(GOOD, RUBRIC), []);
   assert.equal(guideLeaks(LEAKY[0], RUBRIC), true);
   assert.equal(guideLeaks("จดเลขบิลและจำนวนเงิน (3 คะแนน)", RUBRIC), true);
+  // one shared everyday word is not a leak
+  assert.equal(guideLeaks("ต้องแจ้งเรื่องเงินกับใครบ้าง (3 คะแนน)", RUBRIC), false);
   assert.match(guideIssues(LEAKY, RUBRIC).join(" "), /บอกคำตอบ/);
   // wrong total, missing points, examples
   assert.match(guideIssues(["จะดูแลลูกค้าคนนี้อย่างไร (6 คะแนน)", "ต้องบันทึกอะไรไว้บ้าง (3 คะแนน)"], RUBRIC).join(" "), /คะแนนรวม/);

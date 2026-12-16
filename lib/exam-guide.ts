@@ -67,16 +67,18 @@ const strip = (s: string) => s.normalize("NFC").toLowerCase().replace(pointsRe, 
 
 /**
  * True when a heading copies answer words from the rubric: after removing generic aspect words,
- * any 4+ consecutive characters of the heading also appear in the rubric.
+ * any LEAK_RUN+ consecutive characters of the heading also appear in the rubric. A run of 4 caught
+ * single shared Thai words ("แจ้ง", "เงิน") and rejected ~85% of guides on the live bank.
  */
+const LEAK_RUN = 6;
 export function guideLeaks(heading: string, explain: string): boolean {
   const rubric = strip(rubricItems(explain).map((r) => r.text).join(" ") || explain);
   if (!rubric) return false;
   let rest = heading.normalize("NFC").toLowerCase().replace(pointsRe, " ");
   for (const w of GENERIC) rest = rest.split(w).join("|");
-  const segments = rest.split("|").map(strip).filter((s) => s.length >= 4);
+  const segments = rest.split("|").map(strip).filter((s) => s.length >= LEAK_RUN);
   return segments.some((seg) => {
-    for (let i = 0; i + 4 <= seg.length; i++) if (rubric.includes(seg.slice(i, i + 4))) return true;
+    for (let i = 0; i + LEAK_RUN <= seg.length; i++) if (rubric.includes(seg.slice(i, i + LEAK_RUN))) return true;
     return false;
   });
 }
@@ -175,6 +177,7 @@ export async function generateGuide(q: GuideSource, ask: GuideAsk): Promise<stri
       const issues = guideIssues(guide, rubric, total);
       if (!issues.length) return guide;
       feedback = issues.join(" · ");
+      console.error("exam guide rejected", q.text.slice(0, 40), feedback);
     } catch (error) {
       feedback = "";
       console.error("exam guide AI", error instanceof Error ? error.message : error);
