@@ -67,10 +67,9 @@ export default async function MyMistakesPage({ searchParams }: PageProps) {
   const period = formatWorkDate().slice(0, 7);
   const records = staffCode ? await fetchMistakes(staffCode).catch(() => []) : [];
   const unseenIds = records.filter((record) => !record.seenAt).map((record) => record.id);
-  if (unseenIds.length) {
-    await Promise.all(unseenIds.map((id) => markMistakeSeen(id).catch(() => {})));
-    revalidatePath("/");
-  }
+  // Opening this page = seen. No revalidatePath here: Next 16 forbids it during render, and the
+  // home page is per-request dynamic (requireUser reads cookies) so the banner drops on next visit.
+  if (unseenIds.length) await Promise.all(unseenIds.map((id) => markMistakeSeen(id).catch(() => {})));
   const sorted = [...records].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
   const scores = staffCode ? monthlyGroupScores(records, staffCode, period) : [];
   const now = new Date().toISOString();
