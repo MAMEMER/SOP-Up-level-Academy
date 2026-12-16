@@ -7,10 +7,13 @@ import { ChoicePoolReview } from "./ChoicePoolReview.tsx";
 import type { PoolAction } from "../lib/exam-bank.ts";
 import { QuestionText } from "./QuestionText.tsx";
 import { drawableVariant } from "../lib/exam-variant-check.ts";
+import { AnswerGuide } from "./AnswerGuide.tsx";
+import { guideIssues, needsGuide, rubricFor, type GuideBatchResult } from "../lib/exam-guide.ts";
 
 type BankResult = { ok: true; question: ExamQuestion } | { ok: false; error: string };
 type AiResult = { ok: true; body: QuestionBody } | { ok: false; error: string };
 type ImportResult = { ok: true; added: number; questions: ExamQuestion[] } | { ok: false; error: string };
+type GuideResult = ({ ok: true } & GuideBatchResult) | { ok: false; error: string };
 
 type Props = {
   initial: ExamQuestion[];
@@ -23,6 +26,7 @@ type Props = {
   variants: (id: string, version: string, action: "generate" | "bulk" | number) => Promise<BankResult>;
   rewrite: (id: string, version: string) => Promise<BankResult>;
   ai: (kind: AiKind, base: string, hint: string) => Promise<AiResult>;
+  guides: (skip: string[]) => Promise<GuideResult>;
 };
 
 type Draft = QuestionBody & { review?: boolean };
@@ -50,7 +54,10 @@ function writeDraft(id: string, body: Draft | null) {
   }
 }
 
-export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, ai, rewrite, variants, poolAction }: Props) {
+/** Editor/AI base: the body plus the current guide (bodyOf leaves the guide out on purpose). */
+const withGuide = (x: ExamQuestion): QuestionBody => ({ ...bodyOf(x), ...(x.guide?.length ? { guide: [...x.guide] } : {}) });
+
+export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, ai, rewrite, variants, poolAction, guides }: Props) {
   const [list, setList] = useState<ExamQuestion[]>(initial);
   const [cat, setCat] = useState("");
   const [type, setType] = useState("");
@@ -153,6 +160,32 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
       }
     }
     setProgress(`สร้างแล้ว ${count} จาก ${queue.length} ข้อ`);
+    setBulk(false);
+  }
+
+  const missingGuides = list.filter(x => needsGuide(x));
+  async function generateGuides() {
+    if (!confirm(`สร้างหัวข้อแนะนำการตอบให้ข้อเขียน ${missingGuides.length} ข้อที่ยังไม่มี ทำทีละ 5 ข้อ บันทึกทันที มีค่าใช้ AI · ถ้าปิดหน้าไปก่อน กดอีกครั้งจะทำต่อจากที่ค้าง`)) return;
+    setBulk(true);
+    const skip: string[] = [];
+    let count = 0;
+    let left = missingGuides.length;
+    for (;;) {
+      setProgress(`กำลังสร้างหัวข้อแนะนำ เสร็จ ${count} · เหลือ ${left} ข้อ`);
+      const res = await guides(skip).catch(() => ({ ok: false as const, error: "เชื่อมต่อไม่ได้ กดอีกครั้ง ระบบทำต่อจากที่ค้างไว้" }));
+      if (!res.ok) {
+        setProgress(`สร้างแล้ว ${count} ข้อ · ${res.error}`);
+        break;
+      }
+      res.saved.forEach(upsert);
+      count += res.saved.length;
+      skip.push(...res.failed);
+      left = res.remaining;
+      if (!res.remaining || (!res.saved.length && !res.failed.length)) {
+        setProgress(`สร้างหัวข้อแนะนำแล้ว ${count} ข้อ${skip.length ? ` · ไม่ผ่านการตรวจ ${skip.length} ข้อ (แก้เองในปุ่มแก้เอง หรือกดอีกครั้ง)` : ""}`);
+        break;
+      }
+    }
     setBulk(false);
   }
 
@@ -271,6 +304,7 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
         <button className="staff-eval__btn exam-bank__ai" style={{ minHeight: 44 }} disabled={bulk || !targets.length} onClick={rewriteAll}>ให้ AI เขียนใหม่ทุกข้อที่ต้องแก้ ({targets.length})</button>
         <button className="staff-eval__btn" disabled={bulk || !missing.length} onClick={() => generateMissing()}>สร้างแบบอื่นทุกข้อที่ยังไม่มี ({missing.length})</button>
         <button className="staff-eval__btn" disabled={bulk || !missingPools.length} onClick={() => generateMissing(true)}>สร้างกองช้อยส์ทุกข้อที่ยังไม่มี ({missingPools.length})</button>
+        <button className="staff-eval__btn exam-bank__ai" disabled={bulk || !missingGuides.length} onClick={generateGuides}>สร้างหัวข้อแนะนำการตอบ ({missingGuides.length})</button>
         <span role="status">{progress}</span>
       </div>}
 
@@ -331,7 +365,7 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
           if (editing === x.id) {
             return (
               <div key={x.id} className="staff-eval__card">
-                <Editor id={x.id} initial={readDraft(x.id) || bodyOf(x)} busy={!!busy[x.id]} onSave={(b) => saveEdit(x.id, b)} onCancel={() => { writeDraft(x.id, null); setEditing(null); }} />
+                <Editor id={x.id} initial={readDraft(x.id) || withGuide(x)} busy={!!busy[x.id]} onSave={(b) => saveEdit(x.id, b)} onCancel={() => { writeDraft(x.id, null); setEditing(null); }} />
               </div>
             );
           }
@@ -363,9 +397,9 @@ export function ExamBank({ initial, canSave, save, setStatus, undo, importSeed, 
                     onClick={() => run(x.id, () => poolAction(x.id, x.updatedAt, "generate"), "สร้างกองแล้ว · รออนุมัติ")}>สร้างกองช้อยส์</button>}
                   <button className="staff-eval__btn exam-bank__ai" disabled={bulk || busy[x.id]} onClick={() => run(x.id, () => variants(x.id, x.updatedAt, "generate"), "บันทึกแบบที่ผ่านการตรวจแล้ว")}>{busy[x.id] ? "กำลังบันทึก" : "สร้างคำถามแบบอื่น"}</button>
                   <button type="button" className="staff-eval__btn" onClick={() => setEditing(x.id)}><Pencil size={16} /> แก้เอง</button>
-                  <button type="button" className="staff-eval__btn exam-bank__ai" disabled={p?.loading} onClick={() => askAi(x.id, "simple", bodyOf(x), "")}>อ่านง่ายขึ้น</button>
-                  {x.type !== "essay" ? <button type="button" className="staff-eval__btn exam-bank__ai" disabled={p?.loading} onClick={() => askAi(x.id, "choices", bodyOf(x), "")}>ปรับช้อยส์</button> : null}
-                  <button type="button" className="staff-eval__btn exam-bank__ai" disabled={p?.loading} onClick={() => askAi(x.id, "redo", bodyOf(x), "")}><RotateCcw size={16} /> ทำมาใหม่</button>
+                  <button type="button" className="staff-eval__btn exam-bank__ai" disabled={p?.loading} onClick={() => askAi(x.id, "simple", withGuide(x), "")}>อ่านง่ายขึ้น</button>
+                  {x.type !== "essay" ? <button type="button" className="staff-eval__btn exam-bank__ai" disabled={p?.loading} onClick={() => askAi(x.id, "choices", withGuide(x), "")}>ปรับช้อยส์</button> : null}
+                  <button type="button" className="staff-eval__btn exam-bank__ai" disabled={p?.loading} onClick={() => askAi(x.id, "redo", withGuide(x), "")}><RotateCcw size={16} /> ทำมาใหม่</button>
                   {x.prev ? <button type="button" className="staff-eval__btn" disabled={busy[x.id]} onClick={() => (!x.pool || confirm("ย้อนแล้วกองช้อยส์เดิมจะถูกล้าง ย้อนต่อไหม?")) && run(x.id, () => undo(x.id), "ย้อนแล้ว")}><Undo2 size={16} /> ย้อน</button> : null}
                   {st === "review" && <button type="button" className="staff-eval__btn staff-eval__btn--primary" disabled={busy[x.id]} onClick={() => run(x.id, () => setStatus(x.id, "use"), "นำข้อนี้ไปใช้แล้ว")}>ใช้ข้อนี้</button>}
                   {st === "drop" ? (
@@ -415,6 +449,7 @@ function QuestionView({ q, n }: { q: QuestionBody & Partial<ExamQuestion>; n?: n
         </ul>
       ) : null}
       {q.type === "chain" && <p className="exam-bank__text">{q.essayPrompt}</p>}
+      {q.type !== "mc" && <AnswerGuide guide={q.guide} hint={false} />}
       {q.explain ? <p className="staff-eval__muted exam-bank__explain">{q.type === "mc" ? "เหตุผล" : "แนวคำตอบ"}: {q.explain}</p> : null}
     </>
   );
@@ -499,6 +534,7 @@ function Editor({ id, initial, busy, onSave, onCancel }: { id: string; initial: 
         </div>
       ) : null}
       {b.type === "chain" && <label className="staff-eval__field"><span>คำถามเขียนต่อ (ตอบอย่างน้อย N อย่าง)</span><textarea rows={2} value={b.essayPrompt || ""} onChange={e => update({ ...b, essayPrompt: e.target.value })} /></label>}
+      {b.type !== "mc" && <GuideField b={b} update={update} />}
       <label className="staff-eval__field"><span>{b.type === "chain" ? "เกณฑ์ให้คะแนนส่วนเขียน (8 คะแนน)" : b.type === "mc" ? "เหตุผลของข้อที่ถูก (ไม่ใส่ก็ได้)" : "แนวคำตอบ (ไม่ใส่ก็ได้)"}</span><textarea rows={b.type === "essay" ? 8 : 2} value={b.explain} onChange={(e) => update({ ...b, explain: e.target.value })} /></label>
       <div className="staff-eval__bar">
         <button type="button" className="staff-eval__btn staff-eval__btn--primary" disabled={busy} onClick={() => onSave(b)}>{busy ? "กำลังบันทึก..." : b.review ? "บันทึกรอตรวจ" : "บันทึก"}</button>
@@ -515,6 +551,20 @@ function GameSelect({ value, onChange }: { value?: QuestionBody["game"]; onChang
         <option value="">ไม่ระบุ</option>
         {EXAM_GAMES.map((g) => <option key={g} value={g}>{GAME_LABEL[g]}</option>)}
       </select>
+    </label>
+  );
+}
+
+/** หัวข้อแนะนำการตอบ — one heading per line; warns (does not block) when a heading gives away the rubric. */
+function GuideField({ b, update }: { b: Draft; update: (next: Draft) => void }) {
+  const lines = (b.guide ?? []).map(h => h.trim()).filter(Boolean);
+  const { rubric, total } = rubricFor(b);
+  const issues = lines.length ? guideIssues(lines, rubric, total) : [];
+  return (
+    <label className="staff-eval__field">
+      <span>หัวข้อแนะนำการตอบ บรรทัดละหัวข้อ บอกว่าต้องเขียนเรื่องอะไร ไม่บอกคำตอบ เช่น จะดูแลลูกค้าคนนี้อย่างไร (3 คะแนน) · ลบทั้งหมด = ไม่แสดง</span>
+      <textarea rows={3} value={(b.guide ?? []).join("\n")} onChange={e => update({ ...b, guide: e.target.value.split("\n") })} />
+      {issues.length ? <p className="exam-bank__guide-warn">{issues.join(" · ")}</p> : null}
     </label>
   );
 }

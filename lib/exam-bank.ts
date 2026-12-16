@@ -1,6 +1,8 @@
 // คลังข้อสอบพนักงาน (/admin/exam-bank) — pure logic shared by the page, the store and tests.
 // แชมป์กับเนมแก้ข้อสอบร่วมกัน: แก้เอง · ให้ AI เขียนให้อ่านง่าย / ปรับช้อยส์ / ทำมาใหม่ · ไม่เอา · ย้อน.
 
+import { GUIDE_RULE, guideIssues, sanitizeGuide } from "./exam-guide.ts";
+
 export const EXAM_CATS = [
   "งานพื้นฐาน",
   "งานขั้นสูง",
@@ -39,9 +41,12 @@ export type QuestionBody = {
   essayPrompt?: string;
   explain: string;
   game?: ExamGame;
+  /** หัวข้อแนะนำการตอบของข้อเขียน (essay / ส่วนเขียนของ chain) — staff see it, it never contains the answer. Not part of bodyOf. */
+  guide?: string[];
 };
 
-export type QuestionVariant = Pick<QuestionBody, "text" | "choices" | "essayPrompt"> & {
+/** A variant without its own guide uses the question's guide (same rubric, same aspects). */
+export type QuestionVariant = Pick<QuestionBody, "text" | "choices" | "essayPrompt" | "guide"> & {
   source: string; at: string;
   /** imported variants: true once the AI confirmed it asks the same thing as the live question + rubric */
   verified?: boolean; verifiedAt?: string;
@@ -106,9 +111,11 @@ export function sanitizeBody(raw: unknown): { ok: true; body: QuestionBody } | {
     return { ok: false, error: "ใส่คำถามอธิบายและเกณฑ์ให้คะแนนให้ครบ" };
   }
   const game = parseGame(src.game);
-  return { ok: true, body: { cat, type, ...(type === "chain" ? { essayPrompt } : {}), ...(game ? { game } : {}), topic: str(src.topic, 80), text, choices, answer, explain: str(src.explain, MAX_TEXT) } };
+  const guide = type === "mc" ? [] : sanitizeGuide(src.guide);
+  return { ok: true, body: { cat, type, ...(type === "chain" ? { essayPrompt } : {}), ...(game ? { game } : {}), topic: str(src.topic, 80), text, choices, answer, explain: str(src.explain, MAX_TEXT), ...(guide.length ? { guide } : {}) } };
 }
 
+/** The wording + rubric. The guide is left out on purpose: editing only the guide keeps variants and choice pools. */
 export function bodyOf(q: QuestionBody): QuestionBody {
   const game = parseGame(q.game);
   return { ...(q.type === "chain" ? { essayPrompt: q.essayPrompt || "" } : {}), ...(game ? { game } : {}), cat: q.cat, type: q.type, topic: q.topic || "", text: q.text, choices: [...(q.choices || [])], answer: q.answer ?? -1, explain: q.explain || "" };
@@ -176,12 +183,13 @@ ${CHOICE_RULES}
 - ข้อสอบกติกาเกม/การ์ด ต้องบอกในโจทย์เสมอว่าเป็นเกมอะไร (Pokémon TCG / Disney Lorcana / Riftbound) และตั้ง game ให้ตรง (pokemon / lorcana / riftbound ข้อที่ไม่เกี่ยวกับเกมใดเกมหนึ่งใช้ general)
 - Lorcana และ Riftbound ใช้ศัพท์เกมภาษาอังกฤษตามการ์ดจริงได้ (Lorcana เช่น ink, inkwell, quest, lore, exert, ready, challenge, Bodyguard, Evasive, Rush, Ward, Shift, Song / Riftbound: Champion, Legend, Rune, Battlefield, Unit, Gear, Spell, Might, Conquer, Hold, Showdown) ภาษาไทยส่วนอื่นเขียนปกติ
 - หมวดกติกาเกม: ถามแค่กฎพื้นฐานที่ต้องสอนลูกค้าจนเล่นเป็น ใช้คำที่ผู้เล่นเข้าใจ ไม่ถามรายละเอียดที่อ่านจากหน้าการ์ดได้ ถ้าไม่แน่ใจกฎข้อไหน ให้ถามกฎพื้นฐานที่แน่ใจแทน
-ส่งคำตอบด้วยเครื่องมือ save_question (ถ้าใช้เครื่องมือไม่ได้ ให้ตอบเป็น JSON อย่างเดียว ไม่มีข้อความอื่น) รูปแบบ {"text":"คำถาม","essayPrompt":"คำถามเขียนต่อเฉพาะ chain","choices":["..."],"answer":ตำแหน่งข้อถูกเริ่มที่0,"explain":"เหตุผลสั้นๆ","game":"pokemon|lorcana|riftbound|general"}
-ถ้าเป็นข้ออธิบาย ให้ choices เป็น [] answer เป็น -1
+ส่งคำตอบด้วยเครื่องมือ save_question (ถ้าใช้เครื่องมือไม่ได้ ให้ตอบเป็น JSON อย่างเดียว ไม่มีข้อความอื่น) รูปแบบ {"text":"คำถาม","essayPrompt":"คำถามเขียนต่อเฉพาะ chain","choices":["..."],"answer":ตำแหน่งข้อถูกเริ่มที่0,"explain":"เหตุผลสั้นๆ","game":"pokemon|lorcana|riftbound|general","guide":["หัวข้อ (x คะแนน)"]}
+ถ้าเป็นข้ออธิบาย ให้ choices เป็น [] answer เป็น -1 · ปรนัยให้ guide เป็น []
 - ข้ออธิบาย: text เป็นสถานการณ์สั้นๆ แล้วถามหนึ่งคำถาม
 - เลือกแล้วอธิบาย (chain): text เป็นสถานการณ์และคำถามปรนัย 4 ช้อยส์ (2 คะแนน) ใส่คำถามเขียนต่อใน essayPrompt
 - ทั้งข้ออธิบายและ chain ถามเขียนสั้นๆ คำถามเดียว ลงท้าย "(ตอบอย่างน้อย N อย่าง)" แทน N ด้วยจำนวนจริง ห้ามมีรายการ ข้อย่อย ตัวอย่าง คำว่า "เช่น" วงเล็บอื่น หรือคำใบ้ในโจทย์
-${SHOP_FACTS}`;
+${SHOP_FACTS}
+${GUIDE_RULE}`;
 
 const TASKS: Record<AiKind, string> = {
   simple: "เขียนข้อนี้ใหม่ให้อ่านง่ายขึ้นและสั้นลง ความหมายและข้อที่ถูกเหมือนเดิม ปรับคำในช้อยส์ให้อ่านง่ายด้วย ถ้าเป็นข้ออธิบายหรือ chain ให้ถามเขียนคำถามเดียวตามรูปแบบ และตัดส่วนที่ใบ้คำตอบในคำถามออก (วงเล็บยกตัวอย่าง คำว่า เช่น ขั้นตอนที่บอกไว้) เกณฑ์ให้คะแนนคงเดิม",
@@ -216,7 +224,8 @@ export const AI_TOOL = {
       answer: { type: "integer", description: "ตำแหน่งข้อถูกเริ่มที่ 0 (ข้ออธิบายให้เป็น -1)" },
       essayPrompt: { type: "string", description: "คำถามเขียนต่อสำหรับ chain" },
       explain: { type: "string", description: "เหตุผล หรือเกณฑ์ให้คะแนนของข้ออธิบาย" },
-      game: { type: "string", enum: ["pokemon", "lorcana", "riftbound", "general"], description: "เกมที่ข้อนี้ถาม (ข้อที่ไม่เกี่ยวกับเกมใดเกมหนึ่งใช้ general)" }
+      game: { type: "string", enum: ["pokemon", "lorcana", "riftbound", "general"], description: "เกมที่ข้อนี้ถาม (ข้อที่ไม่เกี่ยวกับเกมใดเกมหนึ่งใช้ general)" },
+      guide: { type: "array", items: { type: "string" }, description: "หัวข้อแนะนำการตอบของข้ออธิบาย/chain 2–4 หัวข้อ ไม่บอกคำตอบ ลงท้าย (x คะแนน) · ปรนัยให้เป็น []" }
     },
     required: ["text", "choices", "answer", "explain"]
   }
@@ -268,7 +277,14 @@ export function parseAiReply(reply: string | Record<string, unknown>, base: Ques
   const res = sanitizeBody({ ...obj, cat: base.cat, type: base.type, topic: base.topic, game: parseGame(obj.game) ?? base.game });
   if (!res.ok) return { ok: false, error: `AI ตอบไม่ครบ (${res.error}) ลองอีกครั้ง` };
   const issues = lintQuestion(res.body);
-  return issues.length ? { ok: false, error: issues.join(" · ") } : res;
+  if (issues.length) return { ok: false, error: issues.join(" · ") };
+  if (res.body.type === "mc") return res;
+  // New written questions must come with a safe guide; a rewrite that keeps the rubric may keep the old guide.
+  const guide = sanitizeGuide(res.body.guide);
+  if (!guideIssues(guide, res.body.explain).length) return res;
+  const kept = sanitizeGuide(base.guide);
+  if (kept.length && base.explain === res.body.explain && !guideIssues(kept, res.body.explain).length) return { ok: true, body: { ...res.body, guide: kept } };
+  return { ok: false, error: `หัวข้อแนะนำการตอบใช้ไม่ได้ (${guideIssues(guide, res.body.explain).join(" · ")})` };
 }
 
 /** Splits an essay prompt into the scenario and its numbered sub-questions, so they can be shown as a list.
@@ -305,6 +321,7 @@ export function exportText(list: QuestionBody[]): string {
       const lines = [`${i + 1}. ${q.text}`];
       if (q.type !== "essay") q.choices.forEach((c, k) => lines.push(`   ${L[k]}. ${c}${k === q.answer ? "  [ถูก]" : ""}`));
       if (q.type === "chain") lines.push(q.essayPrompt || "");
+      if (q.type !== "mc" && q.guide?.length) lines.push(`   ตอบให้ครอบคลุม: ${q.guide.join(" / ")}`);
       if (q.explain) lines.push(`   (${q.type === "mc" ? "เหตุผล" : "แนวคำตอบ"}: ${q.explain})`);
       return lines.join("\n");
     })

@@ -10557,3 +10557,18 @@ a.peer-review__tr:hover,
 .exam-file-import__pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
 .exam-file-import__name { font-size: 0.9rem; color: var(--se-muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .exam-file-import__status ul { margin: 6px 0 0; padding-left: 18px; font-size: 0.9rem; }
+/* หัวข้อแนะนำการตอบ (ข้อเขียน) — editorial, no box: accent rule on the left, list, muted hint */
+.answer-guide { display: grid; gap: 6px; margin: 10px 0 12px; padding-left: 12px; border-left: 3px solid var(--color-orange, #2f80ed); }
+.answer-guide > p { margin: 0; }
+.answer-guide__lead { font-size: 0.92rem; font-weight: 600; color: var(--color-orange, #2f80ed); }
+.answer-guide__list { margin: 0; padding-left: 1.2rem; display: grid; gap: 4px; line-height: 1.55; }
+.answer-guide__list li { overflow-wrap: anywhere; }
+.answer-guide__list li > span { margin-right: 6px; }
+.answer-guide__pts { white-space: nowrap; font-size: 0.82rem; color: var(--color-ink-soft, #5c5d7a); }
+.answer-guide__hint { font-size: 0.85rem; color: var(--color-ink-soft, #5c5d7a); }
+.exam-bank__guide-warn { margin: 0; font-size: 0.85rem; color: #9a5600; }
+.exam-take__written { display: grid; gap: 18px; }
+.exam-take__written-q { display: grid; gap: 6px; padding-top: 14px; border-top: 1px solid var(--se-line, #e6e0d4); }
+.exam-take__written-q:first-of-type { border-top: 0; padding-top: 0; }
+.exam-take__mine { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.exam-take__mine small { display: block; font-size: 0.8rem; color: var(--color-ink-soft, #5c5d7a); }

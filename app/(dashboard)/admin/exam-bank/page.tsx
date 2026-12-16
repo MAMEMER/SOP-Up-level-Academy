@@ -2,6 +2,7 @@ import { generatePool, itemsSchema } from "../../../../lib/exam-pool-ai.ts";
 import { askExamAI, generateVariants } from "../../../../lib/exam-ai.ts";
 import { checkImportedVariants, pendingVariantChecks, variantCheckCount, VARIANT_CHECK_CHUNK } from "../../../../lib/exam-variant-check.ts";
 import { ExamVariantCheck, type VariantCheckResult } from "../../../../components/ExamVariantCheck.tsx";
+import { runGuideBatch, sanitizeGuide, type GuideBatchResult } from "../../../../lib/exam-guide.ts";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canWrite, requireUser } from "../../../../lib/auth.ts";
@@ -92,7 +93,7 @@ async function saveAction(id: string | null, payload: string): Promise<BankResul
     if (id && !cur) return { ok: false, error: "ไม่พบข้อนี้ อาจถูกลบไปแล้ว" };
     const unchanged = cur && sameContent(cur, res.body);
     const question: ExamQuestion = cur
-      ? { ...cur, game: undefined, ...res.body, pool: unchanged ? cur.pool : undefined, variants: unchanged ? cur.variants ?? [] : [], note: "", prev: bodyOf(cur), by: who.by, updatedAt: now }
+      ? { ...cur, game: undefined, ...res.body, guide: res.body.guide, pool: unchanged ? cur.pool : undefined, variants: unchanged ? cur.variants ?? [] : [], note: "", prev: bodyOf(cur), by: who.by, updatedAt: now }
       : { ...res.body, id: newQuestionId(), status: (raw as { review?: boolean }).review === true ? "review" : "use", seq: Date.now(), note: "", by: who.by, updatedAt: now };
     await saveQuestion(question, cur?.updatedAt);
     return { ok: true, question };
@@ -145,12 +146,12 @@ async function importAction(): Promise<{ ok: true; added: number; questions: Exa
 
 // AI calls cost money: admin-only, and capped per person per 10 minutes on each server instance.
 const aiHits = new Map<string, number[]>();
-function aiLimited(key: string): boolean {
+function aiLimited(key: string, max = 40): boolean {
   const now = Date.now();
   const recent = (aiHits.get(key) ?? []).filter((t) => now - t < 10 * 60 * 1000);
   recent.push(now);
   aiHits.set(key, recent);
-  return recent.length > 40;
+  return recent.length > max;
 }
 
 export const maxDuration = 300;
@@ -282,9 +283,31 @@ async function aiAction(kind: AiKind, basePayload: string, hint: string): Promis
     choices: Array.isArray(raw.choices) ? raw.choices.map(String).slice(0, 6) : [],
     answer: Number(raw.answer ?? -1),
     explain: String(raw.explain || "").slice(0, 1500),
-    game: parseGame(raw.game)
+    game: parseGame(raw.game),
+    guide: sanitizeGuide(raw.guide)
   };
   return generateQuestion(key, kind, base, hint);
+}
+
+export type GuideResult = ({ ok: true } & GuideBatchResult) | { ok: false; error: string };
+
+/** One chunk (≤5 questions) of "สร้างหัวข้อแนะนำการตอบ". The page calls it again until remaining is 0; saved guides persist, so re-running resumes. */
+async function guideAction(skip: string[]): Promise<GuideResult> {
+  "use server";
+  const who = await editor();
+  if (!who.ok) return who;
+  if (!process.env.ANTHROPIC_API_KEY) return { ok: false, error: "ยังไม่ได้ตั้งค่า AI" };
+  // ≤5 AI questions per call; a full bank of ~300 written questions is ~60 calls
+  if (aiLimited(`guide:${who.by}`, 120)) return { ok: false, error: "ใช้ AI ถี่เกิน รอสักครู่แล้วกดอีกครั้ง ระบบทำต่อจากที่ค้างไว้" };
+  try {
+    const list = await fetchQuestions();
+    const ids = Array.isArray(skip) ? skip.filter((id): id is string => typeof id === "string").slice(0, 2000) : [];
+    const res = await runGuideBatch({ list, skip: ids, ask: askExamAI, save: saveQuestion, by: who.by });
+    return { ok: true, ...res };
+  } catch (error) {
+    console.error("guideAction", error);
+    return { ok: false, error: "สร้างหัวข้อไม่สำเร็จ กดอีกครั้ง ระบบทำต่อจากที่ค้างไว้" };
+  }
 }
 
 async function rewriteAction(id: string, version: string): Promise<BankResult> {
@@ -380,6 +403,7 @@ export default async function ExamBankPage() {
         poolAction={poolAction}
         variants={variantsAction}
         rewrite={rewriteAction}
+        guides={guideAction}
         ai={aiAction}
       />
     </main>

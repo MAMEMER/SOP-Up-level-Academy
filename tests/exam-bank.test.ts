@@ -56,9 +56,9 @@ test("exportText marks the right answer", () => {
 
 test("parseAiReply accepts a tool-call object and an essay rubric with raw line breaks", () => {
   const essay: QuestionBody = { cat: "งานพื้นฐาน", type: "essay", topic: "", text: "x", choices: [], answer: -1, explain: "" };
-  const fromTool = parseAiReply({ text: "สถานการณ์", choices: [], answer: -1, explain: "1) ก (3 คะแนน)\n2) ข (7 คะแนน)" }, essay);
+  const fromTool = parseAiReply({ text: "สถานการณ์", choices: [], answer: -1, explain: "1) ก (3 คะแนน)\n2) ข (7 คะแนน)", guide: ["จะทำอะไรก่อน (3 คะแนน)", "จะแจ้งใครบ้าง (7 คะแนน)"] }, essay);
   assert.equal(fromTool.ok, true);
-  const raw = '{"text":"สถานการณ์","choices":[],"answer":-1,"explain":"1) ทักลูกค้า (3 คะแนน)\n2) แจ้งหัวหน้า "ตามขั้นตอน" (7 คะแนน)\nไม่ได้คะแนน: เงียบ"}';
+  const raw = '{"text":"สถานการณ์","choices":[],"answer":-1,"explain":"1) ทักลูกค้า (3 คะแนน)\n2) แจ้งหัวหน้า "ตามขั้นตอน" (7 คะแนน)\nไม่ได้คะแนน: เงียบ","guide":["จะทักทายอย่างไร (3 คะแนน)","ต้องประสานกับใคร (7 คะแนน)"]}';
   const res = parseAiReply(raw.replace('"ตามขั้นตอน"', '\\"ตามขั้นตอน\\"'), essay);
   assert.equal(res.ok, true);
   if (res.ok) assert.match(res.body.explain, /\n2\) แจ้งหัวหน้า "ตามขั้นตอน"/);
@@ -66,7 +66,7 @@ test("parseAiReply accepts a tool-call object and an essay rubric with raw line 
 
 test("parseAiReply turns literal backslash-n from a tool call into line breaks", () => {
   const essay: QuestionBody = { cat: "งานพื้นฐาน", type: "essay", topic: "", text: "x", choices: [], answer: -1, explain: "" };
-  const res = parseAiReply({ text: "ก", choices: [], answer: -1, explain: "1) a (5 คะแนน)\\n2) b (5 คะแนน)" }, essay);
+  const res = parseAiReply({ text: "ก", choices: [], answer: -1, explain: "1) a (5 คะแนน)\\n2) b (5 คะแนน)", guide: ["จะทำอะไรก่อน (5 คะแนน)", "จะแจ้งใคร (5 คะแนน)"] }, essay);
   assert.equal(res.ok, true);
   if (res.ok) assert.equal(res.body.explain, "1) a (5 คะแนน)\n2) b (5 คะแนน)");
 });
@@ -85,7 +85,9 @@ test("chain keeps the written prompt and rubric and requires a valid choice", ()
   assert.equal(sanitizeBody({ ...chain, essayPrompt: " " }).ok, false);
   assert.equal(sanitizeBody({ ...chain, answer: 4 }).ok, false);
   assert.equal(sanitizeBody({ ...chain, explain: "" }).ok, false);
-  assert.deepEqual(parseAiReply({ ...chain }, chain), { ok: true, body: chain });
+  const guide = ["จะทำอะไรต่อ (8 คะแนน)"];
+  assert.deepEqual(parseAiReply({ ...chain, guide }, chain), { ok: true, body: { ...chain, guide } });
+  assert.equal(parseAiReply({ ...chain }, chain).ok, false); // new written questions must bring a guide
   assert.match(buildAiPrompt("add", chain, ""), /เลือกแล้วอธิบาย/);
 });
 
