@@ -10617,3 +10617,4 @@ a.peer-review__tr:hover,
 .plan-exam__end { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 8px; }
 .plan-exam__end button { min-height: 52px; border-radius: 999px; border: 1px solid var(--pe-accent); background: var(--pe-accent); color: #fff; font: inherit; font-size: 1rem; cursor: pointer; }
 .plan-exam__end button:disabled { opacity: 0.55; cursor: default; }
+@media (max-width: 720px) { .plan-exam__bar { position: static; } }
