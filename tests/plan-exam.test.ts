@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildPlanExam, type PxTransaction } from "../lib/plan-exam.ts";
+import { buildPlanExam, sanitizePlanSubmission, type PxTransaction } from "../lib/plan-exam.ts";
 
 const NOW = Date.parse("2026-12-16T07:00:00Z");
 const DAY = 24 * 3600 * 1000;
@@ -22,4 +22,16 @@ test("order sheet: forecast 4 weeks + 1 week buffer − stock, flags zero-stock-
   assert.equal(exam.order.find((o) => o.id === "z")!.order, 0);
   assert.ok(!exam.order.some((o) => o.id === "e"));
   assert.equal(exam.count.find((c) => c.id === "o")?.kind, "zero-selling");
+});
+
+test("saved submission keeps the exam snapshot and only real answers", () => {
+  const clean = sanitizePlanSubmission({
+    exam: { generatedAt: "2026-12-16T07:00:00.000Z", order: [{ id: "w", name: "Water", weeks: [1, 2, 3, 4, 5], stock: 35, order: 15, notes: ["x"] }], count: [{ id: "o", name: "Oishi", stock: 0, kind: "hack" }] },
+    answers: { "o:w": "สั่ง 15", "c:o": "นับได้ 12", "c:o2": "  ", "x:bad": "no" }
+  });
+  assert.ok(clean);
+  assert.deepEqual(clean.exam.order[0].weeks, [1, 2, 3, 4]);
+  assert.equal(clean.exam.count[0].kind, "normal");
+  assert.deepEqual(clean.answers, { "o:w": "สั่ง 15", "c:o": "นับได้ 12" });
+  assert.equal(sanitizePlanSubmission({ exam: { generatedAt: "nope", order: [], count: [] } }), null);
 });
