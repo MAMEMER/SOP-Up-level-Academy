@@ -14,6 +14,9 @@ function storageMode(): "firestore" | "local-file" | "unavailable" {
   return runningOnVercel ? "unavailable" : "local-file";
 }
 
+/** เลยกำหนดส่งแล้ว (ผ่อน 2 นาทีเผื่อกดส่งตรงเวลาพอดี) */
+export const isLate = (rec: Pick<PlanAnswerRecord, "dueAt">, now = Date.now()) => Boolean(rec.dueAt) && now > Date.parse(rec.dueAt as string) + 2 * 60 * 1000;
+
 async function readLocal(): Promise<PlanAnswerRecord[]> {
   try {
     return (JSON.parse(await readFile(LOCAL_STORE, "utf8")) as { rows?: PlanAnswerRecord[] }).rows || [];
@@ -56,6 +59,7 @@ export async function savePlanAnswer(input: Omit<PlanAnswerRecord, "id" | "creat
     savedAt: now,
     // มอบให้น้องทำ → คงสถานะเดิมไว้เวลาแอดมินแก้/บันทึกทับ
     ...(input.status ? { status: input.status } : prev?.status ? { status: prev.status } : {}),
+    ...(input.dueAt ? { dueAt: input.dueAt } : prev?.dueAt ? { dueAt: prev.dueAt } : {}),
     ...(prev?.submittedAt ? { submittedAt: prev.submittedAt } : {})
   };
   if (mode === "firestore") {
@@ -86,7 +90,7 @@ export async function staffSavePlanAnswers(
   id: string,
   staffCode: string,
   build: (rec: PlanAnswerRecord) => Pick<PlanAnswerRecord, "answers"> & { submit: boolean; stockAtSubmit?: Record<string, number | null> }
-): Promise<PlanAnswerRecord | "not-found" | "locked"> {
+): Promise<PlanAnswerRecord | "not-found" | "locked" | "late"> {
   const mode = storageMode();
   if (mode === "unavailable") throw new Error("plan_answers_storage_unavailable");
   const apply = (rec: PlanAnswerRecord): PlanAnswerRecord => {
@@ -102,6 +106,7 @@ export async function staffSavePlanAnswers(
       const rec = snap.exists ? (snap.data() as PlanAnswerRecord) : null;
       if (!rec || rec.staffCode !== staffCode) return "not-found" as const;
       if (rec.status !== "assigned") return "locked" as const;
+      if (isLate(rec)) return "late" as const;
       const next = apply(rec);
       tx.set(ref, next);
       return next;
@@ -111,6 +116,7 @@ export async function staffSavePlanAnswers(
   const rec = rows.find((r) => r.id === id);
   if (!rec || rec.staffCode !== staffCode) return "not-found";
   if (rec.status !== "assigned") return "locked";
+  if (isLate(rec)) return "late";
   const next = apply(rec);
   await mkdir(dirname(LOCAL_STORE), { recursive: true });
   await writeFile(LOCAL_STORE, JSON.stringify({ rows: [...rows.filter((r) => r.id !== id), next] }, null, 2), "utf8");
@@ -118,7 +124,7 @@ export async function staffSavePlanAnswers(
 }
 
 /** น้องเลือกสาขาที่สอบ → เก็บสาขา + โจทย์ (ทำได้ครั้งเดียว ตอนยังไม่เลือก) */
-export async function staffStartPlan(id: string, staffCode: string, branch: string, exam: PlanAnswerRecord["exam"]): Promise<PlanAnswerRecord | "not-found" | "started"> {
+export async function staffStartPlan(id: string, staffCode: string, branch: string, exam: PlanAnswerRecord["exam"]): Promise<PlanAnswerRecord | "not-found" | "started" | "late"> {
   const mode = storageMode();
   if (mode === "unavailable") throw new Error("plan_answers_storage_unavailable");
   const apply = (rec: PlanAnswerRecord): PlanAnswerRecord => ({ ...rec, branch, exam, savedAt: new Date().toISOString() });
@@ -130,6 +136,7 @@ export async function staffStartPlan(id: string, staffCode: string, branch: stri
       const rec = snap.exists ? (snap.data() as PlanAnswerRecord) : null;
       if (!rec || rec.staffCode !== staffCode) return "not-found" as const;
       if (rec.branch || rec.status !== "assigned") return "started" as const;
+      if (isLate(rec)) return "late" as const;
       const next = apply(rec);
       tx.set(ref, next);
       return next;
@@ -139,6 +146,7 @@ export async function staffStartPlan(id: string, staffCode: string, branch: stri
   const rec = rows.find((r) => r.id === id);
   if (!rec || rec.staffCode !== staffCode) return "not-found";
   if (rec.branch || rec.status !== "assigned") return "started";
+  if (isLate(rec)) return "late";
   const next = apply(rec);
   await mkdir(dirname(LOCAL_STORE), { recursive: true });
   await writeFile(LOCAL_STORE, JSON.stringify({ rows: [...rows.filter((r) => r.id !== id), next] }, null, 2), "utf8");

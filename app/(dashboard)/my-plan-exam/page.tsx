@@ -38,6 +38,7 @@ async function staffSaveAction(id: string, payload: string, submit: boolean): Pr
     const res = await staffSavePlanAnswers(String(id), code, (rec) => ({ answers: sanitizeStaffAnswers(raw, rec.exam), submit: submit === true, stockAtSubmit }));
     if (res === "not-found") return { ok: false, error: "ไม่พบโจทย์นี้" };
     if (res === "locked") return { ok: false, error: "ส่งคำตอบไปแล้ว แก้ไม่ได้" };
+    if (res === "late") return { ok: false, error: "เลยกำหนดส่งแล้ว แก้หรือส่งไม่ได้ แจ้งหัวหน้า" };
     return { ok: true, savedAt: res.savedAt, submitted: res.status === "submitted" };
   } catch {
     return { ok: false, error: "บันทึกไม่สำเร็จ ลองอีกครั้ง" };
@@ -59,6 +60,7 @@ async function startAction(id: string, branch: string): Promise<StartResult> {
     const exam = await fetchPlanExam(b.storeHubStoreId, `${code}:${id}`);
     const res = await staffStartPlan(String(id), code, b.key, exam);
     if (res === "not-found") return { ok: false, error: "ไม่พบโจทย์นี้" };
+    if (res === "late") return { ok: false, error: "เลยกำหนดส่งแล้ว เริ่มทำไม่ได้ แจ้งหัวหน้า" };
     return { ok: true };
   } catch {
     return { ok: false, error: "ดึงข้อมูลจาก StoreHub ไม่สำเร็จ ลองอีกครั้ง" };
@@ -87,6 +89,7 @@ export default async function MyPlanExamPage({ searchParams }: PageProps) {
       </section>
       {!code ? <p className="plan-exam__error">บัญชีนี้ยังไม่ผูกกับรายชื่อพนักงาน แจ้งแอดมิน</p> : null}
       {code && !list.length ? <p className="plan-exam__muted">ยังไม่มีโจทย์ที่มอบให้</p> : null}
+      {open?.dueAt && open.status === "assigned" ? <p className="plan-exam__due">ส่งได้ถึง {thai(open.dueAt)} น.</p> : null}
       {open && !open.branch ? (
         <PlanBranchPicker id={open.id} branches={branchConfigs.filter((b) => b.storeHubStoreId).map((b) => ({ key: b.key, name: b.shortName }))} start={startAction} />
       ) : null}
@@ -110,7 +113,7 @@ export default async function MyPlanExamPage({ searchParams }: PageProps) {
               <li key={r.id}>
                 <Link href={`/my-plan-exam?id=${r.id}`} aria-current={r.id === open?.id ? "page" : undefined}>
                   <b>{r.status === "submitted" ? "ส่งแล้ว" : r.branch ? "ยังไม่ส่ง" : "ยังไม่เริ่ม"}{r.branch ? ` · สาขา${branchName(r.branch)}` : ""}</b>
-                  <span>มอบให้เมื่อ {thai(r.createdAt)}{r.submittedAt ? ` · ส่งเมื่อ ${thai(r.submittedAt)}` : ""}</span>
+                  <span>{r.dueAt && r.status === "assigned" ? `ส่งได้ถึง ${thai(r.dueAt)} · ` : ""}มอบให้เมื่อ {thai(r.createdAt)}{r.submittedAt ? ` · ส่งเมื่อ ${thai(r.submittedAt)}` : ""}</span>
                 </Link>
               </li>
             ))}

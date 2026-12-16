@@ -147,6 +147,8 @@ export type PlanAnswerRecord = {
   by: string;
   createdAt: string;
   savedAt: string;
+  /** กำหนดส่ง (ISO) — หลังเวลานี้น้องเริ่ม/แก้/ส่งไม่ได้ */
+  dueAt?: string;
   /** สต็อกในระบบ StoreHub ของสาขา ตอนน้องกดส่ง = เฉลยโจทย์นับของ (productId → จำนวน) */
   stockAtSubmit?: Record<string, number | null>;
   /** "assigned" = มอบให้น้องทำเองในหน้าของน้อง · "submitted" = น้องกดส่งแล้ว · ไม่มี = คนคุมสอบกรอกให้ */

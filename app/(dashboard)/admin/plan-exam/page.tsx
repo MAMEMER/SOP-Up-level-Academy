@@ -43,17 +43,20 @@ async function savePlanAction(staffCode: string, branch: string, payload: string
 export type AssignResult = { ok: true; names: string[] } | { ok: false; error: string };
 
 /** มอบโจทย์ — ยังไม่มีตัวโจทย์: น้องเปิดแล้วเลือกสาขาที่สอบอยู่ก่อน ระบบค่อยสุ่มสินค้าจากสาขานั้น (แต่ละคนไม่ซ้ำกัน) */
-async function assignPlanAction(staffCodes: string[]): Promise<AssignResult> {
+async function assignPlanAction(staffCodes: string[], dueAt?: string): Promise<AssignResult> {
   "use server";
   const user = await requireUser();
   if (user.role !== "admin") return { ok: false, error: "เฉพาะแอดมิน" };
   if (!canWrite(user)) return { ok: false, error: "กำลังดูในมุมคนอื่น มอบโจทย์ไม่ได้" };
   const codes = [...new Set(Array.isArray(staffCodes) ? staffCodes : [])].filter((c) => employeeDirectory.some((e) => e.code === c)).slice(0, 40);
   if (!codes.length) return { ok: false, error: "เลือกพนักงานก่อน" };
+  const dueMs = typeof dueAt === "string" && dueAt ? Date.parse(dueAt) : NaN;
+  if (dueAt && (Number.isNaN(dueMs) || dueMs < Date.now())) return { ok: false, error: "กำหนดส่งต้องเป็นเวลาในอนาคต" };
+  const due = Number.isNaN(dueMs) ? undefined : new Date(dueMs).toISOString();
   const names: string[] = [];
   try {
     for (const code of codes) {
-      await savePlanAnswer({ staffCode: code, branch: "", exam: EMPTY_PLAN_EXAM, answers: {}, by: user.actualName || user.actualEmail, status: "assigned" });
+      await savePlanAnswer({ staffCode: code, branch: "", exam: EMPTY_PLAN_EXAM, answers: {}, by: user.actualName || user.actualEmail, status: "assigned", ...(due ? { dueAt: due } : {}) });
       names.push(displayNameFor(code));
     }
   } catch {
@@ -135,7 +138,7 @@ export default async function PlanExamPage({ searchParams }: PageProps) {
               <li key={r.id}>
                 <Link href={`/admin/plan-exam?saved=${r.id}`} aria-current={r.id === saved?.id ? "page" : undefined}>
                   <b>{displayNameFor(r.staffCode)} · {r.status ? STATUS_LABEL[r.status] : "คุมสอบเอง"}</b>
-                  <span>{r.branch ? `สาขา${branches.find((b) => b.key === r.branch)?.name || r.branch}` : "ยังไม่เลือกสาขา"} · มอบ/สอบ {new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }).format(new Date(r.createdAt))} · ตอบ {Object.keys(r.answers).length}/{r.exam.order.length + r.exam.count.length} ข้อ · คุมสอบ {r.by}</span>
+                  <span>{r.branch ? `สาขา${branches.find((b) => b.key === r.branch)?.name || r.branch}` : "ยังไม่เลือกสาขา"} · มอบ/สอบ {new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }).format(new Date(r.createdAt))} · ตอบ {Object.keys(r.answers).length}/{r.exam.order.length + r.exam.count.length} ข้อ · คุมสอบ {r.by}{r.dueAt && r.status === "assigned" ? ` · ส่งได้ถึง ${new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }).format(new Date(r.dueAt))}` : ""}</span>
                 </Link>
               </li>
             ))}
