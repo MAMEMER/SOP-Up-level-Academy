@@ -635,20 +635,20 @@ export function setAvailability(set: Pick<ExamSet, "questions" | "plan">, bank: 
 export const TELL_WORDS = /อย่างเดียว|เท่านั้น|ห้าม|ทันที|ทุกครั้ง|ไม่ต้อง|ไม่จำเป็น|ทั้งหมด|แน่นอน|เลย|ปฏิเสธ|เสมอ/;
 export const hasTell = (choice: string) => TELL_WORDS.test(choice);
 
-/** Three wrong choices carrying no more tell words than the right one, so the words give nothing away. */
+/**
+ * Three wrong choices that give nothing away: about as long as the right one (AI-written right
+ * answers ran ~17% longer), and carrying a tell word only when the right one does too.
+ */
 export function pickWrong(wrong: string[], right: string, seed: string, count = 3) {
-  const allowed = hasTell(right) ? 1 : 0;
-  const picked: string[] = [];
-  const spare: string[] = [];
-  let tells = 0;
-  for (const w of shuffle(wrong, seed)) {
-    if (picked.length === count) break;
-    if (!hasTell(w)) picked.push(w);
-    else if (tells < allowed) { picked.push(w); tells++; }
-    else spare.push(w);
-  }
+  const close = (w: string) => w.length >= right.length * 0.75 && w.length <= right.length * 1.3;
+  const byLength = (list: string[]) => [...list.filter(close), ...list.filter(w => !close(w))];
+  const all = shuffle(wrong, seed);
+  const tells = byLength(all.filter(hasTell));
+  const clean = byLength(all.filter(w => !hasTell(w)));
+  const wanted = hasTell(right) ? Math.min(1, tells.length) : 0;
+  const picked = [...tells.slice(0, wanted), ...clean].slice(0, count);
   // a pool short on clean wrong choices still fills the question
-  return [...picked, ...spare].slice(0, count);
+  return [...picked, ...tells.slice(wanted)].slice(0, count);
 }
 
 function drawPoolItems(p: PoolItems, seed: string) {

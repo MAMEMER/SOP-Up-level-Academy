@@ -609,6 +609,10 @@ test("pool draw: wrong choices carry no more tell words than the right one", asy
     assert.equal(clean.filter(hasTell).length, 0);
     assert.ok(pickWrong(wrong, "แจ้งหัวหน้าทันที", seed).filter(hasTell).length <= 1);
   }
+  // length: wrong choices close to the right one's length come first
+  const long = "แจ้งหัวหน้ากะ แล้วจดเวลา เลขบิล และยอดเงินลงสมุดให้ครบ";
+  const lens = ["จดลงสมุด", "ส่งของผิดสาขาให้ลูกค้าไปก่อน แล้วค่อยแจ้งเจ้าของร้านทีหลัง", "รอให้ลูกค้ากลับมาเอง", "โอนเงินคืนเข้าบัญชีของพนักงานที่รับเงิน แล้วค่อยแจ้ง", "เก็บบิลไว้ในลิ้นชักโดยไม่บอกใครในร้านจนกว่าจะปิดยอด", "ยกเลิกบิล"];
+  assert.ok(pickWrong(lens, long, "s").every(w => w.length >= long.length * 0.75));
   // short on clean choices: still three
   assert.equal(pickWrong(["ห้ามทำ", "ไม่ต้องทำ", "ทำเลย", "ส่งผิดสาขา"], "จดลงสมุด", "x").length, 3);
 });
