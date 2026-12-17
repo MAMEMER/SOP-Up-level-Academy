@@ -599,3 +599,16 @@ test("saved rules tolerate retired and missing categories without weakening save
   assert.equal(log.mock.callCount(), 1);
   assert.deepEqual(savedPassRules({ minPercent: -1 }), defaults);
 });
+
+test("pool draw: wrong choices carry no more tell words than the right one", async () => {
+  const { pickWrong, hasTell } = await import("../lib/exam-run.ts");
+  const wrong = ["ไม่ต้องทำอะไร", "ห้ามคุยกับลูกค้า", "ทำเลยทันที", "ส่งของผิดสาขา", "จดยอดผิดช่อง", "ให้ลูกค้ารอที่หน้าร้าน", "รับเงินสดอย่างเดียว"];
+  for (const seed of ["a", "b", "c", "d", "e"]) {
+    const clean = pickWrong(wrong, "แจ้งหัวหน้าแล้วจดลงสมุด", seed);
+    assert.equal(clean.length, 3);
+    assert.equal(clean.filter(hasTell).length, 0);
+    assert.ok(pickWrong(wrong, "แจ้งหัวหน้าทันที", seed).filter(hasTell).length <= 1);
+  }
+  // short on clean choices: still three
+  assert.equal(pickWrong(["ห้ามทำ", "ไม่ต้องทำ", "ทำเลย", "ส่งผิดสาขา"], "จดลงสมุด", "x").length, 3);
+});
