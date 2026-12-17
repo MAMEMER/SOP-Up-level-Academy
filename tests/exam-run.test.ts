@@ -616,3 +616,26 @@ test("pool draw: wrong choices carry no more tell words than the right one", asy
   // short on clean choices: still three
   assert.equal(pickWrong(["ห้ามทำ", "ไม่ต้องทำ", "ทำเลย", "ส่งผิดสาขา"], "จดลงสมุด", "x").length, 3);
 });
+
+test("pool draw: grouped wrong choices give two pairs, never a centre", async () => {
+  const { pairedWrong, samplePool } = await import("../lib/exam-run.ts");
+  const { wrongGroups } = await import("../lib/exam-bank.ts");
+  const near = ["ส่งสลิปให้หัวหน้าตรวจ", "ส่งสลิปเข้ากลุ่มสาขา", "ส่งสลิปให้เจ้าของ"];
+  const famA = ["บันทึกยอดลงสมุด", "บันทึกยอดลงชีต", "บันทึกยอดลง POS"];
+  const famB = ["โทรถามลูกค้า", "ทักแชทถามลูกค้า"];
+  const pool = { stems: ["a", "b", "c"], right: ["ตรวจใน K SHOP", "เปิด K SHOP ดู", "ดูยอดใน K SHOP"], wrong: [...near, ...famA, ...famB, "x1", "x2"], groups: [near, famA, famB] };
+  const g = wrongGroups(pool)!;
+  assert.ok(g);
+  for (const seed of ["a", "b", "c", "d", "e", "f"]) {
+    const w = pairedWrong(g, seed);
+    assert.equal(w.length, 3);
+    assert.ok(near.includes(w[0]));
+    assert.ok([famA, famB].some(f => f.includes(w[1]) && f.includes(w[2])) && w[1] !== w[2]);
+    const s = samplePool(pool, seed);
+    assert.equal(new Set(s.choices).size, 4);
+    assert.ok(pool.right.includes(s.choices[s.answer]));
+  }
+  // an item edited out of `wrong` no longer counts; too few left falls back to the flat draw
+  assert.equal(wrongGroups({ ...pool, wrong: pool.wrong.filter(t => !famB.includes(t)) }), null);
+  assert.equal(wrongGroups({ ...pool, groups: undefined }), null);
+});

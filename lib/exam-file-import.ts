@@ -11,7 +11,11 @@ export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 
 const text = z.string().max(6000);
 const game = z.enum(["pokemon", "lorcana", "riftbound", "general"]);
-const pool = z.object({ stems: z.array(text).max(50), right: z.array(text).max(50), wrong: z.array(text).max(200) }).strict();
+const pool = z.object({
+  stems: z.array(text).max(50), right: z.array(text).max(50), wrong: z.array(text).max(200),
+  groups: z.array(z.array(text).max(60)).max(12).optional()
+}).strict();
+type ImportPool = PoolItems & { groups?: string[][] };
 const rubric = z.union([z.string().max(6000), z.array(text).max(30)]);
 
 const updateSchema = z.object({
@@ -66,8 +70,13 @@ function issueText(error: z.ZodError) {
 }
 
 /** Pool items cleaned the same way as the 15-Dec import, then checked with lintPool. */
-function checkPool(p: PoolItems): { ok: true; pool: PoolItems } | { ok: false; reason: string } {
-  const trimmed = { stems: p.stems.map(s => s.trim()), right: p.right.map(s => s.trim()), wrong: p.wrong.map(s => s.trim()) };
+function checkPool(p: ImportPool): { ok: true; pool: ImportPool } | { ok: false; reason: string } {
+  const trimmed: ImportPool = { stems: p.stems.map(s => s.trim()), right: p.right.map(s => s.trim()), wrong: p.wrong.map(s => s.trim()) };
+  if (p.groups) {
+    const wrong = new Set(trimmed.wrong);
+    trimmed.groups = p.groups.map(g => g.map(s => s.trim()));
+    if (trimmed.groups.some(g => g.some(t => !wrong.has(t)))) return { ok: false, reason: "กองช้อยส์: groups ต้องมีแต่ข้อความที่อยู่ใน wrong" };
+  }
   const bad = [...trimmed.stems, ...trimmed.right, ...trimmed.wrong].find(t => invalidPoolText(t));
   if (bad !== undefined) return { ok: false, reason: `กองช้อยส์: ข้อความไม่ผ่าน "${bad.slice(0, 40)}"` };
   const issues = lintPool(trimmed);
@@ -130,7 +139,7 @@ export function planFileImport(bank: ExamQuestion[], raw: string, by: string, at
 
     if (u.pool || u.poolStatus) {
       if (cur.type !== "mc") return void invalid.push({ ref, reason: "กองช้อยส์ใช้ได้เฉพาะข้อปรนัย" });
-      let items: PoolItems | undefined = next.pool;
+      let items: ImportPool | undefined = next.pool;
       if (u.pool) {
         const checked = checkPool(u.pool);
         if (!checked.ok) return void invalid.push({ ref, reason: checked.reason });
@@ -139,7 +148,7 @@ export function planFileImport(bank: ExamQuestion[], raw: string, by: string, at
       if (!items) return void invalid.push({ ref, reason: "ยังไม่มีกองช้อยส์ให้เปลี่ยนสถานะ" });
       const status = u.poolStatus ?? "review";
       if (status === "active" && !usablePool(items)) return void invalid.push({ ref, reason: "กองช้อยส์ไม่ถึงขั้นต่ำ (โจทย์ 3 · ถูก 3 · ผิด 10) เปิดใช้ไม่ได้" });
-      next = { ...next, pool: { ...(next.pool ?? {}), stems: items.stems, right: items.right, wrong: items.wrong, status,
+      next = { ...next, pool: { ...(next.pool ?? {}), stems: items.stems, right: items.right, wrong: items.wrong, groups: items.groups, status,
         generatedAt: u.pool ? at : next.pool?.generatedAt ?? at, generatedBy: u.pool ? source : next.pool?.generatedBy ?? source,
         ...(u.pool ? { removed: undefined, checkNote: undefined } : {}) } };
       pools++;

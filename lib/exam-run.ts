@@ -4,7 +4,7 @@
 // หัวข้อแนะนำการตอบ (guide) ส่งให้พนักงานได้ — บอกแค่ว่าต้องเขียนเรื่องอะไร ไม่บอกคำตอบ.
 // ไม่ผูก KPI / เงินเดือน.
 
-import { usablePool, type PoolItems, EXAM_CATS, lintQuestion, parseGame, questionLabel } from "./exam-bank.ts";
+import { usablePool, wrongGroups, type PoolItems, EXAM_CATS, lintQuestion, parseGame, questionLabel } from "./exam-bank.ts";
 import type { ExamGame, ExamQuestion, QuestionBody, QuestionType } from "./exam-bank.ts";
 import { drawableVariant } from "./exam-variant-check.ts";
 import { guideOf } from "./exam-guide.ts";
@@ -651,16 +651,25 @@ export function pickWrong(wrong: string[], right: string, seed: string, count = 
   return [...picked, ...tells.slice(wanted)].slice(0, count);
 }
 
-function drawPoolItems(p: PoolItems, seed: string) {
+/** One near miss of the right answer and two wrong choices from one family (see wrongGroups). */
+export function pairedWrong(groups: { near: string[]; families: string[][] }, seed: string) {
+  const random = seededRandom(seed);
+  const near = groups.near[Math.floor(random() * groups.near.length)];
+  const family = groups.families[Math.floor(random() * groups.families.length)];
+  return [near, ...shuffle(family, seed + ":family").slice(0, 2)];
+}
+
+function drawPoolItems(p: PoolItems & { groups?: unknown }, seed: string) {
   const random = seededRandom(seed);
   const pick = (items: string[]) => items[Math.floor(random() * items.length)];
   const text = pick(p.stems);
   const right = pick(p.right);
-  const wrong = pickWrong(p.wrong, right, seed + ":wrong");
+  const groups = wrongGroups(p);
+  const wrong = groups ? pairedWrong(groups, seed + ":wrong") : pickWrong(p.wrong, right, seed + ":wrong");
   return { text, choices: [right, ...wrong], answer: 0 };
 }
 
-export function samplePool(p: PoolItems, seed: string) {
+export function samplePool(p: PoolItems & { groups?: unknown }, seed: string) {
   const row = drawPoolItems(p, seed);
   const choices = shuffle(row.choices, seed + ":order");
   return { text: row.text, choices, answer: choices.indexOf(row.choices[row.answer]) };

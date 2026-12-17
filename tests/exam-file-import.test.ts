@@ -163,3 +163,12 @@ test("file import: rejects broken files as a whole", () => {
   assert.ok("error" in planFileImport([], file({}), "a", "t"));
   assert.match((planFileImport([], " ".repeat(MAX_IMPORT_BYTES + 1), "a", "t") as { error: string }).error, /5 MB/);
 });
+
+test("file import: pool groups are kept and must come from wrong", () => {
+  const groups = [pool.wrong.slice(0, 3), pool.wrong.slice(3, 6), pool.wrong.slice(6, 8)];
+  const ok = planFileImport([mc], file({ updates: [{ id: "m1", pool: { ...pool, groups }, poolStatus: "active" }] }), "admin", "now");
+  assert.ok(!("error" in ok));
+  assert.deepEqual(ok.writes[0].pool?.groups, groups);
+  const bad = planFileImport([mc], file({ updates: [{ id: "m1", pool: { ...pool, groups: [["ไม่อยู่ใน wrong"]] } }] }), "admin", "now");
+  assert.ok(!("error" in bad) && bad.summary.invalid.length === 1);
+});

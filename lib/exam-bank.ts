@@ -333,6 +333,8 @@ export const poolKeys = ["stems", "right", "wrong"] as const;
 export const poolTarget = { stems: 5, right: 5, wrong: 20 };
 export type PoolItems = Record<typeof poolKeys[number], string[]>;
 export type ChoicePool = PoolItems & {
+  /** optional families of wrong choices, see wrongGroups */
+  groups?: string[][];
   status: "review" | "active";
   generatedAt: string;
   generatedBy: string;
@@ -361,6 +363,21 @@ export function lintPool(p: PoolItems): string[] {
   const all = poolKeys.flatMap(k => p[k]);
   if (all.some(t => typeof t !== "string" || invalidPoolText(t))) return ["ตรวจข้อความว่าง ยาวเกิน หรืออ้างถึงช้อยส์อื่น"];
   return new Set(all.map(poolKey)).size === all.length ? [] : ["มีข้อความซ้ำกัน"];
+}
+
+/**
+ * Wrong choices written as near misses of the right answer make the right answer the one every other
+ * choice resembles, so it can be spotted without reading the question (blind test 17 Dec: 83%).
+ * `groups[0]` holds near misses of the right answer, `groups[1..]` families of one other wrong idea.
+ * A draw then shows the right answer + one near miss + two from one family: two pairs, no centre.
+ * Only items still listed in `wrong` count, so an edit in the bank UI never resurrects a removed choice.
+ */
+export function wrongGroups(p: PoolItems & { groups?: unknown }) {
+  if (!Array.isArray(p.groups) || p.groups.length < 3) return null;
+  const live = new Set(p.wrong);
+  const [near, ...alts] = p.groups.map(g => Array.isArray(g) ? g.filter((t): t is string => typeof t === "string" && live.has(t)) : []);
+  const families = alts.filter(g => g.length >= 2);
+  return near.length >= 2 && families.length >= 2 ? { near, families } : null;
 }
 
 export function usablePool(p: PoolItems) {
