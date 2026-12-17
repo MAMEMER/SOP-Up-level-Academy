@@ -628,12 +628,35 @@ export function setAvailability(set: Pick<ExamSet, "questions" | "plan">, bank: 
   return { count: picked.length, short };
 }
 
+/**
+ * Absolute / dismissive words that staff learned to eliminate on sight (owner 17 Dec): in the
+ * live pools 43% of wrong choices carried one against 18% of right ones.
+ */
+export const TELL_WORDS = /อย่างเดียว|เท่านั้น|ห้าม|ทันที|ทุกครั้ง|ไม่ต้อง|ไม่จำเป็น|ทั้งหมด|แน่นอน|เลย|ปฏิเสธ|เสมอ/;
+export const hasTell = (choice: string) => TELL_WORDS.test(choice);
+
+/** Three wrong choices carrying no more tell words than the right one, so the words give nothing away. */
+export function pickWrong(wrong: string[], right: string, seed: string, count = 3) {
+  const allowed = hasTell(right) ? 1 : 0;
+  const picked: string[] = [];
+  const spare: string[] = [];
+  let tells = 0;
+  for (const w of shuffle(wrong, seed)) {
+    if (picked.length === count) break;
+    if (!hasTell(w)) picked.push(w);
+    else if (tells < allowed) { picked.push(w); tells++; }
+    else spare.push(w);
+  }
+  // a pool short on clean wrong choices still fills the question
+  return [...picked, ...spare].slice(0, count);
+}
+
 function drawPoolItems(p: PoolItems, seed: string) {
   const random = seededRandom(seed);
   const pick = (items: string[]) => items[Math.floor(random() * items.length)];
   const text = pick(p.stems);
   const right = pick(p.right);
-  const wrong = shuffle(p.wrong, seed + ":wrong").slice(0, 3);
+  const wrong = pickWrong(p.wrong, right, seed + ":wrong");
   return { text, choices: [right, ...wrong], answer: 0 };
 }
 
