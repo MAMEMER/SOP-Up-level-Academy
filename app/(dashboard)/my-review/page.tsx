@@ -4,6 +4,7 @@ import { CoachingNotes } from "../../../components/CoachingNotes.tsx";
 import { SelfReviewBoard } from "../../../components/SelfReviewBoard.tsx";
 import { FlowerGarden } from "../../../components/FlowerGarden.tsx";
 import { StaffFeedbackPanel } from "../../../components/StaffFeedbackPanel.tsx";
+import { AotyCheersPanel } from "../../../components/AotyCheersPanel.tsx";
 import { requireUser } from "../../../lib/auth.ts";
 import { displayNameFor, employeeCodeForEmail, employeeCodes, employeeDirectory } from "../../../lib/employee-directory.ts";
 import { currentReviewPeriod, getPerformanceScoreRows } from "../../../lib/performance-score-data.ts";
@@ -121,6 +122,9 @@ export default async function MyReviewPage({ searchParams }: PageProps) {
       {/* ดอกไม้ที่ลูกค้าให้จากจอหน้าเคาน์เตอร์ — จำนวนอย่างเดียว ไม่ผูกกับคะแนน
           และไม่มีทางรู้ว่าใครให้ (server ตัดฟิลด์ผู้ให้ทิ้งก่อนส่ง) */}
       <FlowerGarden staffCode={selectedCode} />
+
+      {/* คำชมจากงานโหวต Admin of the Year 2026 — เปิด 19:00 น. 19 ธ.ค. พร้อมชื่อคนเขียน, ไม่ผูกกับคะแนน */}
+      <AotyCheersPanel staffCode={selectedCode} />
 
       {/* เสียงจากสมาชิก (ชม/แนะนำ/ติ) ที่ส่งมาจากเว็บกิลด์ — ไม่ผูกกับคะแนน */}
       <StaffFeedbackPanel staffCode={selectedCode} isAdmin={isOwner} readOnly={user.isImpersonating} />
