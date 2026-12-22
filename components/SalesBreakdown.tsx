@@ -1,4 +1,5 @@
 import type { PersonSales, StoreSplit } from "../lib/sales-breakdown.ts";
+import { SaleSplit } from "./SaleSplit.tsx";
 
 // แตกยอดขายของ 1 คน: เป้ามาจากกะไหนบ้าง + ขายอะไรไปวันไหน. ใช้ในหน้าเจ้าของ (/admin/sales-breakdown),
 // ผลงานรายคน และหน้าคะแนนของพนักงานเอง.
@@ -25,7 +26,11 @@ export function SalesMethod({ growthPct, store }: { growthPct: number; store?: S
   );
 }
 
-export function SalesPersonBlock({ data, unnamed = false }: { data: PersonSales; unnamed?: boolean }) {
+/** สิ่งที่ต้องใช้โชว์บิลรายใบ + ปุ่มแบ่งยอด. editor = รหัสคนที่กดแบ่งได้ ("*" = แอดมินแก้ได้ทุกบิล · null = ดูอย่างเดียว) */
+export type SplitContext = { period: string; viewer: string | null; editor: string | null; names: Record<string, string>; onShift: Record<string, string[]> };
+
+export function SalesPersonBlock({ data, unnamed = false, split }: { data: PersonSales; unnamed?: boolean; split?: SplitContext }) {
+  const nameOf = (code: string) => split?.names[code] || code;
   const pct = data.target ? Math.round((data.sold / data.target) * 100) : null;
   return (
     <>
@@ -73,6 +78,27 @@ export function SalesPersonBlock({ data, unnamed = false }: { data: PersonSales;
                       {day.items.map((item) => (
                         <li key={item.name}><span>{item.name} × {item.quantity}</span><b>{baht(item.amount)}</b></li>
                       ))}
+                    </ul>
+                  </details>
+                ) : null}
+                {split && !unnamed && day.billList.length ? (
+                  <details>
+                    <summary>บิลรายใบ + แบ่งยอด ({day.billList.length} บิล)</summary>
+                    <ul className="sr-bills">
+                      {day.billList.map((bill) => {
+                        const shared = bill.members.length > 1;
+                        const mine = bill.owner === split.viewer;
+                        const canEdit = Boolean(bill.owner) && (split.editor === "*" || split.editor === bill.owner);
+                        const coworkers = (split.onShift[`${day.date}:${day.branch}`] || []).filter((code) => code !== bill.owner).map((code) => ({ code, name: nameOf(code) }));
+                        return (
+                          <li key={bill.refId}>
+                            <p><b>{bill.time} · {baht(bill.full)} บาท</b>{bill.summary ? ` · ${bill.summary}` : ""}</p>
+                            {shared ? <p className="sr-bills__note">{mine ? "แบ่งกับ" : `บิลของ ${nameOf(bill.owner || "")} แบ่งกับ`} {bill.members.filter((m) => m !== bill.owner).map(nameOf).join(", ")} · นับให้คนละ {baht(bill.amount)} บาท</p> : null}
+                            {canEdit && bill.owner ? <SaleSplit period={split.period} refId={bill.refId} full={bill.full} owner={bill.owner} members={bill.members} coworkers={coworkers} /> : null}
+                            {canEdit && !coworkers.length ? <p className="sr-bills__note">วันนั้นเข้ากะสาขานี้คนเดียว ไม่มีคนให้แบ่ง</p> : null}
+                          </li>
+                        );
+                      })}
                     </ul>
                   </details>
                 ) : null}

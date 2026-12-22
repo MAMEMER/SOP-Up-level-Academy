@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requireUser } from "../../../lib/auth.ts";
+import { canWrite, requireUser } from "../../../lib/auth.ts";
 import { employeeCodeForEmail } from "../../../lib/employee-directory.ts";
 import { listStaff } from "../../../lib/staff-store.ts";
 import { formatWorkDate } from "../../../lib/workflow-records.ts";
@@ -42,6 +42,7 @@ export default async function MyRecordPage({ searchParams }: { searchParams?: Pr
           period={period}
           today={today}
           mode="self"
+          canEdit={canWrite(user)}
         />
       ) : null}
     </main>
