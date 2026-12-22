@@ -29,6 +29,7 @@ import {
   type SkillTrack
 } from "../lib/staff-eval-criteria.ts";
 import type { StaffEvalRecord } from "../lib/staff-eval-store.ts";
+import { fillEmptySystem, type AutoSystemAnswers } from "../lib/staff-eval-auto.ts";
 import { profileFromSessions, roundEndIso, type SkillSession } from "../lib/skill-sessions.ts";
 
 type StaffOption = { code: string; name: string; position: EvalPosition };
@@ -106,7 +107,8 @@ export function StaffEvalForm({
   initialSessions = [],
   saveSession,
   deleteSession,
-  loadSessions
+  loadSessions,
+  loadAuto
 }: {
   staff: StaffOption[];
   initialStaff: string;
@@ -119,6 +121,8 @@ export function StaffEvalForm({
   saveSession: (staffCode: string, payload: string) => Promise<SessionResult>;
   deleteSession: (staffCode: string, id: string) => Promise<{ ok: boolean }>;
   loadSessions: (code: string) => Promise<SkillSession[]>;
+  /** ตัวเลขส่วน ก ที่ระบบนับเองของคน + รอบนั้น (null = อ่านข้อมูลไม่ได้) */
+  loadAuto?: (code: string, round: string) => Promise<AutoSystemAnswers | null>;
 }) {
   const [sessions, setSessions] = useState<SkillSession[]>(initialSessions);
   const [ses, setSes] = useState<SessionDraft | null>(null);
@@ -133,6 +137,7 @@ export function StaffEvalForm({
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [auto, setAuto] = useState<{ key: string; data: AutoSystemAnswers | null; loading: boolean }>({ key: "", data: null, loading: false });
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const loadedKey = useRef("");
   /** ใบตอนเปิด (ก่อนร่างในเครื่อง) — ใช้หาว่าเครื่องนี้แก้ข้อไหน ตอนบันทึกจะทับเฉพาะข้อนั้น */
@@ -179,6 +184,42 @@ export function StaffEvalForm({
   useEffect(() => {
     applySheet(initialStaff, thisRound(), initialHistory);
   }, [applySheet, initialStaff, initialHistory]);
+
+  // ส่วน ก: ให้ระบบนับตัวเลขของคน + รอบนี้ แล้วเติมช่องที่ยังว่าง (ช่องที่กดไว้แล้วไม่ทับ)
+  useEffect(() => {
+    const key = `${code}:${round}`;
+    if (!code || !loadAuto) return setAuto({ key, data: null, loading: false });
+    let live = true;
+    setAuto({ key, data: null, loading: true });
+    loadAuto(code, round)
+      .catch(() => null)
+      .then((data) => {
+        if (live) setAuto({ key, data, loading: false });
+      });
+    return () => {
+      live = false;
+    };
+  }, [code, round, loadAuto]);
+  useEffect(() => {
+    const key = `${code}:${round}`;
+    if (!auto.data || auto.key !== key || loadedKey.current !== key) return;
+    const ids = itemsFor(systemItems, sheet.position).map((item) => item.id);
+    const markKey = `staff-eval-autofill:${key}`;
+    let marks = {};
+    try {
+      marks = JSON.parse(localStorage.getItem(markKey) || "{}");
+    } catch {
+      /* ignore */
+    }
+    const res = fillEmptySystem(sheet.answers.system, auto.data, ids, marks);
+    if (!res.filled) return;
+    try {
+      localStorage.setItem(markKey, JSON.stringify(res.marks));
+    } catch {
+      /* ignore */
+    }
+    setSheet((s) => ({ ...s, answers: { ...s.answers, system: res.next } }));
+  }, [auto, sheet, code, round]);
 
   // autosave ร่าง
   useEffect(() => {
@@ -496,10 +537,14 @@ export function StaffEvalForm({
           <section className="staff-eval__sec">
             <p className="eyebrow">ส่วน ก · 50 คะแนน</p>
             <h3>ผลงานจากระบบ</h3>
-            <p className="staff-eval__muted">เปิดตัวเลขของน้องใน SOP แล้วกดช่องที่ตรง ทุกข้อเต็ม 4 แล้วเฉลี่ยเป็น 50 คะแนน ข้อที่เดือนนี้ไม่มีงาน กด &quot;ไม่มีงานนี้&quot; ระบบไม่เอามาคิด</p>
+            <p className="staff-eval__muted">ระบบนับตัวเลขของน้องจาก SOP แล้วลงช่องให้เอง ใต้แต่ละข้อบอกว่านับได้เท่าไรจากหน้าไหน ถ้าเห็นว่าไม่ตรงกดช่องอื่นทับได้ ทุกข้อเต็ม 4 แล้วเฉลี่ยเป็น 50 คะแนน ข้อที่เดือนนี้ไม่มีงานระบบไม่เอามาคิด</p>
+            {auto.loading ? <p className="staff-eval__auto" role="status">กำลังนับตัวเลขจากระบบ</p> : null}
+            {!auto.loading && code && !auto.data ? <p className="staff-eval__auto is-manual" role="status">อ่านตัวเลขจากระบบไม่ได้ในตอนนี้ กดช่องเองไปก่อนได้</p> : null}
             {sysList.map((item) => {
               const v = sheet.answers.system[item.id];
               const na = v === "na";
+              const sys = auto.key === `${code}:${round}` ? auto.data?.[item.id] : undefined;
+              const differs = sys != null && sys.value != null && v != null && v !== sys.value;
               return (
                 <div key={item.id} className={`staff-eval__item${na ? " is-off" : ""}`}>
                   <div className="staff-eval__ihead">
@@ -510,6 +555,20 @@ export function StaffEvalForm({
                     <span className="staff-eval__pts"><b>{v == null || na ? "–" : 4 - v}</b> / 4</span>
                   </div>
                   <p className="staff-eval__muted">{item.unit}</p>
+                  {sys ? (
+                    <div className={`staff-eval__auto${sys.value == null ? " is-manual" : ""}`}>
+                      <p>
+                        <b>{sys.value == null ? "ต้องกดเอง" : "ระบบนับ"}</b> {sys.detail} <a href={sys.href} target="_blank" rel="noreferrer">ดูที่มา</a>
+                      </p>
+                      {sys.lines.length ? <ul>{sys.lines.slice(0, 6).map((line) => <li key={line}>{line}</li>)}</ul> : null}
+                      {differs ? (
+                        <p>
+                          ตอนนี้เลือกไม่ตรงกับที่ระบบนับ{" "}
+                          <button type="button" onClick={() => change((s) => ({ ...s, answers: { ...s.answers, system: { ...s.answers.system, [item.id]: sys.value } } }))}>ใช้ค่าที่ระบบนับ</button>
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
                   <div className="staff-eval__opts">
                     {item.options.map((o, k) => (
                       <button

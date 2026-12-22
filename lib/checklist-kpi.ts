@@ -16,6 +16,8 @@ export type ChecklistKpiInput = {
   submittedDays: ChecklistDay[];
   /** each หัวข้อ handed in after its own deadline — 1 point each */
   lateSubmissions: ChecklistLateSubmission[];
+  /** หัวข้อที่ส่งแล้วทั้งหมดต่อคน (ตรงเวลา + ช้า) — ฐานของ % ส่งครบตรงเวลาในแบบประเมิน */
+  submittedTopics: Record<string, number>;
 };
 
 /**
@@ -28,6 +30,7 @@ export async function fetchChecklistKpiInput(_branch: string, startDate: string,
   const docs = await listAllRecordsInScopeRange(dailyScopeKey(startDate), dailyScopeKey(endDate));
   const submittedDays: ChecklistDay[] = [];
   const lateSubmissions: ChecklistLateSubmission[] = [];
+  const submittedTopics: Record<string, number> = {};
 
   for (const doc of docs) {
     // นับทุกสาขา: checklist เป็นของคน — ติ๊กที่เสนาเฟสต์ก็ต้องนับเป็นวันที่ทำแล้ว
@@ -38,6 +41,7 @@ export async function fetchChecklistKpiInput(_branch: string, startDate: string,
     const records = (doc.data as Partial<WorkflowDayPayload>)?.records || [];
     for (const record of records) {
       if (record.status !== "submitted") continue;
+      submittedTopics[employeeName] = (submittedTopics[employeeName] || 0) + 1;
       if (!submittedDays.some((day) => day.employeeName === employeeName && day.workDate === record.workDate)) {
         submittedDays.push({ employeeName, workDate: record.workDate });
       }
@@ -47,7 +51,7 @@ export async function fetchChecklistKpiInput(_branch: string, startDate: string,
     }
   }
 
-  return { submittedDays, lateSubmissions };
+  return { submittedDays, lateSubmissions, submittedTopics };
 }
 
 /**

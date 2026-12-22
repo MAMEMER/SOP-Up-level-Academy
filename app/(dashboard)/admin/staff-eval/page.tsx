@@ -17,6 +17,8 @@ import { sanitizeSession, type SkillSession } from "../../../../lib/skill-sessio
 import { StaffEvalForm, type ExamResultRow } from "../../../../components/StaffEvalForm.tsx";
 import { history, bestAttempt, examResult } from "../../../../lib/exam-run.ts";
 import { fetchPassRules, fetchAttempts, fetchSets } from "../../../../lib/exam-run-store.ts";
+import { loadAutoSystem } from "../../../../lib/staff-eval-auto-server.ts";
+import type { AutoSystemAnswers } from "../../../../lib/staff-eval-auto.ts";
 
 // แบบประเมินพนักงาน ชั่วคราว / ประจำ (ร่าง 8 ธ.ค. 69) — เห็นเฉพาะแอดมิน.
 // เกณฑ์ทั้งหมดอยู่ใน lib/staff-eval-criteria.ts · ไม่ผูก KPI / เงินเดือน.
@@ -125,6 +127,14 @@ async function loadSessionsAction(staffCode: string): Promise<SkillSession[]> {
   return fetchSkillSessions(staffCode).catch(() => []);
 }
 
+async function loadAutoAction(staffCode: string, round: string): Promise<AutoSystemAnswers | null> {
+  "use server";
+  const user = await requireUser();
+  if (user.role !== "admin") return null;
+  if (!employeeDirectory.some((e) => e.code === staffCode)) return null;
+  return loadAutoSystem(staffCode, round);
+}
+
 export default async function StaffEvalPage({ searchParams }: PageProps) {
   const user = await requireUser();
   if (user.role !== "admin") redirect("/");
@@ -170,7 +180,7 @@ export default async function StaffEvalPage({ searchParams }: PageProps) {
           <p className="eyebrow">แบบประเมินพนักงาน · ร่าง 8 ธ.ค. 69</p>
           <h2>ประเมิน ชั่วคราว และ ประจำ</h2>
           <p>
-            สองใบ: <b>ผลงานเดือนนี้</b> เต็ม 100 จากตัวเลขในระบบกับการสุ่มดูหน้าร้าน และ <b>สกิลติดตัว</b> ให้คะแนนทีละข้อย่อยตาม matrix
+            สองใบ: <b>ผลงานเดือนนี้</b> เต็ม 100 จากตัวเลขที่ระบบนับให้เองกับการสุ่มดูหน้าร้าน และ <b>สกิลติดตัว</b> ให้คะแนนทีละข้อย่อยตาม matrix
             ระดับที่ได้เก็บไว้กับน้องทุกรอบ ทุกข้อนับได้หรือติ๊กได้ · ยังไม่ผูก KPI และเงินเดือน
           </p>
         </div>
@@ -186,6 +196,7 @@ export default async function StaffEvalPage({ searchParams }: PageProps) {
         saveSession={saveSessionAction}
         deleteSession={deleteSessionAction}
         loadSessions={loadSessionsAction}
+        loadAuto={loadAutoAction}
         examResults={examResults}
       />
     </main>

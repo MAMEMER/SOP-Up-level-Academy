@@ -1,0 +1,101 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { defaultPassRules, type ExamAttempt, type ExamSet, type SetQuestion } from "../lib/exam-run.ts";
+import { examHistoryRows, examSummary, mistakeRows, recentPeriods, taskReviewRows } from "../lib/staff-record.ts";
+import type { MistakeRecord } from "../lib/mistake-log.ts";
+import type { WorkProject } from "../lib/work-projects.ts";
+
+const q = (qid: string): SetQuestion => ({ qid, cat: "ทั่วไป", type: "mc", text: qid, choices: ["a", "b"], answer: 0, explain: "" }) as unknown as SetQuestion;
+const set = (id: string): ExamSet => ({ id, title: `ชุด ${id}`, durationMin: 60, openFrom: "", openUntil: "", assignAll: true, assignees: [], questions: [q("m0"), q("m1")], status: "open", released: false, createdBy: "", createdAt: "", updatedAt: "" });
+const attempt = (over: Partial<ExamAttempt>): ExamAttempt => ({
+  id: "a", setId: "s1", staffCode: "Boom", email: "", startedAt: "2026-12-02T00:00:00.000Z", deadlineAt: "2026-12-02T01:00:00.000Z", order: ["m0", "m1"],
+  answers: {}, savedAt: "", rev: 0, answerRev: {}, submittedAt: null, submitMode: null, grades: {}, gradedBy: "", gradedAt: null, gradeRev: 0, ...over
+});
+const now = Date.parse("2026-12-20T00:00:00.000Z");
+
+test("ประวัติสอบ: ทุกรอบของคนนี้ ใหม่สุดก่อน ไม่ปนคนอื่น", () => {
+  const rows = examHistoryRows([set("s1"), set("s2")], [
+    attempt({ id: "r1", answers: { m0: 0, m1: 1 }, submittedAt: "2026-12-02T00:30:00.000Z" }),
+    attempt({ id: "r2", startedAt: "2026-12-05T00:00:00.000Z", deadlineAt: "2026-12-05T01:00:00.000Z", answers: { m0: 0, m1: 0 }, submittedAt: "2026-12-05T00:20:00.000Z" }),
+    attempt({ id: "x", setId: "s2", staffCode: "Leo", answers: { m0: 0, m1: 0 }, submittedAt: "2026-12-06T00:20:00.000Z" }),
+    attempt({ id: "gone", setId: "deleted", submittedAt: "2026-12-07T00:20:00.000Z" })
+  ], defaultPassRules(), "Boom", now);
+  assert.deepEqual(rows.map((r) => [r.attemptId, r.round, r.rounds, r.result?.overall.percent]), [["r2", 2, 2, 100], ["r1", 1, 2, 50]]);
+  assert.match(rows[0].href, /^\/admin\/exam-sets\/s1\?staff=Boom&round=r2$/);
+  const sum = examSummary(rows);
+  assert.deepEqual([sum.taken, sum.graded, sum.latest, sum.best, sum.average], [2, 2, 100, 100, 75]);
+});
+
+test("ประวัติสอบ: รอบที่ยังทำอยู่ไม่มีคะแนน และไม่นับในสรุป", () => {
+  const rows = examHistoryRows([set("s1")], [attempt({ id: "live", startedAt: "2026-12-19T23:50:00.000Z", deadlineAt: "2026-12-20T00:50:00.000Z" })], defaultPassRules(), "Boom", now);
+  assert.equal(rows[0].state, "in_progress");
+  assert.equal(rows[0].result, null);
+  assert.deepEqual(examSummary(rows), { taken: 0, graded: 0, passed: 0, latest: null, best: null, average: null });
+});
+
+test("บันทึกความผิด: เฉพาะของคนนี้ + สถานะยกเลิกไม่หัก", () => {
+  const base = { branch: "bangkae", taskCode: "1.1.1", level: "negligent", note: "", recordedBy: "o@x", createdAt: "2026-12-01T00:00:00.000Z" } as const;
+  const records = [
+    { ...base, id: "1", staffCode: "Boom", date: "2026-12-01" },
+    { ...base, id: "2", staffCode: "Boom", date: "2026-12-03", decision: { result: "voided", by: "o@x", at: "" } },
+    { ...base, id: "3", staffCode: "Leo", date: "2026-12-04" }
+  ] as MistakeRecord[];
+  const rows = mistakeRows(records, "Boom");
+  assert.deepEqual(rows.map((r) => [r.id, r.status]), [["2", "voided"], ["1", "recorded"]]);
+  assert.equal(rows[0].points, 0);
+});
+
+test("ผลตรวจงานที่มอบหมาย: เฉพาะรายการของคนนี้", () => {
+  const project = { id: "p1", title: "จัดตู้", startDate: "2026-12-01", reviews: [
+    { id: "a", assignee: "Boom", outcome: "late", points: -3, daysLate: 3, confirmedBy: "o@x", confirmedAt: "2026-12-10T00:00:00.000Z" },
+    { id: "b", assignee: "Leo", outcome: "ontime_pass", points: 0, daysLate: 0, confirmedBy: "o@x", confirmedAt: "2026-12-11T00:00:00.000Z" }
+  ] } as unknown as WorkProject;
+  assert.deepEqual(taskReviewRows([project, { id: "p2", title: "x", startDate: "2026-12-01" } as WorkProject], "Boom").map((r) => [r.title, r.points, r.month]), [["จัดตู้", -3, "2026-12"]]);
+});
+
+test("เดือนล่าสุดข้ามปี", () => {
+  assert.deepEqual(recentPeriods("2027-01", 3), ["2027-01", "2026-12", "2026-11"]);
+});
+
+import { autoSystemAnswers, fillEmptySystem, type AutoInput } from "../lib/staff-eval-auto.ts";
+
+const clean: AutoInput = {
+  hasShift: true, attendance: [], checklist: { submittedTopics: 100, submittedDays: 20, lateTopics: 0, missingDays: 0, lines: [] },
+  stock: { total: 0, bad: [] }, work: { total: 0, late: [] }, service: { complaints: [], praise: true }
+};
+
+test("ผลงานจากระบบ: เดือนที่สะอาดได้ช่องดีสุด ข้อที่ไม่มีงานเป็น na", () => {
+  const a = autoSystemAnswers(clean);
+  assert.deepEqual([a.att.value, a.chk.value, a.stock.value, a.work.value, a.svc.value, a.online.value, a.event.value], [0, 0, "na", "na", 0, null, null]);
+});
+
+test("ผลงานจากระบบ: นับครั้งสาย / % เช็คลิสต์ / งานช้า / ร้องเรียน ลงช่องถูก", () => {
+  const a = autoSystemAnswers({
+    hasShift: true,
+    attendance: [{ detail: "สาย 3 ธ.ค.", count: 2 }, { detail: "สาย 9 ธ.ค." }],
+    checklist: { submittedTopics: 90, submittedDays: 18, lateTopics: 4, missingDays: 2, lines: ["ขาด 2 วัน"] },
+    stock: { total: 4, bad: ["a", "b"] },
+    work: { total: 5, late: ["งาน ก"] },
+    service: { complaints: [{ severe: true, note: "x", count: 1 }], praise: false }
+  });
+  // เช็คลิสต์: (90-4) / (90 + 2×5) = 86%
+  assert.deepEqual([a.att.value, a.chk.value, a.stock.value, a.work.value, a.svc.value], [2, 3, 2, 2, 3]);
+  assert.match(a.chk.detail, /86%/);
+});
+
+test("ผลงานจากระบบ: ไม่มีกะ = ไม่เดาคะแนน", () => {
+  const a = autoSystemAnswers({ ...clean, hasShift: false });
+  assert.ok(Object.values(a).every((x) => x.value === null));
+});
+
+test("เติมเฉพาะช่องว่าง ไม่ทับที่กดไว้", () => {
+  const a = autoSystemAnswers(clean);
+  const { next, filled } = fillEmptySystem({ att: 3, chk: null } as Record<string, number | "na" | null>, a, ["att", "chk", "stock", "online"]);
+  assert.deepEqual([next.att, next.chk, next.stock, next.online, filled], [3, 0, "na", undefined, 2]);
+});
+
+test("ช่องที่ระบบเติมเองตามตัวเลขใหม่ ช่องที่คนกดทับแล้วไม่ตาม", () => {
+  const late = autoSystemAnswers({ ...clean, attendance: [{ detail: "สาย", count: 2 }] });
+  const stale = fillEmptySystem({ att: 0, chk: 2 } as Record<string, number | "na" | null>, late, ["att", "chk"], { att: 0, chk: 0 });
+  assert.deepEqual([stale.next.att, stale.next.chk, stale.marks.att], [2, 2, 2]);
+});
