@@ -93,6 +93,7 @@ export const adminSections: SiteSection[] = [
       { href: "/admin/mistakes", label: "บันทึกความผิด SOP (KPI ใหม่)", detail: "ค1 · รหัสงาน ระดับ สาขา · นับ 3 เดือน · พนักงานโต้แย้งได้ 3 วัน (ยังไม่ผูกเงินเดือน)", keywords: "ค1 ความผิด หักคะแนน โต้แย้ง kpi ใหม่ mistake" },
       { href: "/admin/teach-log", label: "สรุปการสอนเกม", detail: "สรุปการสอนเกมรายเดือน", ownerOnly: true, keywords: "สอนเกม teach" },
       { href: "/admin/kpi-v2-targets", label: "เป้าหมาย KPI รายคน", detail: "ตั้งเป้ารายเดือน", ownerOnly: true, keywords: "kpi เป้าหมาย" },
+      { href: "/admin/staff-record", label: "ผลงานรายคน (ทุกคะแนน + ที่มา)", detail: "เลือกพนักงาน 1 คน เห็นคะแนนสอบทุกครั้ง สกิล KPI ความผิด งานที่มอบหมาย ว่าได้จากไหนเท่าไร", ownerOnly: true, keywords: "ผลงาน คะแนนสอบ ประวัติ รายคน ตรวจสอบ ที่มา บูม exam score record" },
       { href: "/admin/kpi-v2", label: "คะแนน KPI รายเดือน", detail: "คะแนนรายหมวดและตำแหน่งพนักงาน", keywords: "kpi คะแนน รายเดือน" },
       { href: "/admin/peer-review", label: "ผลประเมิน 360 (KPI ใหม่)", detail: "ค2 · คะแนนทีมเวิร์กรายเดือน ใครประเมินใคร ตัวอย่างที่เขียน", keywords: "360 ทีมเวิร์ก เพื่อนประเมิน peer kpi ใหม่" },
       { href: "/admin/staff-eval", label: "แบบประเมินพนักงาน PT / FT (ร่าง)", detail: "ผลงานเดือนนี้ 100 คะแนน + สกิลติดตัวทีละข้อย่อย · บอกขั้นต่อไปที่ต้องฝึก (ไม่ผูก KPI)", keywords: "ประเมิน แบบประเมิน rubric part-time full-time พาร์ทไทม์ สกิล evaluation" },
