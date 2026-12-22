@@ -131,3 +131,8 @@ test("แตกยอดขาย: ยอดที่ไม่ระบุคน
   assert.equal(personSales({ code: null, period: "2026-12", shifts: [], rows, buckets: {} }).sold, 50);
   assert.equal(personSales({ code: "A", period: "2026-12", shifts: [{ staffCode: "A", workDate: "2026-12-02", branch: "x" }], rows, buckets: {} }).target, null);
 });
+
+test("แตกยอดขาย: กะที่ยังมาไม่ถึงไม่ขึ้นเป็นวันไม่มียอด แต่ยังนับในเป้า", () => {
+  const out = personSales({ code: "A", period: "2026-12", today: "2026-12-10", shifts: [{ staffCode: "A", workDate: "2026-12-09", branch: "b" }, { staffCode: "A", workDate: "2026-12-20", branch: "b" }], rows: [], buckets: { "b:weekday": { sales: 0, shifts: 1, target: 100 }, "b:weekend": { sales: 0, shifts: 1, target: 100 } } });
+  assert.deepEqual([out.days.map((d) => d.date), out.shifts, out.target], [["2026-12-09"], 2, 200]);
+});

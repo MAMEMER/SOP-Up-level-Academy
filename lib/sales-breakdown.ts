@@ -10,7 +10,7 @@ export type PersonSales = { target: number | null; sold: number; shifts: number;
  * เป้าของคนหนึ่ง = รวมเป้าของทุกกะที่ลงไว้ในเดือนนั้น. เป้าต่อกะ = ยอดขายเฉลี่ยต่อกะของ 8 สัปดาห์ก่อนหน้า
  * ในสาขาเดียวกันและวันแบบเดียวกัน (ธรรมดา / เสาร์อาทิตย์) × (1 + % โต). จึงไม่เท่ากันตามจำนวนกะ สาขา และวันที่ลง.
  */
-export function personSales(input: { code: string | null; period: string; shifts: Shift[]; rows: SaleRow[]; buckets: Record<string, Bucket> }): PersonSales {
+export function personSales(input: { code: string | null; period: string; shifts: Shift[]; rows: SaleRow[]; buckets: Record<string, Bucket>; today?: string }): PersonSales {
   const { code, period, buckets } = input;
   const myShiftDays = new Map<string, Shift>();
   if (code) for (const shift of input.shifts) if (shift.staffCode === code && shift.workDate.startsWith(period) && !myShiftDays.has(shift.workDate)) myShiftDays.set(shift.workDate, shift);
@@ -43,8 +43,9 @@ export function personSales(input: { code: string | null; period: string; shifts
     }
     days.set(key, day);
   }
-  // วันที่มีกะแต่ไม่มียอดเลยก็ต้องเห็น — ไม่งั้นดูไม่ออกว่าวันไหนขายไม่ได้
+  // วันที่มีกะแต่ไม่มียอดเลยก็ต้องเห็น — ไม่งั้นดูไม่ออกว่าวันไหนขายไม่ได้ (กะที่ยังมาไม่ถึงไม่นับ)
   for (const shift of myShiftDays.values()) {
+    if (input.today && shift.workDate > input.today) continue;
     const key = `${shift.workDate}:${shift.branch}`;
     if (![...days.values()].some((d) => d.date === shift.workDate)) days.set(key, { date: shift.workDate, branch: shift.branch, onShift: true, amount: 0, bills: 0, items: [] });
   }
