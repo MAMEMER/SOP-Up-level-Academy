@@ -19,6 +19,7 @@ import { fetchAssignedWorkRecords } from "../../lib/performance-service-records.
 import { assignedWorkFeedForViewer, fetchAssignedWorkFeed } from "../../lib/assigned-work-feed.ts";
 import { weeklyEventsActiveOn } from "../../lib/weekly-event-tasks.ts";
 import { DeliveryOrdersBoard } from "../../components/DeliveryOrdersBoard.tsx";
+import { needsOrderFeedRead } from "../../lib/customer-orders-server.ts";
 import { OrdersTodoCard } from "../../components/OrdersTodoCard.tsx";
 import { ParcelOrdersBoard } from "../../components/ParcelOrdersBoard.tsx";
 import { fetchShiftForStaff, syncDeliveryTasks, workBranchFor } from "../../lib/delivery-tasks-server.ts";
@@ -47,7 +48,7 @@ export default async function HomePage() {
   // syncDeliveryTasks เขียนใบงานใหม่ลง Firestore — ไม่ await ตรงนี้ ให้หน้าแสดงก่อน
   // แล้วบอร์ดส่งของ + ตัวเลขในกล่องสรุปค่อยตามมา (Suspense / promise)
   const deliveryTasksPromise: Promise<DeliveryTask[]> = handlesDelivery
-    ? Promise.all([syncDeliveryTasks().catch(() => [] as DeliveryTask[]), shiftPromise.catch(() => null)]).then(
+    ? Promise.all([syncDeliveryTasks(new Date(), needsOrderFeedRead()).catch(() => [] as DeliveryTask[]), shiftPromise.catch(() => null)]).then(
         ([deliveryAll, shiftToday]) =>
           sortDeliveryTasks(
             deliveryAll.filter((task) =>
@@ -69,7 +70,10 @@ export default async function HomePage() {
     (record) => Boolean(employeeCode && (record.employeeName === employeeCode || record.employeeName === teamRecordName(branch)))
   );
   // งานที่มอบหมายจาก 2 ส่วน: เจ้าของร้านมอบหมาย (work_assignments) + ส่งต่อจากกะปิดร้าน (work_handoffs)
-  const [rawAssignedWorkFeed, shiftToday] = await Promise.all([fetchAssignedWorkFeed(branch, workDate), shiftPromise]);
+  const [rawAssignedWorkFeed, shiftToday] = await Promise.all([
+    employeeCode ? fetchAssignedWorkFeed(branch, workDate, employeeCode) : [],
+    shiftPromise
+  ]);
   const assignedWorkFeed = assignedWorkFeedForViewer(rawAssignedWorkFeed, {
     isAdmin: false,
     employeeCode

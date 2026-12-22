@@ -1,5 +1,7 @@
 "use client";
 
+import { sharePending } from "./share-pending.ts";
+
 // Client store สำหรับ "งานสั่ง" ของร้าน — ผ่าน /api/store-tasks (Admin SDK + session)
 // เหมือน store อื่นในระบบ ไม่มีการเขียน Firestore ตรงจาก browser.
 
@@ -17,7 +19,7 @@ export type StoreTasksPayload = {
   updatedBy: string | null;
 };
 
-export async function fetchStoreTasks(branch: string, date?: string): Promise<StoreTasksPayload> {
+export const fetchStoreTasks = sharePending(async (branch: string, date?: string): Promise<StoreTasksPayload> => {
   const qs = new URLSearchParams({ branch, ...(date ? { date } : {}) }).toString();
   const res = await fetch(`/api/store-tasks?${qs}`, { cache: "no-store" });
   if (!res.ok) throw new Error(`store-tasks read failed: ${res.status}`);
@@ -29,7 +31,7 @@ export async function fetchStoreTasks(branch: string, date?: string): Promise<St
     updatedAt: data.updatedAt ?? null,
     updatedBy: data.updatedBy ?? null
   };
-}
+});
 
 async function post(body: Record<string, unknown>): Promise<Record<string, unknown>> {
   const res = await fetch("/api/store-tasks", {

@@ -55,7 +55,7 @@ function clean<T extends Record<string, unknown>>(value: T): T {
 
 /** ออเดอร์ที่ยังไม่จบทั้งหมด + ที่จบแล้วในช่วง recentDays ล่าสุด */
 export async function listParcelOrders(opts: { branch?: string; recentDays?: number } = {}): Promise<ParcelOrder[]> {
-  const snap = await col().get();
+  const snap = await (opts.branch ? col().where("branch", "==", opts.branch) : col()).get();
   const today = bangkokDate(new Date());
   const cutoff = new Date(Date.now() - (opts.recentDays ?? 30) * 86_400_000).toISOString();
   return snap.docs

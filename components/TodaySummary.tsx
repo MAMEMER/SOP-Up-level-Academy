@@ -48,7 +48,7 @@ export function TodaySummary({
   /** ออเดอร์ส่งของที่ยังไม่ส่ง — เป็น promise ได้ (server ยัง sync ใบงานอยู่ ระหว่างนั้นแสดง "…") */
   deliveryRemaining: number | Promise<number>;
 }) {
-  const { records } = useWorkflowRecords();
+  const { records } = useWorkflowRecords({ days: 0 });
   const { phases: shiftPhases, offDay } = useShiftPhases(phases, staffCode, branch, workDate);
 
   const [tasks, setTasks] = useState<{ remaining: number; total: number } | null>(null);

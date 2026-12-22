@@ -1,4 +1,5 @@
 import "server-only";
+import { shopOrders } from "./order-reads.ts";
 import { adminDb } from "./firebase-admin.ts";
 import { hasStoreHubCreds, storeHubGet, fetchEmployeeNames } from "./storehub-api.ts";
 import { calculateActuals, salesProgress, heroProductActuals, monthWeeks, passedWeeks, group4Score, type OnlinePayment, type Product, type TeamTargets, type Transaction, type StoreNumbers } from "./team-targets.ts";
@@ -56,8 +57,10 @@ async function fetchTeamTargets(month: string) {
   const db = adminDb();
   const [targetDoc, paymentsSnap, ordersSnap, catalog, tx] = await Promise.all([
     db.collection(COLLECTION).doc(month).get(),
-    db.collection("public_payments").where("status", "==", "verified").get(),
-    db.collection("shop-orders").select("status", "slipStatus", "confirmedAt", "manualPaidAt", "createdAt", "subtotal", "total", "items").get(),
+    // Any of three timestamps can determine the month, including late approvals.
+    db.collection("public_payments").where("status", "==", "verified")
+      .select("status", "manualPaidAt", "verifiedAt", "createdAt", "amount", "eventType", "source").get(),
+    shopOrders(),
     products(), transactions(start, end)
   ]);
   const known = new Set(catalog.map(p => p.id));
