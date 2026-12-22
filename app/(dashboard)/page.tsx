@@ -33,6 +33,7 @@ import { teamRecordName } from "../../lib/store-config.ts";
 // งานโปรเจกต์) แล้วต่อด้วยออเดอร์ที่ต้องส่ง. รายการรวมยาวๆ ของทั้งร้านย้ายไปอยู่หน้าของมันเอง
 // (/checklist, /tasks) เพราะซ้ำกันและดันงานของตัวเองตกจอ.
 export default async function HomePage() {
+  const startedAt = performance.now();
   const user = await requireUser();
   const workDate = formatWorkDate();
   const employeeCode = employeeCodeForEmail(user.email);
@@ -66,6 +67,11 @@ export default async function HomePage() {
   const shiftData = Promise.all([branchPromise, shiftPromise]);
   const summaryData = Promise.all([shiftData, feedPromise]);
   const dailyData = Promise.all([branchPromise, recordsPromise, feedPromise]);
+
+  // Measure page-owned reads through the last result without holding up the shell.
+  void Promise.allSettled([summaryData, dailyData, deliveryTasksPromise]).then(() => {
+    console.info(`[home-data] route=/ ms=${Math.round(performance.now() - startedAt)}`);
+  });
 
   return (
     <main className="page">
