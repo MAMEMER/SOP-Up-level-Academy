@@ -28,6 +28,8 @@ export default async function SalesBreakdownPage({ searchParams }: { searchParam
   const people = overview
     ? codes
         .map((code) => ({ code, name: names.get(code) || code, data: personSales({ code, period, today, shifts: overview.shifts, rows: overview.rows, buckets: overview.buckets, store: overview.store }) }))
+        // คนนอก roster (เจ้าของ) ขึ้นเฉพาะเมื่อมีบิลในชื่อตัวเอง
+        .filter((p) => p.data.shifts > 0 || p.data.sold > 0)
         .sort((a, b) => b.data.sold - a.data.sold)
     : [];
   const roster = overview ? shiftRoster(overview.shifts, period) : {};
