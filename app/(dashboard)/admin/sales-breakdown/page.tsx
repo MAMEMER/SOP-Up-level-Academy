@@ -6,7 +6,7 @@ import { listStaff } from "../../../../lib/staff-store.ts";
 import { formatWorkDate } from "../../../../lib/workflow-records.ts";
 import { isPeriod } from "../../../../lib/peer-review.ts";
 import { loadSalesOverview } from "../../../../lib/kpi-v2-person-server.ts";
-import { personSales } from "../../../../lib/sales-breakdown.ts";
+import { personSales, shiftRoster } from "../../../../lib/sales-breakdown.ts";
 import { SalesMethod, SalesPersonBlock, baht } from "../../../../components/SalesBreakdown.tsx";
 
 // แตกยอดขายรายคน — ใครขายอะไรไปเท่าไรวันไหน + เป้าของแต่ละคนคิดมาจากอะไร (แชมป์สั่ง 22 ธ.ค. 69). เฉพาะเจ้าของ.
@@ -30,6 +30,7 @@ export default async function SalesBreakdownPage({ searchParams }: { searchParam
         .map((code) => ({ code, name: names.get(code) || code, data: personSales({ code, period, today, shifts: overview.shifts, rows: overview.rows, buckets: overview.buckets, store: overview.store }) }))
         .sort((a, b) => b.data.sold - a.data.sold)
     : [];
+  const roster = overview ? shiftRoster(overview.shifts, period) : {};
   const unnamed = overview ? personSales({ code: null, period, shifts: [], rows: overview.rows, buckets: overview.buckets }) : null;
   const total = people.reduce((sum, p) => sum + p.data.sold, 0) + (unnamed?.sold || 0);
 
@@ -74,7 +75,7 @@ export default async function SalesBreakdownPage({ searchParams }: { searchParam
             <section className="sr-sec" id={`p-${p.code}`} key={p.code}>
               <p className="eyebrow">รายคน</p>
               <h3>{p.name}</h3>
-              <SalesPersonBlock data={p.data} />
+              <SalesPersonBlock data={p.data} split={{ period, viewer: p.code, editor: "*", names: Object.fromEntries(names), onShift: roster }} />
               <p className="sr-source">ดูต่อ <Link href={`/admin/staff-record?staff=${encodeURIComponent(p.code)}`}>ผลงานทั้งหมดของ {p.name}</Link></p>
             </section>
           ))}

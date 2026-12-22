@@ -8,7 +8,8 @@ import { fetchStaffEvals } from "../lib/staff-eval-store.ts";
 import { evalPositionFor, itemsFor, monthlyGrade, skillById, skillResult, systemItems } from "../lib/staff-eval-criteria.ts";
 import { fetchMistakes, fetchPeerReviews } from "../lib/kpi-v2-store.ts";
 import { loadPersonNumbers, loadSalesOverview } from "../lib/kpi-v2-person-server.ts";
-import { personSales } from "../lib/sales-breakdown.ts";
+import { personSales, shiftRoster } from "../lib/sales-breakdown.ts";
+import { listStaff } from "../lib/staff-store.ts";
 import { SalesMethod, SalesPersonBlock } from "./SalesBreakdown.tsx";
 import { calculateKpiV2, groupLabels, missingLabels, positionLabels } from "../lib/kpi-v2-score.ts";
 import { fetchAllWorkProjects } from "../lib/work-projects-server-store.ts";
@@ -88,12 +89,15 @@ async function KpiSection({ person, period, mistakes, self }: { person: Person; 
   );
 }
 
-async function SalesSection({ person, period, self, today }: { person: Person; period: string; self: boolean; today: string }) {
-  const overview = await loadSalesOverview(period).catch(() => null);
+async function SalesSection({ person, period, self, today, canEdit }: { person: Person; period: string; self: boolean; today: string; canEdit: boolean }) {
+  const [overview, staff] = await Promise.all([loadSalesOverview(period).catch(() => null), listStaff().catch(() => [])]);
   if (!overview) return <Unavailable />;
   return (
     <>
-      <SalesPersonBlock data={personSales({ code: person.code, period, today, shifts: overview.shifts, rows: overview.rows, buckets: overview.buckets, store: overview.store })} />
+      <SalesPersonBlock
+        data={personSales({ code: person.code, period, today, shifts: overview.shifts, rows: overview.rows, buckets: overview.buckets, store: overview.store })}
+        split={{ period, viewer: person.code, editor: canEdit ? (self ? person.code : "*") : null, names: Object.fromEntries(staff.filter((p) => p.code).map((p) => [p.code, p.displayName || p.name || p.code])), onShift: shiftRoster(overview.shifts, period) }}
+      />
       <SalesMethod growthPct={overview.growthPct} store={overview.store} />
       <Source href={self ? "/sales-progress" : `/admin/sales-breakdown?period=${period}`}>{self ? "ความคืบหน้ายอดขาย" : "ยอดขายรายคน ทุกคน"}</Source>
     </>
@@ -127,7 +131,7 @@ async function AutoSection({ person, period, self }: { person: Person; period: s
   );
 }
 
-export async function StaffRecordView({ person, period, today, mode }: { person: Person; period: string; today: string; mode: RecordMode }) {
+export async function StaffRecordView({ person, period, today, mode, canEdit = false }: { person: Person; period: string; today: string; mode: RecordMode; canEdit?: boolean }) {
   const self = mode === "self";
   const code = person.code;
   const now = Date.now();
@@ -298,7 +302,7 @@ export async function StaffRecordView({ person, period, today, mode }: { person:
         <p className="eyebrow">สร้างรายได้</p>
         <h3>ยอดขายสินค้า {monthLabel(period)}</h3>
         <Suspense key={`s-${code}-${period}`} fallback={<p className="sr-empty">กำลังดึงยอดขายจาก StoreHub ใช้เวลาสักครู่</p>}>
-          <SalesSection person={person} period={period} self={self} today={today} />
+          <SalesSection person={person} period={period} self={self} today={today} canEdit={canEdit} />
         </Suspense>
       </section>
 

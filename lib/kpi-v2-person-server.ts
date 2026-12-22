@@ -1,4 +1,6 @@
 import { isReserveStaff } from "./shift-schedule.ts";
+import { fetchSaleSplits } from "./sale-split-store.ts";
+import { applySplits } from "./sales-breakdown.ts";
 import "server-only";
 import { adminDb, hasAdminCredentials } from "./firebase-admin.ts";
 import { hasStoreHubCreds, storeHubGet } from "./storehub-api.ts";
@@ -15,7 +17,9 @@ const cache = new Map<string, { at: number; value: Promise<Awaited<ReturnType<ty
 function salesForPeriod(period: string) { const cached = cache.get(period); if (cached && Date.now() - cached.at < 60000) return cached.value; const value = queue.then(() => fetchSales(period)); queue = value.then(() => undefined, () => undefined); const entry = { at: Date.now(), value }; cache.set(period, entry); value.catch(() => { if (cache.get(period) === entry) cache.delete(period); }); return value; }
 export async function loadSalesOverview(period: string) {
   if (!isPeriod(period) || !hasAdminCredentials() || !hasStoreHubCreds()) throw new Error("sales_unavailable");
-  const [rows, snapshot, growthPct, teamDoc] = await Promise.all([salesForPeriod(period), adminDb().collection("schedule_shifts").get(), getGrowthPct(period), adminDb().collection("sop_team_targets").doc(period).get().catch(() => undefined)]);
+  const [rawRows, snapshot, growthPct, teamDoc, splits] = await Promise.all([salesForPeriod(period), adminDb().collection("schedule_shifts").get(), getGrowthPct(period), adminDb().collection("sop_team_targets").doc(period).get().catch(() => undefined), fetchSaleSplits(period).catch(() => new Map<string, string[]>())]);
+  // บิลที่เจ้าของบิลกดแบ่งยอดให้คนในกะ — แบ่งก่อนรวมยอดรายคน
+  const rows = applySplits(rawRows, splits);
   // เป้าร้านของเดือน (หน้าเป้าทีมและกองทุน) — มีค่า = เป้ารายคนแตกจากเป้านี้ตามจำนวนกะ
   const storeTarget = Number(teamDoc?.data()?.revenueTarget) || undefined;
   const shifts: Shift[] = snapshot.docs.map(doc => doc.data()).filter(d => d.assignment && isWorkingAssignment(d.assignment as ShiftAssignment) && d.staffCode && !isReserveStaff(d.staffCode) && d.workDate && d.branch).map(d => ({ staffCode: String(d.staffCode), workDate: String(d.workDate), branch: String(d.branch) }));

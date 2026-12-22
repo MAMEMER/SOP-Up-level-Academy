@@ -149,3 +149,25 @@ test("เป้ายอดแตกจากเป้าร้าน: หาร
   assert.equal(salesTargets(shifts, [], "2026-12", 10).store, undefined);
   assert.equal(personSales({ code: "A", period: "2026-12", shifts, rows: [], buckets: out.buckets, store: out.store }).target, 90000);
 });
+
+import { applySplits, shiftRoster, validateSplit } from "../lib/sales-breakdown.ts";
+test("แบ่งยอดบิล: แบ่งเท่ากันทุกคนที่เลือก ยอดร้านรวมไม่เปลี่ยน บิลอื่นไม่โดน", () => {
+  const rows = [
+    { staffCode: "A", branch: "b", workDate: "2026-12-01", amount: 900, storeRevenue: 1000, openPrice: 0, refId: "r1", time: "14:00", items: [{ name: "กล่อง", quantity: 1, amount: 900 }] },
+    { staffCode: "A", branch: "b", workDate: "2026-12-01", amount: 100, storeRevenue: 100, refId: "r2", items: [] }
+  ];
+  const out = applySplits(rows, new Map([["r1", ["A", "B", "C"]], ["r2", ["B"]]]));
+  assert.deepEqual(out.map((r) => [r.staffCode, r.amount, r.storeRevenue]), [["A", 300, 1000], ["B", 300, 0], ["C", 300, 0], ["A", 100, 100]]);
+  const b = personSales({ code: "B", period: "2026-12", shifts: [{ staffCode: "B", workDate: "2026-12-01", branch: "b" }], rows: out, buckets: {} });
+  assert.deepEqual([b.sold, b.days[0].billList[0].full, b.days[0].billList[0].owner, b.days[0].billList[0].members], [300, 900, "A", ["A", "B", "C"]]);
+});
+test("แบ่งยอดบิล: เฉพาะเจ้าของบิล (หรือแอดมิน) และเฉพาะคนที่เข้ากะวันนั้น", () => {
+  const base = { owner: "A", onShift: ["A", "B"] };
+  assert.deepEqual(validateSplit({ ...base, actor: "A", isAdmin: false, members: ["A", "B"] }), { ok: true, members: ["A", "B"] });
+  assert.deepEqual(validateSplit({ ...base, actor: "A", isAdmin: false, members: [] }), { ok: true, members: [] });
+  assert.equal(validateSplit({ ...base, actor: "B", isAdmin: false, members: ["A", "B"] }).ok, false);
+  assert.equal(validateSplit({ ...base, actor: "B", isAdmin: true, members: ["B"] }).ok, true);
+  assert.equal(validateSplit({ ...base, actor: "A", isAdmin: false, members: ["A", "Z"] }).ok, false);
+  assert.equal(validateSplit({ owner: undefined, actor: "A", isAdmin: true, members: ["A"], onShift: ["A"] }).ok, false);
+  assert.deepEqual(shiftRoster([{ staffCode: "A", workDate: "2026-12-01", branch: "b" }, { staffCode: "B", workDate: "2026-12-01", branch: "b" }, { staffCode: "C", workDate: "2026-11-30", branch: "b" }], "2026-12"), { "2026-12-01:b": ["A", "B"] });
+});

@@ -2,7 +2,7 @@ export type SaleProduct = { id?: string; category?: string; name?: string };
 export type SaleTransaction = { refId?: string; employeeId?: string; storeId?: string; transactionTime?: string; transactionType?: string; isCancelled?: boolean; status?: string; total?: number; items?: { productId?: string; total?: number; quantity?: number }[] };
 /** สินค้าที่นับเข้ายอดขายของบิลนั้น (ไม่รวมพรี ค่ากิจกรรม ค่าสมัครสมาชิก ราคาเปิด) — ใช้แตกยอดว่าใครขายอะไร */
 export type SaleItem = { name: string; quantity: number; amount: number };
-export type SaleRow = { staffCode?: string; branch: string; workDate: string; amount: number; storeRevenue?: number; openPrice?: number; items?: SaleItem[] };
+export type SaleRow = { staffCode?: string; branch: string; workDate: string; amount: number; storeRevenue?: number; openPrice?: number; items?: SaleItem[]; /** เลขบิล StoreHub + เวลาขาย (HH:MM ไทย) */ refId?: string; time?: string; /** บิลนี้ถูกแบ่งยอด: เจ้าของบิล คนที่ได้ส่วนแบ่ง และยอดเต็มก่อนแบ่ง */ split?: { owner: string; members: string[]; full: number } };
 export function classifySaleProduct(product: SaleProduct): "preorder" | "event" | "membership" | "open_price" | "product" {
   const name = product.name || "", category = (product.category || "").trim().toLowerCase();
   if (category === "pre order" || /pre ?-?order|พรี/i.test(name)) return "preorder";
@@ -34,7 +34,7 @@ export function saleRows(transactions: SaleTransaction[], products: SaleProduct[
       if (kind === "preorder") preorder += amount;
       if (kind === "open_price") openPrice += amount;
     }
-    rows.push({ staffCode: cashiers[String(t.employeeId || "")], branch: stores[t.storeId!], workDate: new Date(at + 7 * 3600000).toISOString().slice(0, 10), amount: Math.max(0, t.total! - excluded), storeRevenue: Math.max(0, t.total! - preorder), openPrice, items: counted });
+    rows.push({ staffCode: cashiers[String(t.employeeId || "")], branch: stores[t.storeId!], workDate: new Date(at + 7 * 3600000).toISOString().slice(0, 10), amount: Math.max(0, t.total! - excluded), storeRevenue: Math.max(0, t.total! - preorder), openPrice, items: counted, refId: t.refId, time: new Date(at + 7 * 3600000).toISOString().slice(11, 16) });
   }
   return rows;
 }

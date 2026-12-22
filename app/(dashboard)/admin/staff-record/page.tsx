@@ -72,7 +72,7 @@ export default async function StaffRecordPage({ searchParams }: PageProps) {
       </section>
       {picker}
 
-      <StaffRecordView person={person} period={period} today={today} mode="owner" />
+      <StaffRecordView person={person} period={period} today={today} mode="owner" canEdit />
     </main>
   );
 }
