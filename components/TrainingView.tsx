@@ -1193,7 +1193,7 @@ export function TrainingView({ branch }: { branch: string }) {
             </section>
 
             <section>
-              <h4>5. จุดอ่อนจากผลประเมินสกิลล่าสุด (รอบ ธ.ค. 69) เน้นฝึกจุดนี้ก่อน</h4>
+              <h4>5. สคริปการสื่อสารลูกค้า</h4>
               <div className="wi-step-list">
                 <div className="wi-step-section">
                   <strong>ข้อมูลสินค้าถูกต้อง (คะแนนเฉลี่ยทีมต่ำสุดในหมวดการขาย)</strong>
