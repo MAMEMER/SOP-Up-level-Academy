@@ -2,8 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminBucket, adminDb, adminStorageBucket } from "./firebase-admin.ts";
-import { onePerStaffDay } from "./planner-kpi.ts";
-import { restListCollection } from "./firestore-rest.ts";
+import { fetchPlannerRows, onePerStaffDay } from "./planner-kpi.ts";
 import { allBranchKeys } from "./store-config.ts";
 import {
   PARCEL_COLLECTION,
@@ -471,19 +470,13 @@ export function problemAlertText(order: ParcelOrder, problem: ParcelProblem): st
 
 // ── KPI: ใครเข้ากะสาขาไหนจริงวันไหน ───────────────────────────────────────────
 
-type ShiftDoc = { branch?: string; workDate?: string; staffCode?: string; assignment?: string; updatedAt?: string };
-type ActualDoc = { workDate?: string; staffCode?: string; clockIn?: string; swappedTo?: string };
-
 /**
  * key `${staffCode}:${workDate}:${branch}` = มีกะทำงาน (s1/s2) ที่สาขานั้น และตอกบัตรเข้าวันนั้น.
  * อ่านไม่ได้ → เซ็ตว่าง = ไม่หัก (ปลอดภัยกว่าหักผิด).
  */
-export async function fetchWorkedAtBranch(): Promise<Set<string>> {
+export async function fetchWorkedAtBranch(rows = fetchPlannerRows()): Promise<Set<string>> {
   try {
-    const [shifts, actuals] = await Promise.all([
-      restListCollection<ShiftDoc>("schedule_shifts"),
-      restListCollection<ActualDoc>("schedule_actual")
-    ]);
+    const [shifts, actuals] = await rows;
     const clockedIn = new Set<string>();
     const swapped = new Set<string>();
     for (const actual of actuals) {

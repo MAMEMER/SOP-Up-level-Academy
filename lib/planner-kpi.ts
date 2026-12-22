@@ -58,17 +58,23 @@ function addHoursIso(startIso: string, hours: number): string {
   return new Date(Date.parse(startIso) + hours * 3600 * 1000).toISOString();
 }
 
+// Keep the raw cross-branch rows intact. Attendance and parcel scoring
+// intentionally resolve actuals differently.
+export function fetchPlannerRows() {
+  return Promise.all([
+    restListCollection<ShiftDoc>("schedule_shifts"),
+    restListCollection<ActualDoc>("schedule_actual")
+  ]);
+}
+
 /**
  * KPI เป็นของ "คน" ไม่ใช่ของสาขา — คนที่ไปเข้ากะเสนาเฟสต์ต้องถูกนับเหมือนเข้ากะบางแค.
  * จึงอ่านทุกสาขารวมกัน แล้วยุบให้เหลือ 1 กะต่อคนต่อวัน (ข้อมูลเก่าที่ถูกบันทึกซ้ำสองสาขา
  * เชื่อช่องที่แก้ล่าสุด) และตอกบัตรเอาเวลาเข้าที่เช้าสุดของวันนั้น.
  * `_branch` คงไว้ให้ผู้เรียกเดิมไม่ต้องแก้ — ไม่ได้ใช้กรองแล้ว.
  */
-export async function fetchAttendanceSource(_branch?: string): Promise<AttendanceSource> {
-  const [allShifts, allActuals] = await Promise.all([
-    restListCollection<ShiftDoc>("schedule_shifts"),
-    restListCollection<ActualDoc>("schedule_actual")
-  ]);
+export async function fetchAttendanceSource(_branch?: string, rows = fetchPlannerRows()): Promise<AttendanceSource> {
+  const [allShifts, allActuals] = await rows;
   const shifts = onePerStaffDay(allShifts);
   const actuals = mergeActuals(allActuals);
 
