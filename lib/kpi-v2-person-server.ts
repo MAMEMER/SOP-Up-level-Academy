@@ -1,5 +1,6 @@
 import { isReserveStaff } from "./shift-schedule.ts";
 import { fetchSaleSplits } from "./sale-split-store.ts";
+import { listStaff } from "./staff-store.ts";
 import { applySplits } from "./sales-breakdown.ts";
 import "server-only";
 import { adminDb, hasAdminCredentials } from "./firebase-admin.ts";
@@ -17,12 +18,14 @@ const cache = new Map<string, { at: number; value: Promise<Awaited<ReturnType<ty
 function salesForPeriod(period: string) { const cached = cache.get(period); if (cached && Date.now() - cached.at < 60000) return cached.value; const value = queue.then(() => fetchSales(period)); queue = value.then(() => undefined, () => undefined); const entry = { at: Date.now(), value }; cache.set(period, entry); value.catch(() => { if (cache.get(period) === entry) cache.delete(period); }); return value; }
 export async function loadSalesOverview(period: string) {
   if (!isPeriod(period) || !hasAdminCredentials() || !hasStoreHubCreds()) throw new Error("sales_unavailable");
-  const [rawRows, snapshot, growthPct, teamDoc, splits] = await Promise.all([salesForPeriod(period), adminDb().collection("schedule_shifts").get(), getGrowthPct(period), adminDb().collection("sop_team_targets").doc(period).get().catch(() => undefined), fetchSaleSplits(period).catch(() => new Map<string, string[]>())]);
+  const [rawRows, snapshot, growthPct, teamDoc, splits, staffList] = await Promise.all([salesForPeriod(period), adminDb().collection("schedule_shifts").get(), getGrowthPct(period), adminDb().collection("sop_team_targets").doc(period).get().catch(() => undefined), fetchSaleSplits(period).catch(() => new Map<string, string[]>()), listStaff().catch(() => [])]);
+  // เป้ายอดขายเป็นของพนักงานใน roster KPI เท่านั้น — เจ้าของที่ลงกะช่วยหน้าร้าน (เนม / แชมป์) ไม่นับกะ ไม่ได้ส่วนแบ่งเป้า (แชมป์สั่ง 22 ธ.ค. 69)
+  const roster = new Set(staffList.filter(p => p.active && p.onRoster && p.code).map(p => p.code));
   // บิลที่เจ้าของบิลกดแบ่งยอดให้คนในกะ — แบ่งก่อนรวมยอดรายคน
   const rows = applySplits(rawRows, splits);
   // เป้าร้านของเดือน (หน้าเป้าทีมและกองทุน) — มีค่า = เป้ารายคนแตกจากเป้านี้ตามจำนวนกะ
   const storeTarget = Number(teamDoc?.data()?.revenueTarget) || undefined;
-  const shifts: Shift[] = snapshot.docs.map(doc => doc.data()).filter(d => d.assignment && isWorkingAssignment(d.assignment as ShiftAssignment) && d.staffCode && !isReserveStaff(d.staffCode) && d.workDate && d.branch).map(d => ({ staffCode: String(d.staffCode), workDate: String(d.workDate), branch: String(d.branch) }));
+  const shifts: Shift[] = snapshot.docs.map(doc => doc.data()).filter(d => d.assignment && isWorkingAssignment(d.assignment as ShiftAssignment) && d.staffCode && !isReserveStaff(d.staffCode) && (!roster.size || roster.has(String(d.staffCode))) && d.workDate && d.branch).map(d => ({ staffCode: String(d.staffCode), workDate: String(d.workDate), branch: String(d.branch) }));
   const result = salesTargets(shifts, rows, period, growthPct, storeTarget);
   const sales: Record<string, number> = {}; let unnamed = 0, openPrice = 0, storeRevenue = 0;
   for (const row of rows) if (row.workDate.startsWith(period)) { openPrice += row.openPrice || 0; storeRevenue += row.storeRevenue || 0; if (row.staffCode) sales[row.staffCode] = (sales[row.staffCode] || 0) + row.amount; else unnamed += row.amount; }
