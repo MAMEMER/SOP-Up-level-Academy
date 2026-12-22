@@ -414,8 +414,9 @@ async function PeopleBoard({ period, today, people, sort, base }: { period: stri
   const warned = rows.filter((row) => row.k?.band === "เตือน");
   const noData = rows.filter((row) => row.p.onRoster && (!row.k || row.k.total === null));
   const groupsOf = [
-    { title: "Full time", list: ranked.filter((row) => row.p.fullTime) },
-    { title: "Part time", list: ranked.filter((row) => !row.p.fullTime) }
+    { title: "Full time", list: ranked.filter((row) => row.p.onRoster && row.p.fullTime) },
+    { title: "Part time", list: ranked.filter((row) => row.p.onRoster && !row.p.fullTime) },
+    { title: "ลงกะช่วยงาน ไม่คิด KPI", list: ranked.filter((row) => !row.p.onRoster) }
   ].filter((g) => g.list.length);
 
   if (!people.length) return <p className="sr-empty">ไม่มีพนักงานในสาขานี้</p>;
