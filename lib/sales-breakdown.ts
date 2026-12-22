@@ -4,13 +4,14 @@ import { bucketKey, type SaleRow, type Shift } from "./kpi-v2-sales.ts";
 export type Bucket = { sales: number; shifts: number; target: number };
 export type TargetLine = { key: string; branch: string; weekend: boolean; shifts: number; perShift: number | null; subtotal: number | null; historyShifts: number; historySales: number };
 export type DayLine = { date: string; branch: string; onShift: boolean; amount: number; bills: number; items: { name: string; quantity: number; amount: number }[] };
-export type PersonSales = { target: number | null; sold: number; shifts: number; targetLines: TargetLine[]; days: DayLine[] };
+export type StoreSplit = { target: number; shifts: number; perShift: number };
+export type PersonSales = { target: number | null; sold: number; shifts: number; targetLines: TargetLine[]; days: DayLine[]; store?: StoreSplit };
 
 /**
  * เป้าของคนหนึ่ง = รวมเป้าของทุกกะที่ลงไว้ในเดือนนั้น. เป้าต่อกะ = ยอดขายเฉลี่ยต่อกะของ 8 สัปดาห์ก่อนหน้า
  * ในสาขาเดียวกันและวันแบบเดียวกัน (ธรรมดา / เสาร์อาทิตย์) × (1 + % โต). จึงไม่เท่ากันตามจำนวนกะ สาขา และวันที่ลง.
  */
-export function personSales(input: { code: string | null; period: string; shifts: Shift[]; rows: SaleRow[]; buckets: Record<string, Bucket>; today?: string }): PersonSales {
+export function personSales(input: { code: string | null; period: string; shifts: Shift[]; rows: SaleRow[]; buckets: Record<string, Bucket>; today?: string; store?: StoreSplit }): PersonSales {
   const { code, period, buckets } = input;
   const myShiftDays = new Map<string, Shift>();
   if (code) for (const shift of input.shifts) if (shift.staffCode === code && shift.workDate.startsWith(period) && !myShiftDays.has(shift.workDate)) myShiftDays.set(shift.workDate, shift);
@@ -25,7 +26,7 @@ export function personSales(input: { code: string | null; period: string; shifts
     lines.set(key, line);
   }
   const targetLines = [...lines.values()].sort((a, b) => a.key.localeCompare(b.key));
-  const target = targetLines.length && targetLines.every((l) => l.subtotal !== null) ? targetLines.reduce((sum, l) => sum + l.subtotal!, 0) : null;
+  const target = input.store && code ? input.store.perShift * myShiftDays.size : targetLines.length && targetLines.every((l) => l.subtotal !== null) ? targetLines.reduce((sum, l) => sum + l.subtotal!, 0) : null;
 
   const days = new Map<string, DayLine>();
   for (const row of input.rows) {
@@ -51,5 +52,5 @@ export function personSales(input: { code: string | null; period: string; shifts
   }
   const dayList = [...days.values()].sort((a, b) => b.date.localeCompare(a.date) || a.branch.localeCompare(b.branch));
   for (const day of dayList) day.items.sort((a, b) => b.amount - a.amount);
-  return { target, sold: dayList.reduce((sum, d) => sum + d.amount, 0), shifts: myShiftDays.size, targetLines, days: dayList };
+  return { target, sold: dayList.reduce((sum, d) => sum + d.amount, 0), shifts: myShiftDays.size, targetLines: input.store ? [] : targetLines, days: dayList, store: input.store };
 }
