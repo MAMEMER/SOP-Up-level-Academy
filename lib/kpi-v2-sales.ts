@@ -40,7 +40,12 @@ export function saleRows(transactions: SaleTransaction[], products: SaleProduct[
 }
 export type Shift = { staffCode: string; workDate: string; branch: string };
 export function bucketKey(branch: string, date: string): string { const day = new Date(`${date}T00:00:00Z`).getUTCDay(); return `${branch}:${day === 0 || day === 6 ? "weekend" : "weekday"}`; }
-export function salesTargets(shifts: Shift[], sales: SaleRow[], period: string, growthPct: number) {
+/**
+ * เป้ายอดขายรายคน. ตั้งเป้าร้านของเดือนไว้ (storeTarget) = แตกจากเป้าร้าน: เป้าร้าน ÷ จำนวนกะทั้งร้านของเดือนนั้น
+ * ได้เป้าต่อกะเท่ากันทุกกะ แล้วคูณจำนวนกะของแต่ละคน — กะเยอะเป้าเยอะ รวมทุกคนเท่าเป้าร้านพอดี (แชมป์สั่ง 22 ธ.ค. 69).
+ * เดือนที่ยังไม่ได้ตั้งเป้าร้าน = วิธีเดิม: ค่าเฉลี่ยต่อกะ 8 สัปดาห์ก่อนหน้า แยกสาขา + วันธรรมดา/เสาร์อาทิตย์ + % โต.
+ */
+export function salesTargets(shifts: Shift[], sales: SaleRow[], period: string, growthPct: number, storeTarget?: number) {
   const start = `${period}-01`;
   const startMs = Date.parse(`${start}T00:00:00Z`);
   const historyStart = new Date(startMs - 56 * 86400000).toISOString().slice(0, 10);
@@ -55,5 +60,13 @@ export function salesTargets(shifts: Shift[], sales: SaleRow[], period: string, 
   for (const bucket of Object.values(buckets)) bucket.target = bucket.sales / bucket.shifts * (1 + growthPct / 100);
   const people: Record<string, { shifts: number; target?: number }> = {};
   for (const shift of unique.values()) if (shift.workDate >= start) { const person = people[shift.staffCode] ||= { shifts: 0, target: 0 }; person.shifts++; const bucket = buckets[bucketKey(shift.branch, shift.workDate)]; if (!bucket || person.target === undefined) person.target = undefined; else person.target += bucket.target; }
-  return { buckets, people };
+  const monthShifts = [...unique.values()].filter(s => s.workDate >= start);
+  if (typeof storeTarget === "number" && Number.isFinite(storeTarget) && storeTarget > 0 && monthShifts.length) {
+    const perShift = storeTarget / monthShifts.length;
+    for (const shift of monthShifts) { const key = bucketKey(shift.branch, shift.workDate); (buckets[key] ||= { sales: 0, shifts: 0, target: 0 }).target = perShift; }
+    for (const bucket of Object.values(buckets)) bucket.target = perShift;
+    for (const person of Object.values(people)) person.target = perShift * person.shifts;
+    return { buckets, people, store: { target: storeTarget, shifts: monthShifts.length, perShift } };
+  }
+  return { buckets, people, store: undefined as { target: number; shifts: number; perShift: number } | undefined };
 }

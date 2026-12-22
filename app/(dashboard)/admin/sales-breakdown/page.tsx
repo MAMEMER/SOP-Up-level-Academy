@@ -27,7 +27,7 @@ export default async function SalesBreakdownPage({ searchParams }: { searchParam
   const codes = overview ? [...new Set([...Object.keys(overview.people), ...Object.keys(overview.sales)])] : [];
   const people = overview
     ? codes
-        .map((code) => ({ code, name: names.get(code) || code, data: personSales({ code, period, today, shifts: overview.shifts, rows: overview.rows, buckets: overview.buckets }) }))
+        .map((code) => ({ code, name: names.get(code) || code, data: personSales({ code, period, today, shifts: overview.shifts, rows: overview.rows, buckets: overview.buckets, store: overview.store }) }))
         .sort((a, b) => b.data.sold - a.data.sold)
     : [];
   const unnamed = overview ? personSales({ code: null, period, shifts: [], rows: overview.rows, buckets: overview.buckets }) : null;
@@ -53,7 +53,7 @@ export default async function SalesBreakdownPage({ searchParams }: { searchParam
           <section className="sr-sec" id="all">
             <p className="eyebrow">ภาพรวม</p>
             <h3>ยอดรวม {baht(total)} บาท</h3>
-            <SalesMethod growthPct={overview.growthPct} />
+            <SalesMethod growthPct={overview.growthPct} store={overview.store} />
             <ul className="sr-rows">
               {people.map((p) => (
                 <li key={p.code}>

@@ -93,8 +93,8 @@ async function SalesSection({ person, period, self, today }: { person: Person; p
   if (!overview) return <Unavailable />;
   return (
     <>
-      <SalesPersonBlock data={personSales({ code: person.code, period, today, shifts: overview.shifts, rows: overview.rows, buckets: overview.buckets })} />
-      <SalesMethod growthPct={overview.growthPct} />
+      <SalesPersonBlock data={personSales({ code: person.code, period, today, shifts: overview.shifts, rows: overview.rows, buckets: overview.buckets, store: overview.store })} />
+      <SalesMethod growthPct={overview.growthPct} store={overview.store} />
       <Source href={self ? "/sales-progress" : `/admin/sales-breakdown?period=${period}`}>{self ? "ความคืบหน้ายอดขาย" : "ยอดขายรายคน ทุกคน"}</Source>
     </>
   );

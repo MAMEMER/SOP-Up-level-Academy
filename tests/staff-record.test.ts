@@ -136,3 +136,16 @@ test("แตกยอดขาย: กะที่ยังมาไม่ถึ
   const out = personSales({ code: "A", period: "2026-12", today: "2026-12-10", shifts: [{ staffCode: "A", workDate: "2026-12-09", branch: "b" }, { staffCode: "A", workDate: "2026-12-20", branch: "b" }], rows: [], buckets: { "b:weekday": { sales: 0, shifts: 1, target: 100 }, "b:weekend": { sales: 0, shifts: 1, target: 100 } } });
   assert.deepEqual([out.days.map((d) => d.date), out.shifts, out.target], [["2026-12-09"], 2, 200]);
 });
+
+import { salesTargets } from "../lib/kpi-v2-sales.ts";
+test("เป้ายอดแตกจากเป้าร้าน: หารจำนวนกะทั้งร้าน กะเยอะเป้าเยอะ รวมเท่าเป้าร้าน", () => {
+  const shifts = [
+    { staffCode: "A", workDate: "2026-12-01", branch: "bangkae" }, { staffCode: "A", workDate: "2026-12-05", branch: "senafest" }, { staffCode: "A", workDate: "2026-12-06", branch: "senafest" },
+    { staffCode: "B", workDate: "2026-12-01", branch: "senafest" }, { staffCode: "B", workDate: "2026-11-20", branch: "senafest" }
+  ];
+  const out = salesTargets(shifts, [], "2026-12", 10, 120000);
+  assert.deepEqual([out.people.A.target, out.people.B.target, out.store?.shifts, out.store?.perShift], [90000, 30000, 4, 30000]);
+  assert.equal(out.buckets["bangkae:weekday"].target, 30000);
+  assert.equal(salesTargets(shifts, [], "2026-12", 10).store, undefined);
+  assert.equal(personSales({ code: "A", period: "2026-12", shifts, rows: [], buckets: out.buckets, store: out.store }).target, 90000);
+});
