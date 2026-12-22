@@ -1,3 +1,4 @@
+import { invalidateWorkProjectsCache } from "../../../lib/work-projects-server-store.ts";
 import { NextResponse } from "next/server";
 import { actor, badRequest, canWriteNow, db, forbidden, isAdmin, readOnly } from "../../../lib/api-firestore.ts";
 import { hasAdminCredentials } from "../../../lib/firebase-admin.ts";
@@ -111,6 +112,7 @@ async function refreshWorkdays(projects: WorkProject[]): Promise<WorkProject[]> 
         const endDate = dates[dates.length - 1] || project.endDate;
         if (endDate === project.endDate && dates.join() === (project.workDayDates || []).join()) return project;
         await db().collection(WORK_PROJECTS_COLLECTION).doc(project.id).update({ endDate, workDayDates: dates });
+        invalidateWorkProjectsCache();
         return { ...project, endDate, workDayDates: dates };
       } catch {
         return project;
@@ -679,5 +681,7 @@ export async function POST(request: Request) {
     }
   } catch (error) {
     return NextResponse.json({ error: "write_failed", detail: String(error) }, { status: 500 });
+  } finally {
+    invalidateWorkProjectsCache();
   }
 }

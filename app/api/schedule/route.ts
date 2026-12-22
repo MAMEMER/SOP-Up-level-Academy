@@ -1,3 +1,4 @@
+import { invalidatePlannerCache } from "../../../lib/planner-kpi.ts";
 import { isReserveStaff } from "../../../lib/shift-schedule.ts";
 import { NextResponse } from "next/server";
 import { actor, badRequest, canWriteNow, db, forbidden, isAdmin, readOnly } from "../../../lib/api-firestore.ts";
@@ -289,5 +290,7 @@ export async function POST(request: Request) {
     }
   } catch (error) {
     return NextResponse.json({ error: "write_failed", detail: String(error) }, { status: 500 });
+  } finally {
+    invalidatePlannerCache();
   }
 }

@@ -1,7 +1,7 @@
 import { kpiV2Visible } from "../../lib/launch-gate.ts";
 import { SalesProgress } from "../../components/SalesProgress.tsx";
 import Link from "next/link";
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { AssignedDailyList } from "../../components/AssignedDailyList.tsx";
 import { SupplyNeedsBanner } from "../../components/SupplyNeedsBanner.tsx";
 import { StaffDocsBanner } from "../../components/StaffDocsBanner.tsx";
@@ -15,10 +15,11 @@ import { MyShiftToday } from "../../components/MyShiftToday.tsx";
 import { cardStoreWorkflow } from "../../lib/card-store-workflow.ts";
 import { requireUser } from "../../lib/auth.ts";
 import { employeeCodeForEmail } from "../../lib/employee-directory.ts";
-import { assignedWorkRecordsForDate } from "../../lib/performance-service-records.ts";
+import { fetchAssignedWorkRecords } from "../../lib/performance-service-records.ts";
 import { assignedWorkFeedForViewer, fetchAssignedWorkFeed } from "../../lib/assigned-work-feed.ts";
 import { weeklyEventsActiveOn } from "../../lib/weekly-event-tasks.ts";
 import { DeliveryOrdersBoard } from "../../components/DeliveryOrdersBoard.tsx";
+import { needsOrderFeedRead } from "../../lib/customer-orders-server.ts";
 import { OrdersTodoCard } from "../../components/OrdersTodoCard.tsx";
 import { ParcelOrdersBoard } from "../../components/ParcelOrdersBoard.tsx";
 import { fetchShiftForStaff, syncDeliveryTasks, workBranchFor } from "../../lib/delivery-tasks-server.ts";
@@ -26,65 +27,51 @@ import { DELIVERY_BRANCH, deliveryTaskState, deliveryTaskVisibleTo, sortDelivery
 import { TodaySummary } from "../../components/TodaySummary.tsx";
 import { formatWorkDate } from "../../lib/workflow-records.ts";
 import { resolveEmployeeByEmail } from "../../lib/employee-directory.ts";
-import { fetchPerformanceDailyStore } from "../../lib/performance-daily-store.ts";
 import { teamRecordName } from "../../lib/store-config.ts";
 
 // หน้าแรก = "งานที่มอบหมายให้ฉัน" เป็นหลัก แยกเป็น 3 ประเภทให้ชัด (รายวัน · งานประจำ/เป็นรอบ ·
 // งานโปรเจกต์) แล้วต่อด้วยออเดอร์ที่ต้องส่ง. รายการรวมยาวๆ ของทั้งร้านย้ายไปอยู่หน้าของมันเอง
 // (/checklist, /tasks) เพราะซ้ำกันและดันงานของตัวเองตกจอ.
 export default async function HomePage() {
+  const startedAt = performance.now();
   const user = await requireUser();
   const workDate = formatWorkDate();
   const employeeCode = employeeCodeForEmail(user.email);
   const staffCode = resolveEmployeeByEmail(user.email);
-  // สองอย่างนี้ไม่พึ่งกัน — ยิงพร้อมกัน
-  const [dailyStore, branch] = await Promise.all([fetchPerformanceDailyStore(), workBranchFor(staffCode, workDate)]);
-
-  // งานส่งของ: ออเดอร์ที่จ่ายเงินแล้วบนเว็บกิลด์ เด้งเข้ากะที่รับผิดชอบเอง
-  // (ก่อน 15:00 = กะปัจจุบัน · ตั้งแต่ 15:00 = กะปัจจุบัน + กะถัดไป)
-  // ออเดอร์ออนไลน์เป็นงานของสาขาส่งของสาขาเดียว (DELIVERY_BRANCH) — คนที่เข้ากะสาขาอื่นวันนี้ไม่เห็นบอร์ดนี้
-  const handlesDelivery = branch === DELIVERY_BRANCH;
-  const shiftPromise = staffCode ? fetchShiftForStaff(branch, workDate, staffCode) : Promise.resolve(null);
-  // syncDeliveryTasks เขียนใบงานใหม่ลง Firestore — ไม่ await ตรงนี้ ให้หน้าแสดงก่อน
-  // แล้วบอร์ดส่งของ + ตัวเลขในกล่องสรุปค่อยตามมา (Suspense / promise)
-  const deliveryTasksPromise: Promise<DeliveryTask[]> = handlesDelivery
-    ? Promise.all([syncDeliveryTasks().catch(() => [] as DeliveryTask[]), shiftPromise.catch(() => null)]).then(
-        ([deliveryAll, shiftToday]) =>
-          sortDeliveryTasks(
-            deliveryAll.filter((task) =>
-              deliveryTaskVisibleTo(task, {
-                isAdmin: user.role === "admin",
-                staffCode: staffCode ?? null,
-                shiftToday,
-                today: workDate
-              })
-            ),
-            workDate
-          )
-      )
-    : Promise.resolve([]);
-
-  // หน้าแรกเป็นของ "คนที่เข้าระบบอยู่" เท่านั้น — แอดมินก็เห็นแค่งานของตัวเอง
-  // (ภาพรวมทั้งร้านอยู่ที่ /admin/ops) ไม่งั้นงานของตัวเองจมอยู่ในลิสต์ของทุกคน
-  const assignedWorkRecords = assignedWorkRecordsForDate(dailyStore.assignedWorkRecords, workDate).filter(
-    (record) => Boolean(employeeCode && (record.employeeName === employeeCode || record.employeeName === teamRecordName(branch)))
-  );
-  // งานที่มอบหมายจาก 2 ส่วน: เจ้าของร้านมอบหมาย (work_assignments) + ส่งต่อจากกะปิดร้าน (work_handoffs)
-  const [rawAssignedWorkFeed, shiftToday] = await Promise.all([fetchAssignedWorkFeed(branch, workDate), shiftPromise]);
-  const assignedWorkFeed = assignedWorkFeedForViewer(rawAssignedWorkFeed, {
-    isAdmin: false,
-    employeeCode
+  // Start independent reads now. Only branch-specific queries wait for the roster.
+  const branchPromise = workBranchFor(staffCode, workDate);
+  const recordsPromise = fetchAssignedWorkRecords(workDate);
+  const shiftPromise = branchPromise.then((branch) => staffCode ? fetchShiftForStaff(branch, workDate, staffCode) : null);
+  const feedPromise = branchPromise.then(async (branch) => {
+    const items = employeeCode ? await fetchAssignedWorkFeed(branch, workDate, employeeCode) : [];
+    return assignedWorkFeedForViewer(items, { isAdmin: false, employeeCode });
   });
 
-  // งานกิจกรรมประจำสัปดาห์ (Lorcana, Pokemon, Rift Bound ฯลฯ) ที่ "ถึงกำหนดวันนี้" ตาม activeDays
-  // = งานของทีมบางแค ขึ้นเป็นการ์ดแรกในหัวข้อ "งานที่มอบหมาย" อัตโนมัติทุกวันจัดกิจกรรม
-  // (ชุด activeDays เดียวกับที่ปฏิทินกิจกรรม /admin/calendar ใช้ → เชื่อมกันเสมอ)
-  const weeklyEventIds = branch === "bangkae" ? weeklyEventsActiveOn(workDate).map((event) => event.id) : [];
+  // Sync can create delivery tasks, so only run it for the delivery branch.
+  const deliveryTasksPromise = branchPromise.then(async (branch) => {
+    if (branch !== DELIVERY_BRANCH) return [];
+    const [tasks, shiftToday] = await Promise.all([
+      syncDeliveryTasks(new Date(), needsOrderFeedRead()).catch(() => [] as DeliveryTask[]),
+      shiftPromise.catch(() => null)
+    ]);
+    return sortDeliveryTasks(
+      tasks.filter((task) => deliveryTaskVisibleTo(task, {
+        isAdmin: user.role === "admin",
+        staffCode: staffCode ?? null,
+        shiftToday,
+        today: workDate
+      })),
+      workDate
+    );
+  });
+  const shiftData = Promise.all([branchPromise, shiftPromise]);
+  const summaryData = Promise.all([shiftData, feedPromise]);
+  const dailyData = Promise.all([branchPromise, recordsPromise, feedPromise]);
 
-  // คนที่ไม่ได้ดูแลงานส่งของ = 0 ทันที · คนที่ดูแล = ตัวเลขตามมาเมื่อ sync เสร็จ
-  const deliveryRemaining: number | Promise<number> = handlesDelivery
-    ? deliveryTasksPromise.then((tasks) => tasks.filter((task) => deliveryTaskState(task, workDate) !== "done").length)
-    : 0;
+  // Measure page-owned reads through the last result without holding up the shell.
+  void Promise.allSettled([summaryData, dailyData, deliveryTasksPromise]).then(() => {
+    console.info(`[home-data] route=/ ms=${Math.round(performance.now() - startedAt)}`);
+  });
 
   return (
     <main className="page">
@@ -106,41 +93,49 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {kpiV2Visible(user.role) ? <Suspense fallback={null}><SalesProgress compact /></Suspense> : null}
+      {kpiV2Visible(user.role) ? <Suspense fallback={<Placeholder size="sales" />}><SalesProgress compact /></Suspense> : null}
 
-      {/* ทำด่วน: เอกสารประกันสังคม — ขึ้นจนกว่าพนักงานคนนี้จะส่ง (เตือนอย่างเดียว ไม่ผูก KPI) */}
-      <StaffDocsBanner email={user.email} />
-      <FlowerReminderBanner email={user.email} />
-      <MeetingNotesBanner email={user.email} />
-      <MistakeLogBanner email={user.email} />
-      <ExamBanner email={user.email} />
-
-      {/* ของที่ต้องสั่ง — บนสุดของหน้า เพราะลืมสั่งแล้วของขาดหน้าร้านทันที
-          Suspense กันไม่ให้การเรียก StoreHub หน่วงงานของตัวเองที่เหลือทั้งหน้า */}
-      <Suspense fallback={null}>
-        <SupplyNeedsBanner branch={branch} />
+      <Suspense fallback={<Placeholder size="notices" />}>
+        <StaffDocsBanner email={user.email} />
+        <FlowerReminderBanner email={user.email} />
+        <MeetingNotesBanner email={user.email} />
+        <MistakeLogBanner email={user.email} />
+        <ExamBanner email={user.email} />
       </Suspense>
 
-      {/* เหลืออะไรบ้างวันนี้ แบบนับเป็นตัวเลข ไม่ใช่ลิสต์ยาว */}
-      <TodaySummary
-        phases={cardStoreWorkflow}
-        branch={branch}
-        workDate={workDate}
-        shift={shiftToday === "s1" || shiftToday === "s2" ? shiftToday : null}
-        staffCode={staffCode ?? null}
-        assignedRemaining={assignedWorkFeed.filter((item) => item.statusClass !== "workflow-status-green").length}
-        deliveryRemaining={deliveryRemaining}
-      />
+      <HomeBox data={branchPromise} size="supply">
+        {(branch) => <SupplyNeedsBanner branch={branch} />}
+      </HomeBox>
 
-      {/* ออเดอร์ลูกค้าทุกช่องทาง + "ทำอะไร บันทึกที่ไหน" — จุดเริ่มเมื่อหาไม่เจอว่าต้องไปหน้าไหน */}
-      <Suspense fallback={null}>
+      <HomeBox data={summaryData} size="summary">
+        {([[branch, shift], feed]) => (
+          <TodaySummary
+            phases={cardStoreWorkflow}
+            branch={branch}
+            workDate={workDate}
+            shift={shift === "s1" || shift === "s2" ? shift : null}
+            staffCode={staffCode ?? null}
+            assignedRemaining={feed.filter((item) => item.statusClass !== "workflow-status-green").length}
+            deliveryRemaining={branch === DELIVERY_BRANCH
+              ? deliveryTasksPromise.then((tasks) => tasks.filter((task) => deliveryTaskState(task, workDate) !== "done").length)
+              : 0}
+          />
+        )}
+      </HomeBox>
+
+      <Suspense fallback={<Placeholder size="orders" />}>
         <OrdersTodoCard />
       </Suspense>
 
-      {/* พัสดุการ์ดที่ถึงร้านแล้วรอแกะ-เช็ค-ลง — ผูก KPI จึงอยู่บนสุดของงาน (ไม่มีกล่องค้าง = ไม่โชว์) */}
-      <ParcelOrdersBoard branch={branch} compact canAct={!user.isImpersonating} />
+      <HomeBox data={branchPromise} size="parcels">
+        {(branch) => <ParcelOrdersBoard branch={branch} compact canAct={!user.isImpersonating} />}
+      </HomeBox>
 
-      {staffCode ? <MyShiftToday staffCode={staffCode} branch={branch} workDate={workDate} /> : null}
+      {staffCode ? (
+        <HomeBox data={branchPromise} size="shift">
+          {(branch) => <MyShiftToday staffCode={staffCode} branch={branch} workDate={workDate} />}
+        </HomeBox>
+      ) : null}
 
       <section className="section-heading" id="assigned-work">
         <p className="eyebrow">งานที่มอบหมายให้ฉัน</p>
@@ -156,12 +151,17 @@ export default async function HomePage() {
                 <h3>งานกิจกรรม · งานที่มอบหมาย / ส่งต่อมาให้</h3>
               </div>
             </div>
-            <AssignedDailyList
-              records={assignedWorkRecords}
-              feed={assignedWorkFeed}
-              weeklyEventIds={weeklyEventIds}
-              workDate={workDate}
-            />
+            <HomeBox data={dailyData} size="daily">
+              {([branch, records, feed]) => (
+                <AssignedDailyList
+                  records={records.filter((record) => Boolean(employeeCode &&
+                    (record.employeeName === employeeCode || record.employeeName === teamRecordName(branch))))}
+                  feed={feed}
+                  weeklyEventIds={branch === "bangkae" ? weeklyEventsActiveOn(workDate).map((event) => event.id) : []}
+                  workDate={workDate}
+                />
+              )}
+            </HomeBox>
           </article>
 
           {staffCode ? (
@@ -173,13 +173,17 @@ export default async function HomePage() {
                 </div>
                 <Link className="status-pill" href="/tasks">ดูงานประจำทั้งหมด</Link>
               </div>
-              <TodayTaskList
-                branch={branch}
-                date={workDate}
-                shift={shiftToday === "s1" || shiftToday === "s2" ? shiftToday : null}
-                staffCode={staffCode}
-                readOnly={user.isImpersonating}
-              />
+              <HomeBox data={shiftData} size="tasks">
+                {([branch, shift]) => (
+                  <TodayTaskList
+                    branch={branch}
+                    date={workDate}
+                    shift={shift === "s1" || shift === "s2" ? shift : null}
+                    staffCode={staffCode}
+                    readOnly={user.isImpersonating}
+                  />
+                )}
+              </HomeBox>
             </article>
           ) : null}
 
@@ -192,7 +196,9 @@ export default async function HomePage() {
                 </div>
                 <Link className="status-pill" href="/my-tasks/file">แฟ้มงาน</Link>
               </div>
-              <TaskInbox branch={branch} staffCode={staffCode} today={workDate} readOnly={user.isImpersonating} />
+              <HomeBox data={branchPromise} size="inbox">
+                {(branch) => <TaskInbox branch={branch} staffCode={staffCode} today={workDate} readOnly={user.isImpersonating} />}
+              </HomeBox>
             </article>
           ) : null}
         </>
@@ -204,38 +210,40 @@ export default async function HomePage() {
         </p>
       )}
 
-      {handlesDelivery ? (
-        <>
-          <div id="delivery" />
-          <Suspense fallback={null}>
-            <DeliveryBoardSection
-              branch={branch}
-              tasksPromise={deliveryTasksPromise}
-              workDate={workDate}
-              shiftToday={shiftToday}
-              canAct={!user.isImpersonating}
-            />
-          </Suspense>
-        </>
-      ) : null}
+      <HomeBox data={branchPromise} size="delivery">
+        {(branch) => branch === DELIVERY_BRANCH ? (
+          <>
+            <div id="delivery" />
+            <HomeBox data={Promise.all([deliveryTasksPromise, shiftPromise])} size="delivery">
+              {([tasks, shift]) => (
+                <DeliveryOrdersBoard branch={branch} initialTasks={tasks} initialToday={workDate}
+                  initialShift={shift} canAct={!user.isImpersonating} />
+              )}
+            </HomeBox>
+          </>
+        ) : null}
+      </HomeBox>
     </main>
   );
 }
 
-/** บอร์ดส่งของ — รอผล sync ใบงาน (มีการเขียน Firestore) แยกจากส่วนอื่นของหน้า */
-async function DeliveryBoardSection({
-  branch,
-  tasksPromise,
-  workDate,
-  shiftToday,
-  canAct
-}: {
-  branch: string;
-  tasksPromise: Promise<DeliveryTask[]>;
-  workDate: string;
-  shiftToday: Awaited<ReturnType<typeof fetchShiftForStaff>>;
-  canAct: boolean;
-}) {
-  const tasks = await tasksPromise;
-  return <DeliveryOrdersBoard branch={branch} initialTasks={tasks} initialToday={workDate} initialShift={shiftToday} canAct={canAct} />;
+type BoxSize = "sales" | "notices" | "supply" | "summary" | "orders" | "parcels" | "shift" | "daily" | "tasks" | "inbox" | "delivery";
+
+function Placeholder({ size }: { size: BoxSize }) {
+  return <span aria-hidden="true" className={`sop-skeleton sop-skeleton--block home-loading-${size}`} />;
+}
+
+type BoxProps<T> = { data: Promise<T>; children: (data: T) => ReactNode };
+
+// Resolve on the server inside each boundary, keeping the client components' own refresh behavior.
+function HomeBox<T>({ size, ...props }: BoxProps<T> & { size: BoxSize }) {
+  return (
+    <Suspense fallback={<Placeholder size={size} />}>
+      <ResolvedBox {...props} />
+    </Suspense>
+  );
+}
+
+async function ResolvedBox<T>({ data, children }: BoxProps<T>) {
+  return children(await data);
 }

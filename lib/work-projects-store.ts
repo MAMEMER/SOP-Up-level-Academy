@@ -1,5 +1,7 @@
 "use client";
 
+import { sharePending } from "./share-pending.ts";
+
 // Client store for งานแบบโปรเจกต์ — ทุกอย่างผ่าน /api/work-projects (Admin SDK,
 // session-verified) เหมือน work-assignments-store. ไม่มีการเขียน Firestore ตรงจาก browser.
 
@@ -37,10 +39,10 @@ export async function fetchProjectsForBranch(branch: string): Promise<WorkProjec
   return projects;
 }
 
-export async function fetchProjectsForStaff(branch: string, staffCode: string): Promise<WorkProject[]> {
+export const fetchProjectsForStaff = sharePending(async (branch: string, staffCode: string): Promise<WorkProject[]> => {
   const { projects } = await getJson<{ projects: WorkProject[] }>({ action: "projectsForStaff", branch, staffCode });
   return projects;
-}
+});
 
 export async function fetchProjectById(id: string): Promise<WorkProject | null> {
   const { project } = await getJson<{ project: WorkProject | null }>({ action: "projectById", id });

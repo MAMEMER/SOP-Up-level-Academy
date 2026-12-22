@@ -1,3 +1,4 @@
+import { invalidatePlannerCache } from "./planner-kpi.ts";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Query } from "firebase-admin/firestore";
@@ -83,5 +84,6 @@ export async function decideLeaveRequest(id: string, decision: "approved" | "rej
   }
   batch.update(ref, { status: decision, decidedBy: by, decidedAt: now, ...(reason.trim() ? { reason: reason.trim().slice(0, 300) } : {}) });
   await batch.commit();
+  if (decision === "approved") invalidatePlannerCache();
   return true;
 }

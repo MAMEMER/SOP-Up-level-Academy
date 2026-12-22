@@ -133,10 +133,10 @@ export function assignedWorkFeedForViewer(
 }
 
 /** Reads both collections for a branch+date and maps them to unified feed items. */
-export async function fetchAssignedWorkFeed(branch: string, workDate: string): Promise<AssignedWorkFeedItem[]> {
+export async function fetchAssignedWorkFeed(branch: string, workDate: string, staffCode?: string): Promise<AssignedWorkFeedItem[]> {
   const [assignments, handoffs] = await Promise.all([
-    restListCollection<OwnerAssignmentInput>(ASSIGNMENTS_COLLECTION),
-    restListCollection<HandoffInput>(HANDOFFS_COLLECTION)
+    restListCollection<OwnerAssignmentInput>(ASSIGNMENTS_COLLECTION, { branch, workDate, ...(staffCode ? { staffCode } : {}) }),
+    restListCollection<HandoffInput>(HANDOFFS_COLLECTION, { branch, workDate })
   ]);
   const ownerItems = assignments
     .filter((a) => a.branch === branch && a.workDate === workDate && Boolean(a.title))
