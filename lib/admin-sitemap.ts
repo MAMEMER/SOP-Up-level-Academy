@@ -93,6 +93,7 @@ export const adminSections: SiteSection[] = [
       { href: "/admin/mistakes", label: "บันทึกความผิด SOP (KPI ใหม่)", detail: "ค1 · รหัสงาน ระดับ สาขา · นับ 3 เดือน · พนักงานโต้แย้งได้ 3 วัน (ยังไม่ผูกเงินเดือน)", keywords: "ค1 ความผิด หักคะแนน โต้แย้ง kpi ใหม่ mistake" },
       { href: "/admin/teach-log", label: "สรุปการสอนเกม", detail: "สรุปการสอนเกมรายเดือน", ownerOnly: true, keywords: "สอนเกม teach" },
       { href: "/admin/kpi-v2-targets", label: "เป้าหมาย KPI รายคน", detail: "ตั้งเป้ารายเดือน", ownerOnly: true, keywords: "kpi เป้าหมาย" },
+      { href: "/admin/scores", label: "ภาพรวมคะแนนทั้งทีม (กดเจาะได้ทุกชั้น)", detail: "เป้าส่วนรวมของร้าน + คะแนนทุกหมวดของทุกคนในหน้าเดียว กดที่คนหรือตัวเลขเพื่อดูลึกลงไปถึงรายการต้นทาง", ownerOnly: true, keywords: "ภาพรวม คะแนน ทีม dashboard เป้ารวม ยอดขาย คนเข้ากิจกรรม kpi รายคน เจาะ overview scores" },
       { href: "/admin/staff-record", label: "ผลงานรายคน (ทุกคะแนน + ที่มา)", detail: "เลือกพนักงาน 1 คน เห็นคะแนนสอบทุกครั้ง สกิล KPI ความผิด งานที่มอบหมาย ว่าได้จากไหนเท่าไร", ownerOnly: true, keywords: "ผลงาน คะแนนสอบ ประวัติ รายคน ตรวจสอบ ที่มา บูม exam score record" },
       { href: "/admin/sales-breakdown", label: "ยอดขายรายคน (ใครขายอะไร วันไหน)", detail: "ยอดขายสินค้าแตกรายคน รายวัน รายสินค้า + เป้าของแต่ละคนคิดจากกะไหนเท่าไร", ownerOnly: true, keywords: "ยอดขาย เป้า แตกยอด รายวัน สินค้า sales target breakdown" },
       { href: "/admin/kpi-v2", label: "คะแนน KPI รายเดือน", detail: "คะแนนรายหมวดและตำแหน่งพนักงาน", keywords: "kpi คะแนน รายเดือน" },

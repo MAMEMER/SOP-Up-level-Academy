@@ -50,6 +50,7 @@ export default async function StaffRecordPage({ searchParams }: PageProps) {
     return (
       <main className="page staff-record">
         <Link href="/admin" className="back-link">← กลับหน้าแอดมิน</Link>
+        <p className="sr-note"><Link href="/admin/scores">ดูภาพรวมทุกคน</Link></p>
         <section className="board-hero"><div>
           <p className="eyebrow">ผลงานรายคน · เจ้าของ</p>
           <h2>เลือกพนักงาน</h2>
@@ -63,6 +64,7 @@ export default async function StaffRecordPage({ searchParams }: PageProps) {
   return (
     <main className="page staff-record">
       <Link href="/admin" className="back-link">← กลับหน้าแอดมิน</Link>
+        <p className="sr-note"><Link href="/admin/scores">ดูภาพรวมทุกคน</Link></p>
       <section className="board-hero">
         <div>
           <p className="eyebrow">ผลงานรายคน · เจ้าของ</p>
