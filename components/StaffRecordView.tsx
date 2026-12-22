@@ -7,7 +7,9 @@ import { fetchSkillSessions } from "../lib/skill-session-store.ts";
 import { fetchStaffEvals } from "../lib/staff-eval-store.ts";
 import { evalPositionFor, itemsFor, monthlyGrade, skillById, skillResult, systemItems } from "../lib/staff-eval-criteria.ts";
 import { fetchMistakes, fetchPeerReviews } from "../lib/kpi-v2-store.ts";
-import { loadPersonNumbers } from "../lib/kpi-v2-person-server.ts";
+import { loadPersonNumbers, loadSalesOverview } from "../lib/kpi-v2-person-server.ts";
+import { personSales } from "../lib/sales-breakdown.ts";
+import { SalesMethod, SalesPersonBlock } from "./SalesBreakdown.tsx";
 import { calculateKpiV2, groupLabels, missingLabels, positionLabels } from "../lib/kpi-v2-score.ts";
 import { fetchAllWorkProjects } from "../lib/work-projects-server-store.ts";
 import { OUTCOME_LABEL } from "../lib/project-review.ts";
@@ -82,6 +84,18 @@ async function KpiSection({ person, period, mistakes, self }: { person: Person; 
       {!row.incentiveEligible && row.groups[0].score !== null ? <p className="sr-note">งานพื้นฐานต่ำกว่า 90 จึงไม่มีสิทธิ์ incentive</p> : null}
       {row.missing.length ? <p className="sr-note">หมวดที่ยังไม่มีข้อมูล (ไม่นำมาคิด): {row.missing.map((part) => missingLabels[part]).join(" · ")}</p> : null}
       <Source href={self ? `/my-kpi?period=${period}` : `/admin/kpi-v2?period=${period}`}>{self ? "คะแนน KPI ของฉัน" : "คะแนน KPI รายเดือน"}</Source>
+    </>
+  );
+}
+
+async function SalesSection({ person, period, self }: { person: Person; period: string; self: boolean }) {
+  const overview = await loadSalesOverview(period).catch(() => null);
+  if (!overview) return <Unavailable />;
+  return (
+    <>
+      <SalesPersonBlock data={personSales({ code: person.code, period, shifts: overview.shifts, rows: overview.rows, buckets: overview.buckets })} />
+      <SalesMethod growthPct={overview.growthPct} />
+      <Source href={self ? "/sales-progress" : `/admin/sales-breakdown?period=${period}`}>{self ? "ความคืบหน้ายอดขาย" : "ยอดขายรายคน ทุกคน"}</Source>
     </>
   );
 }
@@ -277,6 +291,14 @@ export async function StaffRecordView({ person, period, today, mode }: { person:
         <h3>คะแนน KPI {monthLabel(period)}</h3>
         <Suspense key={`k-${code}-${period}`} fallback={<p className="sr-empty">กำลังคิดคะแนน ส่วนนี้ดึงยอดขายจาก StoreHub ใช้เวลาสักครู่</p>}>
           <KpiSection person={person} period={period} mistakes={mistakes} self={self} />
+        </Suspense>
+      </section>
+
+      <section className="sr-sec" id="sales">
+        <p className="eyebrow">สร้างรายได้</p>
+        <h3>ยอดขายสินค้า {monthLabel(period)}</h3>
+        <Suspense key={`s-${code}-${period}`} fallback={<p className="sr-empty">กำลังดึงยอดขายจาก StoreHub ใช้เวลาสักครู่</p>}>
+          <SalesSection person={person} period={period} self={self} />
         </Suspense>
       </section>
 

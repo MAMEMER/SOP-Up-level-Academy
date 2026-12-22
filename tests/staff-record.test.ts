@@ -107,3 +107,27 @@ test("ใบประเมินเลือกตามตำแหน่ง �
   assert.equal(evalPositionFor("branch_manager", "part_time"), "ft");
   assert.equal(evalPositionFor(undefined, "full_time"), "ft");
 });
+
+import { personSales } from "../lib/sales-breakdown.ts";
+test("แตกยอดขาย: เป้า = รวมเป้าต่อกะตามสาขา + วันธรรมดา/เสาร์อาทิตย์ · ยอดแยกรายวันพร้อมสินค้า", () => {
+  const out = personSales({
+    code: "A", period: "2026-12",
+    shifts: [{ staffCode: "A", workDate: "2026-12-01", branch: "bangkae" }, { staffCode: "A", workDate: "2026-12-05", branch: "bangkae" }, { staffCode: "A", workDate: "2026-12-06", branch: "senafest" }, { staffCode: "B", workDate: "2026-12-01", branch: "bangkae" }],
+    rows: [
+      { staffCode: "A", branch: "bangkae", workDate: "2026-12-01", amount: 300, items: [{ name: "ซอง", quantity: 2, amount: 300 }] },
+      { staffCode: "A", branch: "bangkae", workDate: "2026-12-01", amount: 150, items: [{ name: "ซอง", quantity: 1, amount: 150 }] },
+      { staffCode: "B", branch: "bangkae", workDate: "2026-12-01", amount: 999, items: [] },
+      { branch: "bangkae", workDate: "2026-12-02", amount: 50, items: [] },
+      { staffCode: "A", branch: "bangkae", workDate: "2026-11-30", amount: 70, items: [] }
+    ],
+    buckets: { "bangkae:weekday": { sales: 0, shifts: 10, target: 1000 }, "bangkae:weekend": { sales: 0, shifts: 4, target: 2500 }, "senafest:weekend": { sales: 0, shifts: 4, target: 800 } }
+  });
+  assert.deepEqual([out.target, out.sold, out.shifts], [4300, 450, 3]);
+  assert.deepEqual(out.days.map((d) => [d.date, d.amount, d.bills]), [["2026-12-06", 0, 0], ["2026-12-05", 0, 0], ["2026-12-01", 450, 2]]);
+  assert.deepEqual(out.days[2].items, [{ name: "ซอง", quantity: 3, amount: 450 }]);
+});
+test("แตกยอดขาย: ยอดที่ไม่ระบุคนขาย (code null) + เป้าไม่มีถ้าสาขายังไม่มีประวัติ", () => {
+  const rows = [{ branch: "bangkae", workDate: "2026-12-02", amount: 50, items: [] }, { staffCode: "A", branch: "bangkae", workDate: "2026-12-02", amount: 10, items: [] }];
+  assert.equal(personSales({ code: null, period: "2026-12", shifts: [], rows, buckets: {} }).sold, 50);
+  assert.equal(personSales({ code: "A", period: "2026-12", shifts: [{ staffCode: "A", workDate: "2026-12-02", branch: "x" }], rows, buckets: {} }).target, null);
+});
