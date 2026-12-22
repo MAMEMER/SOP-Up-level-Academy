@@ -10738,7 +10738,10 @@ a.peer-review__tr:hover,
 .scores-people .sr-stats a.is-wait b { font-size: 15px; }
 @media (max-width: 640px) {
   .scores-shared a b, .scores-summary a b { font-size: 28px; }
-  .scores-people .sr-stats { grid-template-columns: 1fr 1fr; gap: 0 14px; margin-left: 0; }
+  .scores .sr-stats { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .scores-people .sr-stats { gap: 0 14px; margin-left: 0; }
+  .scores-chips a { padding: 8px 13px; font-size: 14px; }
+  .scores .sr-stats a small { overflow-wrap: anywhere; }
   .scores-open { display: none; }
   .scores .owner-ops__date input { font-size: 16px; }
 }
