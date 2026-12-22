@@ -15,7 +15,7 @@ import { MyShiftToday } from "../../components/MyShiftToday.tsx";
 import { cardStoreWorkflow } from "../../lib/card-store-workflow.ts";
 import { requireUser } from "../../lib/auth.ts";
 import { employeeCodeForEmail } from "../../lib/employee-directory.ts";
-import { assignedWorkRecordsForDate } from "../../lib/performance-service-records.ts";
+import { fetchAssignedWorkRecords } from "../../lib/performance-service-records.ts";
 import { assignedWorkFeedForViewer, fetchAssignedWorkFeed } from "../../lib/assigned-work-feed.ts";
 import { weeklyEventsActiveOn } from "../../lib/weekly-event-tasks.ts";
 import { DeliveryOrdersBoard } from "../../components/DeliveryOrdersBoard.tsx";
@@ -26,7 +26,6 @@ import { DELIVERY_BRANCH, deliveryTaskState, deliveryTaskVisibleTo, sortDelivery
 import { TodaySummary } from "../../components/TodaySummary.tsx";
 import { formatWorkDate } from "../../lib/workflow-records.ts";
 import { resolveEmployeeByEmail } from "../../lib/employee-directory.ts";
-import { fetchPerformanceDailyStore } from "../../lib/performance-daily-store.ts";
 import { teamRecordName } from "../../lib/store-config.ts";
 
 // หน้าแรก = "งานที่มอบหมายให้ฉัน" เป็นหลัก แยกเป็น 3 ประเภทให้ชัด (รายวัน · งานประจำ/เป็นรอบ ·
@@ -38,7 +37,7 @@ export default async function HomePage() {
   const employeeCode = employeeCodeForEmail(user.email);
   const staffCode = resolveEmployeeByEmail(user.email);
   // สองอย่างนี้ไม่พึ่งกัน — ยิงพร้อมกัน
-  const [dailyStore, branch] = await Promise.all([fetchPerformanceDailyStore(), workBranchFor(staffCode, workDate)]);
+  const [todayRecords, branch] = await Promise.all([fetchAssignedWorkRecords(workDate), workBranchFor(staffCode, workDate)]);
 
   // งานส่งของ: ออเดอร์ที่จ่ายเงินแล้วบนเว็บกิลด์ เด้งเข้ากะที่รับผิดชอบเอง
   // (ก่อน 15:00 = กะปัจจุบัน · ตั้งแต่ 15:00 = กะปัจจุบัน + กะถัดไป)
@@ -66,7 +65,7 @@ export default async function HomePage() {
 
   // หน้าแรกเป็นของ "คนที่เข้าระบบอยู่" เท่านั้น — แอดมินก็เห็นแค่งานของตัวเอง
   // (ภาพรวมทั้งร้านอยู่ที่ /admin/ops) ไม่งั้นงานของตัวเองจมอยู่ในลิสต์ของทุกคน
-  const assignedWorkRecords = assignedWorkRecordsForDate(dailyStore.assignedWorkRecords, workDate).filter(
+  const assignedWorkRecords = todayRecords.filter(
     (record) => Boolean(employeeCode && (record.employeeName === employeeCode || record.employeeName === teamRecordName(branch)))
   );
   // งานที่มอบหมายจาก 2 ส่วน: เจ้าของร้านมอบหมาย (work_assignments) + ส่งต่อจากกะปิดร้าน (work_handoffs)

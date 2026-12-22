@@ -70,11 +70,15 @@ function decodeDoc(doc: { fields?: Record<string, Record<string, unknown>> }): R
   return out;
 }
 
-/** Reads every document in a collection (small collections only). Returns [] on error. */
-export async function restListCollection<T>(collection: string): Promise<T[]> {
+/** Reads a collection, optionally filtered by exact string fields. Returns [] on error. */
+export async function restListCollection<T>(collection: string, equals: Record<string, string> = {}): Promise<T[]> {
+  const fields = Object.entries(equals);
   if (hasAdmin()) {
     try {
-      const snap = await (await admin()).collection(collection).get();
+      const ref = (await admin()).collection(collection);
+      let query: FirebaseFirestore.Query = ref;
+      for (const [key, value] of fields) query = query.where(key, "==", value);
+      const snap = await query.get();
       return snap.docs.map((d) => d.data() as T);
     } catch {
       return [];
@@ -83,6 +87,21 @@ export async function restListCollection<T>(collection: string): Promise<T[]> {
   const docs: T[] = [];
   let pageToken = "";
   try {
+    if (fields.length) {
+      const filters = fields.map(([fieldPath, stringValue]) => ({
+        fieldFilter: { field: { fieldPath }, op: "EQUAL", value: { stringValue } }
+      }));
+      const where = filters.length === 1 ? filters[0] : { compositeFilter: { op: "AND", filters } };
+      const res = await fetch(`${BASE}:runQuery?key=${API_KEY}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ structuredQuery: { from: [{ collectionId: collection }], where } })
+      });
+      if (!res.ok) return [];
+      for (const row of await res.json()) if (row.document) docs.push(decodeDoc(row.document) as T);
+      return docs;
+    }
     do {
       const url = `${BASE}/${collection}?key=${API_KEY}&pageSize=300${pageToken ? `&pageToken=${pageToken}` : ""}`;
       const res = await fetch(url, { cache: "no-store" });
