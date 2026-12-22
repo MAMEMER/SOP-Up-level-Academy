@@ -1,6 +1,8 @@
 export type SaleProduct = { id?: string; category?: string; name?: string };
-export type SaleTransaction = { refId?: string; employeeId?: string; storeId?: string; transactionTime?: string; transactionType?: string; isCancelled?: boolean; status?: string; total?: number; items?: { productId?: string; total?: number }[] };
-export type SaleRow = { staffCode?: string; branch: string; workDate: string; amount: number; storeRevenue?: number; openPrice?: number };
+export type SaleTransaction = { refId?: string; employeeId?: string; storeId?: string; transactionTime?: string; transactionType?: string; isCancelled?: boolean; status?: string; total?: number; items?: { productId?: string; total?: number; quantity?: number }[] };
+/** สินค้าที่นับเข้ายอดขายของบิลนั้น (ไม่รวมพรี ค่ากิจกรรม ค่าสมัครสมาชิก ราคาเปิด) — ใช้แตกยอดว่าใครขายอะไร */
+export type SaleItem = { name: string; quantity: number; amount: number };
+export type SaleRow = { staffCode?: string; branch: string; workDate: string; amount: number; storeRevenue?: number; openPrice?: number; items?: SaleItem[] };
 export function classifySaleProduct(product: SaleProduct): "preorder" | "event" | "membership" | "open_price" | "product" {
   const name = product.name || "", category = (product.category || "").trim().toLowerCase();
   if (category === "pre order" || /pre ?-?order|พรี/i.test(name)) return "preorder";
@@ -22,15 +24,17 @@ export function saleRows(transactions: SaleTransaction[], products: SaleProduct[
     seen.add(t.refId);
     if (!Array.isArray(t.items) || !Number.isFinite(t.total)) throw new Error("incomplete_sale");
     let excluded = 0, preorder = 0, openPrice = 0;
+    const counted: SaleItem[] = [];
     for (const item of t.items) {
       const product = item.productId && catalog.get(item.productId);
       if (!product || !Number.isFinite(item.total)) throw new Error("unknown_product");
       const kind = classifySaleProduct(product), amount = Math.max(0, item.total!);
       if (kind !== "product") excluded += amount;
+      else counted.push({ name: product.name || "ไม่มีชื่อสินค้า", quantity: Number.isFinite(item.quantity) ? item.quantity! : 1, amount });
       if (kind === "preorder") preorder += amount;
       if (kind === "open_price") openPrice += amount;
     }
-    rows.push({ staffCode: cashiers[String(t.employeeId || "")], branch: stores[t.storeId!], workDate: new Date(at + 7 * 3600000).toISOString().slice(0, 10), amount: Math.max(0, t.total! - excluded), storeRevenue: Math.max(0, t.total! - preorder), openPrice });
+    rows.push({ staffCode: cashiers[String(t.employeeId || "")], branch: stores[t.storeId!], workDate: new Date(at + 7 * 3600000).toISOString().slice(0, 10), amount: Math.max(0, t.total! - excluded), storeRevenue: Math.max(0, t.total! - preorder), openPrice, items: counted });
   }
   return rows;
 }
