@@ -14,6 +14,7 @@ export const quickLinks: NavLink[] = [
   { href: "/my-tasks", label: "แจ้งเตือนงาน" },
   { href: "/my-review", label: "ผลงานของฉัน" },
   { href: "/my-kpi", label: "คะแนน KPI ของฉัน" },
+  { href: "/my-record", label: "คะแนนทั้งหมดของฉัน" },
   { href: "/flowers", label: "ดอกไม้" }
 ];
 
