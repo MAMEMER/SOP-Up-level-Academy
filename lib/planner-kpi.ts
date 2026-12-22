@@ -1,3 +1,4 @@
+import { shortReadCache } from "./short-read-cache.ts";
 import { isReserveStaff } from "./shift-schedule.ts";
 import type { ClockEvent, LeaveRecord, ShiftSchedule } from "./performance-score.ts";
 import type { AttendanceSource } from "./performance-score-data.ts";
@@ -60,12 +61,17 @@ function addHoursIso(startIso: string, hours: number): string {
 
 // Keep the raw cross-branch rows intact. Attendance and parcel scoring
 // intentionally resolve actuals differently.
-export function fetchPlannerRows() {
+function readPlannerRows() {
   return Promise.all([
     restListCollection<ShiftDoc>("schedule_shifts"),
     restListCollection<ActualDoc>("schedule_actual")
   ]);
 }
+
+// REST failures can return empty arrays. Retry those on the next request.
+const plannerCache = shortReadCache(readPlannerRows, ([shifts, actuals]) => shifts.length > 0 && actuals.length > 0);
+export const fetchPlannerRows = plannerCache.read;
+export const invalidatePlannerCache = plannerCache.clear;
 
 /**
  * KPI เป็นของ "คน" ไม่ใช่ของสาขา — คนที่ไปเข้ากะเสนาเฟสต์ต้องถูกนับเหมือนเข้ากะบางแค.
