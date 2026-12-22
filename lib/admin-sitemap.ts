@@ -157,6 +157,7 @@ export const staffPagesSection: SiteSection = {
     { href: "/flowers", label: "ดอกไม้", detail: "สวนดอกไม้ของทีม" },
     { href: "/teach-log", label: "บันทึกสอนเกม", detail: "บันทึกการสอนลูกค้า" },
     { href: "/peer-review", label: "ประเมินเพื่อนร่วมกะ (360)", detail: "พนักงานประเมินเพื่อนที่ทำกะเดียวกันทุกเดือน 6 ข้อ" },
+    { href: "/my-record", label: "คะแนนทั้งหมดของฉัน (พนักงาน)", detail: "พนักงานดูคะแนนสอบ สกิล KPI ความผิด งานที่มอบหมาย ของตัวเองแบบสด พร้อมที่มา", keywords: "ผลงาน คะแนน ของฉัน real time record" },
     { href: "/my-kpi", label: "คะแนน KPI ของฉัน", detail: "คะแนนรายเดือนและหมวดที่ยังไม่มีข้อมูล" },
     { href: "/big-deal", label: "บันทึก Big Deal", detail: "บันทึกดีลและดูสถานะโบนัส" },
     { href: "/mistakes", label: "บันทึกความผิดของฉัน", detail: "พนักงานเห็นบันทึก ค1 ของตัวเอง + โต้แย้งใน 3 วัน" }
