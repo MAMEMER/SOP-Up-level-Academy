@@ -12,10 +12,21 @@ import type { ProjectReviewEntry } from "./work-projects.ts";
 
 const STOCK_BAD: Record<string, string> = { not_counted: "ไม่ได้นับ", real_loss: "ส่วนต่างหาสาเหตุไม่ได้", fraud_review: "ส่วนต่างรอตรวจสอบ" };
 
+/** เดือนที่ยังไม่จบนับถึงเมื่อวาน — วันนี้ยังส่งเช็คลิสต์ / ลงเวลาไม่ครบ นับไปจะกลายเป็น "ขาด" ทั้งที่ยังไม่หมดวัน */
 function monthRange(round: string) {
   const [year, month] = round.split("-").map(Number);
-  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  return { startDate: `${round}-01`, endDate: `${round}-${String(last).padStart(2, "0")}` };
+  const last = `${round}-${String(new Date(Date.UTC(year, month, 0)).getUTCDate()).padStart(2, "0")}`;
+  const yesterday = new Date(Date.now() + 7 * 3600000 - 86400000).toISOString().slice(0, 10);
+  return { startDate: `${round}-01`, endDate: yesterday < last ? yesterday : last };
+}
+
+/** รายการเข้างานของระบบ KPI เป็นอังกฤษ ("UP-003 late 8 minutes on 2026-12-03") → ไทยสั้นๆ */
+function thaiLate(reason: string, detail: string) {
+  const date = detail.match(/\d{4}-\d{2}-\d{2}/)?.[0] || "";
+  const minutes = detail.match(/late (\d+) minutes/i)?.[1];
+  const when = date ? `${Number(date.slice(8))}/${Number(date.slice(5, 7))}` : "";
+  if (reason === "late_over_30_minutes_or_missing_clock_in") return `${when} ไม่ลงเวลา หรือสายเกิน 30 นาที`.trim();
+  return `${when} สาย${minutes ? ` ${minutes} นาที` : ""}`.trim();
 }
 
 /**
@@ -25,6 +36,7 @@ function monthRange(round: string) {
 export async function loadAutoSystem(staffCode: string, round: string): Promise<AutoSystemAnswers | null> {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(round) || !hasAdminCredentials()) return null;
   const { startDate, endDate } = monthRange(round);
+  if (endDate < startDate) return autoSystemAnswers({ hasShift: false, attendance: [], checklist: { submittedTopics: 0, submittedDays: 0, lateTopics: 0, missingDays: 0, lines: [] }, stock: { total: 0, bad: [] }, work: { total: 0, late: [] }, service: { complaints: [], praise: null } });
   const inMonth = (date: string | undefined) => Boolean(date) && date! >= startDate && date! <= endDate;
   try {
     const [dailyStore, attendance, checklist, projects, flowers] = await Promise.all([
@@ -64,7 +76,9 @@ export async function loadAutoSystem(staffCode: string, round: string): Promise<
 
     return autoSystemAnswers({
       hasShift: Boolean(row?.hasData),
-      attendance: (row?.categories.attendance.deductions || []).filter((d) => d.reason.startsWith("late_")),
+      attendance: (row?.categories.attendance.deductions || [])
+        .filter((d) => d.reason.startsWith("late_"))
+        .map((d) => ({ detail: thaiLate(d.reason, d.detail || ""), count: d.count })),
       checklist: {
         submittedTopics: checklist.submittedTopics[staffCode] || 0,
         submittedDays: checklist.submittedDays.filter((d) => d.employeeName === staffCode).length,

@@ -4,6 +4,7 @@ import { canWrite, requireUser } from "../../../../lib/auth.ts";
 import { displayNameFor, employeeDirectory, employmentTypeFor } from "../../../../lib/employee-directory.ts";
 import {
   asSkillTrack,
+  evalPositionFor,
   mergeTouched,
   monthlyScore,
   sanitizeTouched,
@@ -17,6 +18,7 @@ import { sanitizeSession, type SkillSession } from "../../../../lib/skill-sessio
 import { StaffEvalForm, type ExamResultRow } from "../../../../components/StaffEvalForm.tsx";
 import { history, bestAttempt, examResult } from "../../../../lib/exam-run.ts";
 import { fetchPassRules, fetchAttempts, fetchSets } from "../../../../lib/exam-run-store.ts";
+import { listStaff } from "../../../../lib/staff-store.ts";
 import { loadAutoSystem } from "../../../../lib/staff-eval-auto-server.ts";
 import type { AutoSystemAnswers } from "../../../../lib/staff-eval-auto.ts";
 
@@ -140,10 +142,12 @@ export default async function StaffEvalPage({ searchParams }: PageProps) {
   if (user.role !== "admin") redirect("/");
   const params = searchParams ? await searchParams : {};
 
+  // ใบชั่วคราว / ประจำ ตามตำแหน่งที่ตั้งไว้ในหน้าจัดการพนักงาน (ตรงกับ KPI รายเดือน)
+  const positionByCode = new Map((await listStaff().catch(() => [])).map((p) => [p.code, p.position]));
   const staff = employeeDirectory.map((e) => ({
     code: e.code,
     name: displayNameFor(e.code),
-    position: (employmentTypeFor(e.code) === "full_time" ? "ft" : "pt") as EvalPosition
+    position: evalPositionFor(positionByCode.get(e.code), employmentTypeFor(e.code))
   }));
   const initialStaff = params.staff && staff.some((s) => s.code === params.staff) ? params.staff : "";
   const initialHistory = initialStaff ? await fetchStaffEvals(initialStaff).catch(() => []) : [];
