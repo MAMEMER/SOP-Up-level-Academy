@@ -1,4 +1,6 @@
 import "server-only";
+import { deliveryTasks, ORDER_FIELDS, shopOrders } from "./order-reads.ts";
+import { cache } from "react";
 import { adminDb, hasAdminCredentials } from "./firebase-admin.ts";
 import { isWorkingAssignment, type ShiftAssignment, type ShiftCode } from "./shift-schedule.ts";
 import { allBranchKeys } from "./store-config.ts";
@@ -41,21 +43,6 @@ const LOOKBACK_DAYS = 5;
  * ทั้งหมดจะเด้งใส่หน้ากะรวดเดียว
  */
 export const DELIVERY_TRACKING_START = "2026-08-10";
-
-/** ฟิลด์ที่ดึงจาก shop-orders — ตัด `slip` ทิ้งเพราะเป็น base64 รูปสลิปหลัก MB ต่อใบ */
-const ORDER_FIELDS = [
-  "status",
-  "slipStatus",
-  "customer",
-  "items",
-  "total",
-  "source",
-  "createdAt",
-  "confirmedAt",
-  "manualPaidAt",
-  "product",
-  "qty"
-] as const;
 
 type OrderCustomer = { name?: string; phone?: string; address?: string; note?: string };
 type OrderDoc = {
@@ -109,10 +96,17 @@ function summariseItems(order: OrderDoc): { summary: string; count: number } {
 
 type ShiftCell = { staffCode: string; shift: ShiftCode; startTime?: string };
 
+// Placement needs all branches for the day (staff can cover another shop).
+// Share this roster with shift duty and the delivery windows for that date.
+const fetchDayRoster = cache((workDate: string) =>
+  adminDb().collection(SHIFTS).where("workDate", "==", workDate).get()
+);
+
 async function fetchShiftCells(branch: string, workDate: string): Promise<ShiftCell[]> {
-  const snapshot = await adminDb().collection(SHIFTS).where("branch", "==", branch).where("workDate", "==", workDate).get();
+  const snapshot = await fetchDayRoster(workDate);
   const cells: ShiftCell[] = [];
   for (const doc of snapshot.docs) {
+    if (doc.get("branch") !== branch) continue;
     const data = doc.data() as { staffCode?: string; assignment?: ShiftAssignment; startTime?: string };
     if (data.staffCode && data.assignment && isWorkingAssignment(data.assignment)) {
       cells.push({ staffCode: data.staffCode, shift: data.assignment, startTime: data.startTime });
@@ -154,21 +148,20 @@ export async function fetchShiftPlacement(
 ): Promise<{ shift: ShiftCode; branch: string } | null> {
   if (!hasAdminCredentials() || !staffCode) return null;
   const order = [branch, ...allBranchKeys().filter((key) => key !== branch)];
-  const snapshots = await Promise.all(
-    order.map((key) => adminDb().collection(SHIFTS).doc(`${key}__${workDate}__${staffCode}`).get())
-  );
+  const day = await fetchDayRoster(workDate);
   let best: { shift: ShiftCode; branch: string; updatedAt: string } | null = null;
-  for (let index = 0; index < snapshots.length; index += 1) {
-    if (!snapshots[index].exists) continue;
-    const data = snapshots[index].data() as { assignment?: ShiftAssignment; updatedAt?: string };
+  for (const key of order) {
+    const cell = day.docs.find((doc) => doc.id === `${key}__${workDate}__${staffCode}`);
+    if (!cell) continue;
+    const data = cell.data() as { assignment?: ShiftAssignment; updatedAt?: string };
     if (!data.assignment || !isWorkingAssignment(data.assignment)) continue;
     const updatedAt = data.updatedAt ?? "";
-    if (!best || updatedAt > best.updatedAt) best = { shift: data.assignment, branch: order[index], updatedAt };
+    if (!best || updatedAt > best.updatedAt) best = { shift: data.assignment, branch: key, updatedAt };
   }
   if (!best) return null;
   // ก1/ก2 label → real duty from the whole branch-day roster (lib/shift-duty.ts)
-  const day = await adminDb().collection(SHIFTS).where("branch", "==", best.branch).where("workDate", "==", workDate).get();
-  const shift = effectiveShift(day.docs.map((doc) => doc.data() as RosterCell), staffCode) ?? best.shift;
+  const roster = day.docs.filter((doc) => doc.get("branch") === best.branch);
+  const shift = effectiveShift(roster.map((doc) => doc.data() as RosterCell), staffCode) ?? best.shift;
   return { shift, branch: best.branch };
 }
 
@@ -203,13 +196,14 @@ export async function fetchDeliveryTasks(branch: string, now = new Date()): Prom
  * ดึงออเดอร์ที่จ่ายแล้วจากเว็บกิลด์ แล้วสร้างใบงานส่งของสำหรับใบที่ยังไม่มี — ใต้ DELIVERY_BRANCH เสมอ
  * ไม่ว่าใครเป็นคนเปิดหน้า. คืนใบงานทั้งหมดของสาขาส่งของช่วงล่าสุด (ของเดิม + ที่เพิ่งสร้าง).
  */
-export async function syncDeliveryTasks(now = new Date()): Promise<DeliveryTask[]> {
+export async function syncDeliveryTasks(now = new Date(), shareOrderFeed = false): Promise<DeliveryTask[]> {
   const branch = DELIVERY_BRANCH;
   if (!hasAdminCredentials()) return [];
   const since0 = addWorkDays(bangkokWorkDate(now), -LOOKBACK_DAYS);
-  const recent = (await adminDb().collection(TASKS).where("paidWorkDate", ">=", since0).get()).docs.map(
-    (doc) => doc.data() as DeliveryTask
-  );
+  const tasks = shareOrderFeed
+    ? await deliveryTasks()
+    : await adminDb().collection(TASKS).where("paidWorkDate", ">=", since0).get();
+  const recent = tasks.docs.map((doc) => doc.data() as DeliveryTask).filter((task) => task.paidWorkDate >= since0);
   // ใบที่ยังไม่ส่ง ไม่ว่าสร้างไว้ใต้สาขาไหน (ก่อน 3 ต.ค. สร้างใต้บางแค) ต้องยังอยู่บนบอร์ดจนปิดงาน
   const existing = recent.filter((task) => task.branch === branch || task.status !== "shipped");
   // ออเดอร์ที่มีใบงานแล้ว (สาขาไหนก็ตาม) ห้ามสร้างซ้ำ
@@ -218,11 +212,11 @@ export async function syncDeliveryTasks(now = new Date()): Promise<DeliveryTask[
 
   let orders;
   try {
-    orders = await adminDb()
-      .collection(ORDERS)
-      .where("createdAt", ">=", since)
-      .select(...ORDER_FIELDS)
-      .get();
+    orders = shareOrderFeed
+      ? (await shopOrders()).docs
+          .filter((doc) => doc.get("createdAt")?.toMillis?.() >= since.getTime())
+          .sort((a, b) => a.get("createdAt").toMillis() - b.get("createdAt").toMillis())
+      : (await adminDb().collection(ORDERS).where("createdAt", ">=", since).select(...ORDER_FIELDS).get()).docs;
   } catch {
     // อ่านออเดอร์ไม่ได้ (สิทธิ์/index) — ยังต้องคืนใบงานที่มีอยู่ ไม่ให้หน้าจอว่างเปล่า
     return existing;
@@ -232,7 +226,7 @@ export async function syncDeliveryTasks(now = new Date()): Promise<DeliveryTask[
   const created: DeliveryTask[] = [];
   const nowIso = now.toISOString();
 
-  for (const doc of orders.docs) {
+  for (const doc of orders) {
     if (known.has(doc.id)) continue;
     const order = doc.data() as OrderDoc;
     if (!isPaidOrder(order)) continue;

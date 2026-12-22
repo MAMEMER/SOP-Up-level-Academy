@@ -1,3 +1,4 @@
+import { shortReadCache } from "./short-read-cache.ts";
 import "server-only";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -42,10 +43,13 @@ export async function fetchKpiRulesOverride(): Promise<KpiRulesOverride | null> 
   return null;
 }
 
+// Keep read-modify-write paths on the uncached override reader.
+const rulesCache = shortReadCache(fetchKpiRulesOverride);
+
 /** The rulebook the engine should score with right now. */
 export async function fetchKpiRules(): Promise<KpiRules> {
   try {
-    return mergeKpiRules(await fetchKpiRulesOverride());
+    return mergeKpiRules(await rulesCache.read());
   } catch {
     return mergeKpiRules(null);
   }
@@ -60,10 +64,12 @@ export async function saveKpiRulesOverride(override: KpiRulesOverride, updatedBy
       .collection(KPI_RULES_COLLECTION)
       .doc(KPI_RULES_DOC)
       .set({ override, updatedAt: new Date().toISOString(), updatedBy });
+    rulesCache.clear();
     return;
   }
   await mkdir(dirname(LOCAL_STORE), { recursive: true });
   await writeFile(LOCAL_STORE, JSON.stringify(override, null, 2), "utf8");
+  rulesCache.clear();
 }
 
 /** Drops every override so the engine scores with the built-in defaults again. */

@@ -1,5 +1,7 @@
 "use client";
 
+import { sharePending } from "./share-pending.ts";
+
 // Client store for the shift planner. Fix 1: these four collections (schedule_shifts,
 // schedule_events, schedule_actual, store_audit) used to be world read/write via the
 // Firebase client SDK. They now go through the authenticated /api/schedule route (Admin
@@ -122,14 +124,14 @@ export async function clearOtherBranchCells(input: {
 }
 
 /** Loads a single staff-day plan cell (for the staff "my shift today" view). */
-export async function fetchShiftForStaffDate(
+export const fetchShiftForStaffDate = sharePending(async (
   branch: string,
   workDate: string,
   staffCode: string
-): Promise<PlanDoc | null> {
+): Promise<PlanDoc | null> => {
   const { plan } = await getJson<{ plan: PlanDoc | null }>({ action: "shiftForStaffDate", branch, workDate, staffCode });
   return plan;
-}
+});
 
 /** Loads the day annotation (title + activities) for one branch-day, or null when blank. */
 export async function fetchDayEvent(branch: string, workDate: string): Promise<EventDoc | null> {

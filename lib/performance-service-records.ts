@@ -257,23 +257,27 @@ export function updateAssignedWorkRecords(
   return { records: nextRecords, record: updatedRecord };
 }
 
+export async function fetchAssignedWorkRecords(workDate?: string) {
+  const records = await restListCollection<AssignedWorkRecord>(ASSIGNED_COLLECTION, workDate ? { workDate } : {});
+  // Normalize any legacy/old status value (pre-3-status refactor) on read so stored
+  // records never break the new 3-value UI/scoring logic — see normalizeAssignedWorkStatus.
+  return records.map((record) => ({
+    ...record,
+    status: normalizeAssignedWorkStatus(record.status)
+  }));
+}
+
 // Records now persist in Firestore (sop_service_records / sop_assigned_records) so
 // they survive Vercel cold starts — the old local-JSON store was ephemeral there.
 export async function fetchPerformanceDailyStore(): Promise<PerformanceDailyStore> {
   // Stock checks are written with the service account, so they are fetched by the
   // server-only composer in lib/performance-daily-store.ts. Keeping that import out of
   // this module lets the record helpers here stay unit-testable.
-  const [serviceRecords, rawAssignedWorkRecords, storeStandardsRecords] = await Promise.all([
+  const [serviceRecords, assignedWorkRecords, storeStandardsRecords] = await Promise.all([
     restListCollection<CustomerServiceRecord>(SERVICE_COLLECTION),
-    restListCollection<AssignedWorkRecord>(ASSIGNED_COLLECTION),
+    fetchAssignedWorkRecords(),
     restListCollection<StoreStandardsRecord>(STANDARDS_COLLECTION)
   ]);
-  // Normalize any legacy/old status value (pre-3-status refactor) on read so stored
-  // records never break the new 3-value UI/scoring logic — see normalizeAssignedWorkStatus.
-  const assignedWorkRecords = rawAssignedWorkRecords.map((record) => ({
-    ...record,
-    status: normalizeAssignedWorkStatus(record.status)
-  }));
   return { serviceRecords, assignedWorkRecords, storeStandardsRecords, stockCheckRecords: [], checklistAuditRecords: [], scoreAdjustments: [] };
 }
 

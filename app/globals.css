@@ -9698,6 +9698,25 @@ html:has(.mp-root), html:has(.mp-root) body { background: #FFF9EE; }
 .sop-skeleton--line { width: min(480px, 90%); height: 14px; }
 .sop-skeleton--block { width: 100%; height: 96px; border-radius: 18px; }
 .sop-skeleton--block.is-short { width: 60%; height: 64px; }
+/* Reserve the usual home section heights while server data streams in. */
+.page > .sop-skeleton { margin-top: 16px; }
+.home-loading-sales { height: 213px; }
+.home-loading-notices { height: 207px; }
+.home-loading-supply { height: 127px; }
+.home-loading-summary { height: 361px; margin-bottom: 16px; }
+.home-loading-orders { height: 242px; }
+.home-loading-parcels { height: 171px; }
+.home-loading-shift { height: 120px; margin-bottom: 18px; }
+.home-loading-daily { height: 140px; }
+.home-loading-tasks { height: 30px; }
+.home-loading-inbox { height: 66px; }
+@media (max-width: 640px) {
+  .home-loading-sales { height: 187px; }
+  .home-loading-notices { height: 401px; }
+  .home-loading-supply { height: 173px; }
+  .home-loading-parcels { height: 286px; }
+  .home-loading-shift { height: 108px; }
+}
 .sop-skeleton-stack { display: grid; gap: 16px; margin-top: 8px; }
 .sop-loading-label { margin: 8px 0 0; font-size: 13px; color: var(--color-ink-soft); }
 .sop-error-digest { font-size: 12px !important; color: var(--color-ink-soft); }

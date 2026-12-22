@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { isCronOrAdmin } from "../../../../lib/cron-auth.ts";
 import { fetchEmployeeNames, fetchTimesheets, hasStoreHubCreds, toBangkok } from "../../../../lib/storehub-api.ts";
 import { branchFor, resolveEmployeeCode } from "../../../../lib/employee-directory.ts";
-import { onePerStaffDay } from "../../../../lib/planner-kpi.ts";
+import { invalidatePlannerCache, onePerStaffDay } from "../../../../lib/planner-kpi.ts";
 import { ensureStaffLoaded } from "../../../../lib/staff-store.ts";
 import { restDeleteDoc, restListCollection, restUpsertDoc } from "../../../../lib/firestore-rest.ts";
 import { allBranchKeys, branchForStoreHubStore } from "../../../../lib/store-config.ts";
@@ -133,5 +133,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ ok: true, month, synced: earliest.size, audit: audit.size, movedStale: stale.length });
   } catch (error) {
     return NextResponse.json({ error: "sync_failed", detail: String(error) }, { status: 500 });
+  } finally {
+    invalidatePlannerCache();
   }
 }

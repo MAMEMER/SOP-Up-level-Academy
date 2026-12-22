@@ -1,4 +1,5 @@
 import "server-only";
+import { deliveryTasks, shopOrders } from "./order-reads.ts";
 import { JWT } from "google-auth-library";
 import { adminDb } from "./firebase-admin.ts";
 import {
@@ -80,8 +81,12 @@ export function invalidateOrders() {
   cache = null;
 }
 
+export function needsOrderFeedRead() {
+  return !cache || Date.now() - cache.at >= TTL_MS;
+}
+
 export async function fetchCustomerOrders(): Promise<OrdersFeed> {
-  if (cache && Date.now() - cache.at < TTL_MS) return cache.feed;
+  if (cache && !needsOrderFeedRead()) return cache.feed;
   const db = adminDb();
   const errors: string[] = [];
   const safe = async <T,>(label: string, run: () => Promise<T>, fallback: T): Promise<T> => {
@@ -94,8 +99,8 @@ export async function fetchCustomerOrders(): Promise<OrdersFeed> {
   };
 
   const [shopSnap, taskSnap, set14, bundle, prerelease, ma6, l13, mat, recSnap] = await Promise.all([
-    safe("ร้านออนไลน์", () => db.collection("shop-orders").select("status", "customer", "items", "total", "createdAt", "shippedAt").get(), null),
-    safe("ใบงานส่งของ", () => db.collection("delivery_tasks").select("orderId", "status", "trackingNumber", "shippedAt").get(), null),
+    safe("ร้านออนไลน์", shopOrders, null),
+    safe("ใบงานส่งของ", deliveryTasks, null),
     safe("Set 14", () => db.collection("set14-reservations").get(), null),
     safe("Bundle", () => db.collection("bundle-reservations").get(), null),
     safe("Pre-release", () => db.collection("prerelease-reservations").get(), null),

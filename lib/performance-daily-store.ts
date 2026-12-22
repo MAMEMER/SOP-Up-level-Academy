@@ -9,7 +9,7 @@ import { projectReviewsToAdjustments } from "./project-review.ts";
 import { projectNoProgressAdjustments } from "./assigned-work-auto-kpi.ts";
 import { bangkokToday } from "./performance-score-data.ts";
 import { defaultKpiRules } from "./kpi-rules.ts";
-import { fetchAttendanceSource } from "./planner-kpi.ts";
+import { fetchAttendanceSource, fetchPlannerRows } from "./planner-kpi.ts";
 import { fetchWorkedAtBranch, listAllParcelOrders } from "./parcel-orders-server.ts";
 import { parcelLateAdjustments, type ParcelOrder } from "./parcel-orders.ts";
 
@@ -22,6 +22,7 @@ import { parcelLateAdjustments, type ParcelOrder } from "./parcel-orders.ts";
  * stay free of "server-only" and keep its record helpers unit-testable.
  */
 export async function fetchPerformanceDailyStore(): Promise<PerformanceDailyStore> {
+  const plannerRows = fetchPlannerRows();
   const [manual, stockCheckRecords, checklistAuditRecords, scoreAdjustments, kpiRules, projects, workedDays, parcels, workedAtBranch] = await Promise.all([
     fetchManualRecords(),
     fetchStockCheckRecords(),
@@ -29,9 +30,9 @@ export async function fetchPerformanceDailyStore(): Promise<PerformanceDailyStor
     fetchScoreAdjustments(),
     fetchKpiRules(),
     fetchAllWorkProjects(),
-    fetchWorkedDays(),
+    fetchWorkedDays(plannerRows),
     listAllParcelOrders().catch(() => [] as ParcelOrder[]),
-    fetchWorkedAtBranch()
+    fetchWorkedAtBranch(plannerRows)
   ]);
   // ผลตรวจงานที่มอบหมายรายคน (หน้า /admin/projects) เข้า KPI ผ่าน channel เดียวกับ
   // owner corrections — พนักงานจึงโดนหัก/ได้คืนคะแนนจริงในหน้าคะแนนพนักงานโดยไม่ต้องแก้ engine.
@@ -70,9 +71,9 @@ const STORE_BRANCH = "bangkae";
  * เดียวกับหมวด Checklist (schedule ∩ clock-in) เพื่อให้สองระบบตัดสินตรงกัน.
  * ถ้าดึง attendance ไม่ได้ → คืนเซ็ตว่าง = ไม่หัก no-progress วันนั้น (ปลอดภัยกว่าหักเกิน).
  */
-async function fetchWorkedDays(): Promise<Set<string>> {
+async function fetchWorkedDays(rows: ReturnType<typeof fetchPlannerRows>): Promise<Set<string>> {
   try {
-    const attendance = await fetchAttendanceSource(STORE_BRANCH);
+    const attendance = await fetchAttendanceSource(STORE_BRANCH, rows);
     const clockedIn = new Set(attendance.clockEvents.map((c) => `${c.employeeName}:${c.workDate}`));
     const worked = new Set<string>();
     for (const s of attendance.schedules) {
