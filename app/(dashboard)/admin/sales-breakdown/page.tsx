@@ -27,7 +27,7 @@ export default async function SalesBreakdownPage({ searchParams }: { searchParam
   const codes = overview ? [...new Set([...Object.keys(overview.people), ...Object.keys(overview.sales)])] : [];
   const people = overview
     ? codes
-        .map((code) => ({ code, name: names.get(code) || code, data: personSales({ code, period, shifts: overview.shifts, rows: overview.rows, buckets: overview.buckets }) }))
+        .map((code) => ({ code, name: names.get(code) || code, data: personSales({ code, period, today, shifts: overview.shifts, rows: overview.rows, buckets: overview.buckets }) }))
         .sort((a, b) => b.data.sold - a.data.sold)
     : [];
   const unnamed = overview ? personSales({ code: null, period, shifts: [], rows: overview.rows, buckets: overview.buckets }) : null;

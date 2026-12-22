@@ -88,12 +88,12 @@ async function KpiSection({ person, period, mistakes, self }: { person: Person; 
   );
 }
 
-async function SalesSection({ person, period, self }: { person: Person; period: string; self: boolean }) {
+async function SalesSection({ person, period, self, today }: { person: Person; period: string; self: boolean; today: string }) {
   const overview = await loadSalesOverview(period).catch(() => null);
   if (!overview) return <Unavailable />;
   return (
     <>
-      <SalesPersonBlock data={personSales({ code: person.code, period, shifts: overview.shifts, rows: overview.rows, buckets: overview.buckets })} />
+      <SalesPersonBlock data={personSales({ code: person.code, period, today, shifts: overview.shifts, rows: overview.rows, buckets: overview.buckets })} />
       <SalesMethod growthPct={overview.growthPct} />
       <Source href={self ? "/sales-progress" : `/admin/sales-breakdown?period=${period}`}>{self ? "ความคืบหน้ายอดขาย" : "ยอดขายรายคน ทุกคน"}</Source>
     </>
@@ -298,7 +298,7 @@ export async function StaffRecordView({ person, period, today, mode }: { person:
         <p className="eyebrow">สร้างรายได้</p>
         <h3>ยอดขายสินค้า {monthLabel(period)}</h3>
         <Suspense key={`s-${code}-${period}`} fallback={<p className="sr-empty">กำลังดึงยอดขายจาก StoreHub ใช้เวลาสักครู่</p>}>
-          <SalesSection person={person} period={period} self={self} />
+          <SalesSection person={person} period={period} self={self} today={today} />
         </Suspense>
       </section>
 
