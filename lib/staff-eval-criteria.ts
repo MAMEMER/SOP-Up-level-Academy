@@ -133,6 +133,15 @@ export const positions: Record<EvalPosition, { label: string; groups: SkillGroup
 
 /** ชุดสกิลที่สอบ (แชมป์สั่ง 16 ธ.ค. 69): พนักงานตอนนี้ทุกคนสอบชุดเต็ม 6 สกิล เพื่อดูว่าเป็นประจำได้ไหม
  * · พนักงานใหม่นัดสอบแค่ 2 สกิลแรก (ขาย + เกม). ผลที่บันทึกก่อนมีช่องนี้ถือเป็นชุดเต็ม. */
+/**
+ * ใบประเมินที่ใช้ = ตาม "ตำแหน่ง" (ชั่วคราว / ประจำ / ผู้จัดการสาขา) ไม่ใช่แบบการจ้าง — Townhall 23 พ.ย. 69:
+ * เต็มเวลา/พาร์ทไทม์เป็นแบบการจ้าง ไม่ใช่ตำแหน่ง. ยังไม่ได้ตั้งตำแหน่ง = ดูจากแบบการจ้างแบบเดิม.
+ */
+export function evalPositionFor(position: "temporary" | "regular" | "branch_manager" | undefined, employmentType: "full_time" | "part_time"): EvalPosition {
+  if (position) return position === "temporary" ? "pt" : "ft";
+  return employmentType === "full_time" ? "ft" : "pt";
+}
+
 export type SkillTrack = "full" | "new";
 export const skillTracks: Record<SkillTrack, { label: string; hint: string; groups: SkillGroup[] }> = {
   full: { label: "ชุดเต็ม 6 สกิล", hint: "วัดว่าเป็นพนักงานประจำได้ไหม", groups: ["sell", "game", "event", "grade", "art", "plan"] },

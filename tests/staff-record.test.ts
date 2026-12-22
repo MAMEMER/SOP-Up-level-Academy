@@ -99,3 +99,11 @@ test("ช่องที่ระบบเติมเองตามตัว�
   const stale = fillEmptySystem({ att: 0, chk: 2 } as Record<string, number | "na" | null>, late, ["att", "chk"], { att: 0, chk: 0 });
   assert.deepEqual([stale.next.att, stale.next.chk, stale.marks.att], [2, 2, 2]);
 });
+
+import { evalPositionFor } from "../lib/staff-eval-criteria.ts";
+test("ใบประเมินเลือกตามตำแหน่ง ไม่ใช่แบบการจ้าง (Townhall 23 พ.ย.)", () => {
+  assert.equal(evalPositionFor("temporary", "full_time"), "pt");
+  assert.equal(evalPositionFor("regular", "part_time"), "ft");
+  assert.equal(evalPositionFor("branch_manager", "part_time"), "ft");
+  assert.equal(evalPositionFor(undefined, "full_time"), "ft");
+});

@@ -12,7 +12,7 @@ import { ATTEMPT_STATE_LABEL } from "../../../../lib/exam-run.ts";
 import { listPlanAnswersFor } from "../../../../lib/plan-exam-store.ts";
 import { fetchSkillSessions } from "../../../../lib/skill-session-store.ts";
 import { fetchStaffEvals } from "../../../../lib/staff-eval-store.ts";
-import { itemsFor, monthlyGrade, skillById, skillResult, systemItems } from "../../../../lib/staff-eval-criteria.ts";
+import { evalPositionFor, itemsFor, monthlyGrade, skillById, skillResult, systemItems } from "../../../../lib/staff-eval-criteria.ts";
 import { fetchMistakes, fetchPeerReviews } from "../../../../lib/kpi-v2-store.ts";
 import { loadPersonNumbers } from "../../../../lib/kpi-v2-person-server.ts";
 import { calculateKpiV2, groupLabels, missingLabels, positionLabels } from "../../../../lib/kpi-v2-score.ts";
@@ -101,7 +101,7 @@ async function KpiSection({ person, period, mistakes }: { person: Person; period
 async function AutoSection({ person, period }: { person: Person; period: string }) {
   const auto = await loadAutoSystem(person.code, period);
   if (!auto) return <Unavailable />;
-  const items = itemsFor(systemItems, person.fullTime ? "ft" : "pt");
+  const items = itemsFor(systemItems, evalPositionFor(person.position, person.fullTime ? "full_time" : "part_time"));
   return (
     <>
       <ul className="sr-rows">
@@ -115,7 +115,7 @@ async function AutoSection({ person, period }: { person: Person; period: string 
                 <small>{a?.detail} · <Link href={a?.href || "/admin"}>ดูที่มา</Link></small>
                 {a?.lines.length ? <small className="sr-lines">{a.lines.slice(0, 5).join(" · ")}</small> : null}
               </div>
-              <span className="sr-score">{value == null ? <em>ต้องกดเอง</em> : value === "na" ? <em>ไม่มีงานนี้</em> : <>{4 - value}<i> / 4</i></>}</span>
+              <span className="sr-score is-inline">{value == null ? <em>ต้องกดเอง</em> : value === "na" ? <em>ไม่มีงานนี้</em> : <>{4 - value}<i> / 4</i></>}</span>
             </li>
           );
         })}
@@ -132,7 +132,9 @@ export default async function StaffRecordPage({ searchParams }: PageProps) {
   const today = formatWorkDate();
   const period = isPeriod(params.period) ? params.period : today.slice(0, 7);
   const people = await loadPeople();
-  const person = people.find((p) => p.code === params.staff);
+  // รับทั้งรหัส (UP-003) และชื่อ (Boom) — พิมพ์ลิงก์เองได้ไม่ต้องจำรหัส
+  const wanted = (params.staff || "").trim().toLowerCase();
+  const person = wanted ? people.find((p) => p.code.toLowerCase() === wanted) || people.find((p) => p.name.toLowerCase() === wanted) : undefined;
 
   const picker = (
     <nav className="sr-people" aria-label="เลือกพนักงาน">
@@ -197,7 +199,7 @@ export default async function StaffRecordPage({ searchParams }: PageProps) {
         <div>
           <p className="eyebrow">ผลงานรายคน · เจ้าของ</p>
           <h2>{person.name}</h2>
-          <p>{BRANCH_LABEL[person.branch] || person.branch} · {person.fullTime ? "ประจำ" : "พาร์ทไทม์"} · ทุกคะแนนของคนนี้ ได้จากไหน เท่าไร หน้านี้อ่านอย่างเดียว จะแก้ให้กดไปหน้าต้นทางของหมวดนั้น</p>
+          <p>{BRANCH_LABEL[person.branch] || person.branch} · {person.position ? positionLabels[person.position] : person.fullTime ? "ประจำ" : "พาร์ทไทม์"} · ทุกคะแนนของคนนี้ ได้จากไหน เท่าไร หน้านี้อ่านอย่างเดียว จะแก้ให้กดไปหน้าต้นทางของหมวดนั้น</p>
         </div>
       </section>
       {picker}
@@ -343,7 +345,7 @@ export default async function StaffRecordPage({ searchParams }: PageProps) {
                 <strong>{monthLabel(periods[i])}</strong>
                 <small>{m ? `${m.score.raters} คนประเมิน` : "โหลดไม่ได้"} · <Link href={`/admin/peer-review?period=${periods[i]}`}>ดูรายข้อ</Link></small>
               </div>
-              <span className="sr-score">{m?.score.score == null ? <em>ยังไม่มีคนประเมิน</em> : <>{num(m.score.score)}<i> / 100</i></>}</span>
+              <span className="sr-score is-inline">{m?.score.score == null ? <em>ยังไม่มีคนประเมิน</em> : <>{num(m.score.score)}<i> / 100</i></>}</span>
             </li>
           ))}
         </ul>

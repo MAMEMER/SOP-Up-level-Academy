@@ -10686,3 +10686,5 @@ a.peer-review__tr:hover,
 .staff-eval__auto.is-manual b { color: var(--se-muted); }
 .staff-eval__auto ul { margin: 2px 0 0; padding-left: 18px; color: var(--se-muted); }
 .staff-eval__auto button { min-height: 44px; padding: 6px 14px; margin-left: 4px; border: 1px solid var(--se-line); border-radius: 999px; background: #fff; color: var(--se-ink); font: inherit; font-size: 0.88rem; cursor: pointer; }
+.sr-score.is-inline { flex-direction: row; align-items: baseline; gap: 3px; white-space: nowrap; }
+.sr-rows small a, .sr-source a { display: inline-block; padding-block: 11px; margin-block: -11px; }

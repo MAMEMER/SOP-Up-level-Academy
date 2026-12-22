@@ -36,7 +36,7 @@ const round = (n: number) => Math.round(n);
 export function autoSystemAnswers(input: AutoInput): AutoSystemAnswers {
   const manual = (href: string, detail = "ข้อนี้ระบบยังนับเองไม่ได้ ต้องกดเอง"): AutoAnswer => ({ value: null, detail, href, lines: [] });
   if (!input.hasShift) {
-    const none = "เดือนนี้ไม่มีกะในตาราง ระบบจึงไม่มีตัวเลขให้นับ";
+    const none = "ยังไม่มีกะที่ผ่านมาแล้วในเดือนนี้ ระบบจึงยังไม่มีตัวเลขให้นับ";
     return {
       att: manual("/admin/schedule", none), chk: manual("/admin/schedule", none), stock: manual("/admin/stock-check", none),
       work: manual("/admin/task-review", none), svc: manual("/admin/performance-score", none), online: manual("/orders"), event: manual("/weekly-task")
