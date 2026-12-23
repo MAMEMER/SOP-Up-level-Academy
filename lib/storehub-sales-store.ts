@@ -1,13 +1,13 @@
 import "server-only";
 import { adminDb } from "./firebase-admin.ts";
 import { storeHubGet } from "./storehub-api.ts";
-import { CACHE_VERSION, DAY_MS, bkkDate, chunkDays, datesBetween, dayStartMs, daysToFetch, isFinalRead, type DayMeta } from "./storehub-sales-plan.ts";
+import { CACHE_VERSION, DAY_MS, FRESH_MS, bkkDate, chunkDays, datesBetween, dayStartMs, daysToFetch, isFinalRead, type DayMeta } from "./storehub-sales-plan.ts";
 
 // StoreHub bills, kept one document per branch per Bangkok day in Firestore.
 // Pages used to pull about three months of bills from StoreHub on every load (roughly 38 calls,
 // each spaced 350 ms). Closed days never change, so they are stored once and read back; only the
-// last few days are asked for again, and only when the stored copy is older than 15 minutes.
-// A cron (/api/storehub/sync-sales) keeps those days fresh so a page rarely waits on StoreHub.
+// last few days are asked for again. A cron (/api/storehub/sync-sales) refreshes those every
+// 10 minutes; a page asks StoreHub itself only when the stored copy is older than 45 minutes.
 
 export const TX_DAYS_COLLECTION = "sop_storehub_tx_days";
 const EMPLOYEES_DOC = "sop_storehub_cache/employees";
@@ -115,7 +115,7 @@ async function fetchDays(storeId: string, dates: string[], now: number): Promise
 
 export type StoreHubSales = { transactions: StoredTx[]; products: StoredProduct[]; fetchedDays: number; staleDays: number };
 
-async function readSales(fromMs: number, toMs: number): Promise<StoreHubSales> {
+async function readSales(fromMs: number, toMs: number, freshMs: number): Promise<StoreHubSales> {
   const dates = datesBetween(fromMs, toMs);
   if (!dates.length) return { transactions: [], products: [], fetchedDays: 0, staleDays: 0 };
   const now = Date.now();
@@ -126,7 +126,7 @@ async function readSales(fromMs: number, toMs: number): Promise<StoreHubSales> {
   for (const storeId of Object.keys(STOREHUB_STORES)) {
     const stored: Record<string, DayMeta | undefined> = {};
     for (const date of dates) stored[date] = docs.get(`${storeId}_${date}`);
-    for (const chunk of chunkDays(daysToFetch(dates, stored, now))) {
+    for (const chunk of chunkDays(daysToFetch(dates, stored, now, freshMs))) {
       try {
         for (const doc of await fetchDays(storeId, chunk, now)) docs.set(`${doc.storeId}_${doc.date}`, doc);
         fetchedDays += chunk.length;
@@ -151,8 +151,8 @@ async function readSales(fromMs: number, toMs: number): Promise<StoreHubSales> {
 // One read at a time: two pages asking for overlapping days must not both fetch them.
 let chain: Promise<unknown> = Promise.resolve();
 /** Bills of both branches with transactionTime in [fromMs, toMs), plus every product those bills mention. */
-export function storeHubSales(fromMs: number, toMs: number): Promise<StoreHubSales> {
-  const run = chain.then(() => readSales(fromMs, toMs));
+export function storeHubSales(fromMs: number, toMs: number, freshMs = FRESH_MS): Promise<StoreHubSales> {
+  const run = chain.then(() => readSales(fromMs, toMs, freshMs));
   chain = run.catch(() => undefined);
   return run;
 }
