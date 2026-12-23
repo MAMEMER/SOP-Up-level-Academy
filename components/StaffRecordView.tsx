@@ -61,9 +61,6 @@ async function KpiSection({ person, period, mistakes, self }: { person: Person; 
   if (!mistakes || !reviews) return <Unavailable />;
   const row = calculateKpiV2(period, [{ code: person.code, branch: person.branch, position: person.position, numbers }], mistakes, reviews, store)[0];
   const waiting = 100 - row.counted;
-  const raw: [string, string][] = [];
-  if (numbers?.advanced != null) raw.push(["งานขั้นสูง (งานที่มอบหมาย + สอนเกม + สกิล)", num(numbers.advanced)]);
-  if (numbers?.skill) raw.push(["สกิลถึงระดับตามตำแหน่ง", `${numbers.skill.met} จาก ${numbers.skill.required}`]);
   const partsWithData = row.revenueParts.filter((part) => part.score !== null).length;
   return (
     <>
@@ -83,10 +80,13 @@ async function KpiSection({ person, period, mistakes, self }: { person: Person; 
             <li>
               <div>
                 <strong>{groupLabels[g.group]}</strong>
-                <small>สัดส่วน {g.weight} คะแนน{g.score === null ? "" : ` · คะแนนหมวด ${num(g.score)} จาก 100`}{g.group === "revenue" && partsWithData ? ` · เฉลี่ยจาก ${partsWithData} ใน 4 ส่วนด้านล่าง` : ""}</small>
+                <small>สัดส่วน {g.weight} คะแนน{g.score === null ? "" : ` · คะแนนหมวด ${num(g.score)} จาก 100`}{g.group === "advanced" ? " · งานที่มอบหมาย + สอนเกม" : ""}{g.group === "revenue" && partsWithData ? ` · เฉลี่ยจาก ${partsWithData} ใน 4 ส่วนด้านล่าง` : ""}</small>
               </div>
               <span className="sr-score">{g.points === null ? <em>ยังไม่มีข้อมูล</em> : `${num(g.points)} จาก ${g.weight}`}</span>
             </li>
+            {g.group === "advanced" && numbers?.skill ? (
+              <li className="is-sub"><div><strong>สกิลถึงระดับตามตำแหน่ง</strong></div><span className="sr-score">{numbers.skill.met} จาก {numbers.skill.required}</span></li>
+            ) : null}
             {g.group === "revenue" ? row.revenueParts.map((part) => (
               <li key={part.key} className="is-sub">
                 <div><strong>{missingLabels[part.key]}</strong></div>
@@ -94,9 +94,6 @@ async function KpiSection({ person, period, mistakes, self }: { person: Person; 
               </li>
             )) : null}
           </Fragment>
-        ))}
-        {raw.map(([label, value]) => (
-          <li key={label} className="is-sub"><div><strong>{label}</strong></div><span className="sr-score">{value}</span></li>
         ))}
       </ul>
       {row.capped ? <p className="sr-note">ติดเพดาน 89.9 เพราะร้านยังไม่ถึง 90% ของเป้า</p> : null}
