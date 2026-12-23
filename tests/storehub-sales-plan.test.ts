@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CACHE_VERSION, FRESH_MS, bkkDate, chunkDays, datesBetween, dayStartMs, daysToFetch, isFinalRead } from "../lib/storehub-sales-plan.ts";
+import { CACHE_VERSION, FRESH_MS, SYNC_FRESH_MS, bkkDate, chunkDays, datesBetween, dayStartMs, daysToFetch, isFinalRead } from "../lib/storehub-sales-plan.ts";
 
 const at = (iso: string) => Date.parse(iso);
 
@@ -41,4 +41,11 @@ test("chunkDays keeps runs consecutive and at most five days", () => {
     ["2026-12-06"],
     ["2026-12-09", "2026-12-10"]
   ]);
+});
+
+test("the cron's shorter limit refetches an open day a page would still reuse", () => {
+  const now = at("2026-12-23T05:00:00Z");
+  const stored = { "2026-12-23": { v: CACHE_VERSION, fetchedAt: now - SYNC_FRESH_MS, final: false } };
+  assert.deepEqual(daysToFetch(["2026-12-23"], stored, now), []);
+  assert.deepEqual(daysToFetch(["2026-12-23"], stored, now, SYNC_FRESH_MS), ["2026-12-23"]);
 });

@@ -4,6 +4,7 @@ import { hasStoreHubCreds } from "../../../../lib/storehub-api.ts";
 import { hasAdminCredentials } from "../../../../lib/firebase-admin.ts";
 import { isPeriod } from "../../../../lib/peer-review.ts";
 import { storeHubEmployees, storeHubSales } from "../../../../lib/storehub-sales-store.ts";
+import { SYNC_FRESH_MS } from "../../../../lib/storehub-sales-plan.ts";
 
 // Keeps the per-day bill store (sop_storehub_tx_days) current so score and sales pages read
 // Firestore instead of waiting on StoreHub. The range is the one those pages ask for: the month
@@ -23,7 +24,7 @@ export async function GET(request: Request) {
   const first = Date.UTC(year, m - 1, 1) - 7 * 3600000;
   const started = Date.now();
   try {
-    const [sold, employees] = await Promise.all([storeHubSales(first - 56 * 86400000, Date.UTC(year, m, 1) - 7 * 3600000), storeHubEmployees()]);
+    const [sold, employees] = await Promise.all([storeHubSales(first - 56 * 86400000, Date.UTC(year, m, 1) - 7 * 3600000, SYNC_FRESH_MS), storeHubEmployees()]);
     return NextResponse.json({ ok: true, month, bills: sold.transactions.length, fetchedDays: sold.fetchedDays, staleDays: sold.staleDays, employees: employees.length, ms: Date.now() - started });
   } catch (error) {
     return NextResponse.json({ ok: false, month, error: error instanceof Error ? error.message : "sync_failed", ms: Date.now() - started }, { status: 502 });

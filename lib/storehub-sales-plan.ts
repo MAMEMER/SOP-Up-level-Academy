@@ -5,8 +5,14 @@ export const DAY_MS = 86400000;
 export const BKK_MS = 7 * 3600000;
 /** Bump when the stored shape or the fields kept from a bill change: every stored day is refetched. */
 export const CACHE_VERSION = 1;
-/** A day that can still change (today and the two days before) is reused for this long before asking StoreHub again. */
-export const FRESH_MS = 15 * 60000;
+/**
+ * How old the stored copy of a day that can still change (today and the two days before) may be
+ * before a page asks StoreHub itself. The cron refreshes those days every 10 minutes, so a page
+ * only reaches StoreHub when the cron has been silent for this long.
+ */
+export const FRESH_MS = 45 * 60000;
+/** The cron's own limit: on every run it refetches open days older than this. */
+export const SYNC_FRESH_MS = 5 * 60000;
 /** A day read this long after it ended is treated as closed and never fetched again. */
 export const FINAL_AFTER_MS = 48 * 3600000;
 /** StoreHub answers reliably for short ranges only. */
@@ -30,14 +36,14 @@ export function isFinalRead(date: string, fetchedAt: number): boolean {
 }
 
 /** Days to ask StoreHub for: never future days, never closed days, open days only when the stored copy is old. */
-export function daysToFetch(dates: string[], stored: Record<string, DayMeta | undefined>, now: number): string[] {
+export function daysToFetch(dates: string[], stored: Record<string, DayMeta | undefined>, now: number, freshMs = FRESH_MS): string[] {
   const today = bkkDate(now);
   return dates.filter((date) => {
     if (date > today) return false;
     const meta = stored[date];
     if (!meta || meta.v !== CACHE_VERSION || typeof meta.fetchedAt !== "number") return true;
     if (meta.final) return false;
-    return now - meta.fetchedAt >= FRESH_MS;
+    return now - meta.fetchedAt >= freshMs;
   });
 }
 
