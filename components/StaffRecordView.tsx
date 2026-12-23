@@ -13,6 +13,7 @@ import { listStaff } from "../lib/staff-store.ts";
 import { SalesMethod, SalesPersonBlock } from "./SalesBreakdown.tsx";
 import { calculateKpiV2, groupLabels, missingLabels, positionLabels } from "../lib/kpi-v2-score.ts";
 import { storeKpiNumbers } from "../lib/kpi-v2-data.ts";
+import { KpiScoreBar, KpiScoreBarHelp } from "./KpiScoreBar.tsx";
 import { fetchAllWorkProjects } from "../lib/work-projects-server-store.ts";
 import { OUTCOME_LABEL } from "../lib/project-review.ts";
 import { loadAutoSystem } from "../lib/staff-eval-auto-server.ts";
@@ -68,6 +69,8 @@ async function KpiSection({ person, period, mistakes, self }: { person: Person; 
         <b>{row.total === null ? "ยังไม่มีข้อมูล" : row.total.toFixed(1)}</b>
         <span>คะแนนรวม {monthLabel(period)} · {positionLabels[row.position]}{row.trial ? " · รอบทดลอง ยังไม่นับเตือน" : row.band ? ` · ${row.band}` : ""}</span>
       </p>
+      <KpiScoreBar groups={row.groups} />
+      <KpiScoreBarHelp />
       {row.earned !== null ? (
         <p className="sr-note">
           เก็บได้ {num(row.earned)} จาก {row.counted} คะแนน
