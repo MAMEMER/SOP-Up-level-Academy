@@ -69,3 +69,23 @@ test("revenue averages all available scores equally", () => {
   assert.ok(manager.missing.includes("store"));
   assert.equal(manager.capped, false);
 });
+
+test("points show where the total comes from", () => {
+  const [row] = calculateKpiV2("2027-01", [{ ...person, numbers: { advanced: 80, sales: 60, members: 40 } }], [], reviews, { store: 50 });
+  const points = Object.fromEntries(row.groups.map(g => [g.group, g.points]));
+  assert.equal(points.basic, 10);
+  assert.equal(points.advanced, 28);
+  assert.equal(points.revenue, 20);
+  assert.equal(points.team, 15);
+  assert.equal(row.counted, 100);
+  assert.ok(Math.abs(row.earned! - row.total!) < 1e-9);
+  assert.deepEqual(row.revenueParts, [{ key: "sales", score: 60 }, { key: "members", score: 40 }, { key: "events", score: null }, { key: "store", score: 50 }]);
+});
+
+test("a group without data adds no points and is left out of the counted weight", () => {
+  const [row] = calculateKpiV2("2027-01", [{ ...person, numbers: { sales: 60 } }], [], []);
+  assert.equal(row.groups.find(g => g.group === "advanced")!.points, null);
+  assert.equal(row.counted, 50);
+  assert.equal(row.earned, 10 + 24);
+  assert.ok(Math.abs(row.total! - row.earned! / row.counted * 100) < 1e-9);
+});

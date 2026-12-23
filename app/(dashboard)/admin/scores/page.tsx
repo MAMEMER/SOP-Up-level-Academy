@@ -447,11 +447,11 @@ async function PeopleBoard({ period, today, people, sort, base }: { period: stri
                       href={`${self}#kpi`}
                       label="KPI รวม"
                       value={!p.onRoster ? "ไม่อยู่ในรอบ KPI" : k?.total == null ? "ยังไม่มีคะแนน" : one(k.total)}
-                      note={!p.onRoster ? "ลงกะช่วยงาน ไม่ได้คิด KPI" : k?.total == null ? (k?.missing.length ? `ขาด: ${k.missing.map((part) => missingLabels[part]).join(", ")}` : "ยังไม่มีข้อมูลเดือนนี้") : `${k.band || ""}${k.trial ? " · รอบทดลอง" : ""}${k.capped ? " · ติดเพดาน" : ""}`}
+                      note={!p.onRoster ? "ลงกะช่วยงาน ไม่ได้คิด KPI" : k?.total == null ? (k?.missing.length ? `ขาด: ${k.missing.map((part) => missingLabels[part]).join(", ")}` : "ยังไม่มีข้อมูลเดือนนี้") : `${k.earned === null ? "" : `เก็บได้ ${one(k.earned)} จาก ${k.counted} คะแนน · `}${k.band || ""}${k.trial ? " · รอบทดลอง" : ""}${k.capped ? " · ติดเพดาน" : ""}`}
                       tone={!p.onRoster || k?.total == null ? "wait" : k.band === "เตือน" ? "bad" : k.band === "incentive" ? "ok" : undefined}
                     />
                     {k ? k.groups.filter((g) => g.weight > 0).map((g) => (
-                      <Stat key={g.group} href={`${self}#${g.group === "basic" ? "mistake" : g.group === "advanced" ? "task" : g.group === "revenue" ? "sales" : "peer"}`} label={`${groupLabels[g.group]} ${g.weight}%`} value={g.score === null ? "ยังไม่มีข้อมูล" : one(g.score)} tone={g.score === null ? "wait" : undefined} />
+                      <Stat key={g.group} href={`${self}#${g.group === "basic" ? "mistake" : g.group === "advanced" ? "task" : g.group === "revenue" ? "sales" : "peer"}`} label={groupLabels[g.group]} value={g.points === null ? "ยังไม่มีข้อมูล" : `${one(g.points)} จาก ${g.weight}`} note={g.points === null ? `สัดส่วน ${g.weight} คะแนน` : `คะแนนหมวด ${one(g.score!)} จาก 100`} tone={g.points === null ? "wait" : undefined} />
                     )) : null}
                     <Stat href={`${self}#sales`} label="ยอดขาย" value={sold === null ? "โหลดไม่ได้" : baht(sold)} note={sold === null ? "ดึงจาก StoreHub ไม่สำเร็จ" : ownTarget ? `เป้า ${baht(ownTarget)} · ${one((sold / ownTarget) * 100)}%` : "ยังไม่มีเป้าของตัวเอง"} tone={sold === null ? "wait" : ownTarget && sold >= ownTarget ? "ok" : undefined} />
                     <Stat href={`${self}#exam`} label="สอบข้อเขียน" value={!exam ? "โหลดไม่ได้" : exam.latest === null ? (exam.taken ? "รอตรวจ" : "ยังไม่เคยสอบ") : `${one(exam.latest)}%`} note={exam && exam.graded ? `ล่าสุด · ผ่าน ${exam.passed} จาก ${exam.graded} ครั้ง` : undefined} tone={!exam || exam.latest === null ? "wait" : undefined} />

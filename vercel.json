@@ -38,6 +38,10 @@
     {
       "path": "/api/flowers/tag-bills",
       "schedule": "0 23 * * *"
+    },
+    {
+      "path": "/api/storehub/sync-sales",
+      "schedule": "*/10 * * * *"
     }
   ]
 }

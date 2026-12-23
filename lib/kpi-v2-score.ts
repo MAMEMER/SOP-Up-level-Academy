@@ -27,7 +27,9 @@ export function calculateKpiV2(period: string, people: KpiPerson[], mistakes: Mi
     const peer = scorePeerReviews(reviews.filter(r => r.period === period), person.code);
     const team = peer.raters >= MIN_RATERS_TO_SHOW && valid(peer.score) ? peer.score : null;
     const values = [basic, advanced, revenue, team];
-    const applicable = groups.map((group, i) => ({ group, weight: weights[position][i], score: values[i] }));
+    // points = แต้มที่หมวดนี้ส่งเข้าคะแนนรวม (คะแนนหมวด × สัดส่วน) — หมวดที่ยังไม่มีข้อมูลเป็น null ไม่ใช่ 0
+    const applicable = groups.map((group, i) => ({ group, weight: weights[position][i], score: values[i], points: values[i] === null ? null : values[i]! * weights[position][i] / 100 }));
+    const revenueParts: { key: "sales" | "members" | "events" | "store"; score: number | null }[] = [...parts, { key: "store" as const, score: storeScore }];
     const missing: MissingPart[] = applicable.filter(x => x.score === null && x.group !== "revenue").map(x => x.group);
     for (const part of parts) if (part.score === null) missing.push(part.key);
     if (storeScore === null) missing.push("store");
@@ -38,6 +40,8 @@ export function calculateKpiV2(period: string, people: KpiPerson[], mistakes: Mi
     const total = capped ? 89.9 : rawTotal;
     const incentiveEligible = basic !== null && basic >= 90;
     const band = total === null ? null : total < 50 ? "เตือน" : total < 90 || !incentiveEligible ? "ผ่าน" : "incentive";
-    return { person, position, groups: applicable, missing, total, capped, incentiveEligible, band, trial: period < "2027-01", warning: period >= "2027-01" && band === "เตือน" };
+    // earned จาก counted = แต้มที่เก็บได้ จากสัดส่วนของหมวดที่มีข้อมูลแล้ว (ครบทุกหมวด counted = 100 และ earned = คะแนนรวมก่อนติดเพดาน)
+    const earned = totalWeight ? available.reduce((sum, x) => sum + x.points!, 0) : null;
+    return { person, position, groups: applicable, revenueParts, earned, counted: totalWeight, missing, total, capped, incentiveEligible, band, trial: period < "2027-01", warning: period >= "2027-01" && band === "เตือน" };
   });
 }
