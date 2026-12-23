@@ -88,9 +88,36 @@ async function readSource(src: SourceConfig): Promise<SignupRow[]> {
   }));
 }
 
-let webCache: { at: number; rows: SignupRow[]; sources: SourceStatus[] } | undefined;
-async function webSignups(): Promise<{ rows: SignupRow[]; sources: SourceStatus[] }> {
-  if (webCache && Date.now() - webCache.at < 5 * 60000) return webCache;
+// ชีต Apps Script ที่หลับอยู่ใช้เวลาตื่นราว 10 วินาที จึงเก็บสำเนาคนสมัครไว้ใน Firestore
+// (sop_event_signup_cache) — หน้าเว็บอ่านสำเนา, cron /api/storehub/sync-sales เป็นคนไปถามชีตทุก 10 นาที.
+// หน้าเว็บถามชีตเองเฉพาะเมื่อสำเนาเก่ากว่า 45 นาที หรือเพิ่งมีคนกด "จ่ายแล้ว".
+const SIGNUP_CACHE = "sop_event_signup_cache";
+const SIGNUP_CHUNK = 1000;
+const SIGNUP_FRESH_MS = 45 * 60000;
+type Signups = { rows: SignupRow[]; sources: SourceStatus[] };
+
+async function readStoredSignups(): Promise<(Signups & { at: number }) | undefined> {
+  const db = adminDb();
+  const meta = (await db.collection(SIGNUP_CACHE).doc("meta").get()).data() as { fetchedAt?: number; chunks?: number; sources?: SourceStatus[]; invalid?: boolean } | undefined;
+  if (!meta || meta.invalid || typeof meta.fetchedAt !== "number" || typeof meta.chunks !== "number") return undefined;
+  const parts = await Promise.all(Array.from({ length: meta.chunks }, (_, i) => db.collection(SIGNUP_CACHE).doc(`rows_${meta.fetchedAt}_${i}`).get()));
+  if (parts.some((part) => !part.exists)) return undefined;
+  return { at: meta.fetchedAt, rows: parts.flatMap((part) => (part.data()?.rows || []) as SignupRow[]), sources: meta.sources || [] };
+}
+
+async function storeSignups(value: Signups, at: number) {
+  const db = adminDb();
+  // Firestore ไม่รับ undefined — ผ่าน JSON ก่อนเพื่อตัดช่องที่ไม่มีค่า
+  const rows = JSON.parse(JSON.stringify(value.rows)) as SignupRow[];
+  const chunks = Math.ceil(rows.length / SIGNUP_CHUNK);
+  const previous = (await db.collection(SIGNUP_CACHE).doc("meta").get()).data() as { fetchedAt?: number; chunks?: number } | undefined;
+  // เขียนก้อนข้อมูลชุดใหม่ก่อน แล้วค่อยชี้ meta ไปหา — คนที่อ่านระหว่างนั้นยังเห็นชุดเก่าครบ
+  for (let i = 0; i < chunks; i++) await db.collection(SIGNUP_CACHE).doc(`rows_${at}_${i}`).set({ rows: rows.slice(i * SIGNUP_CHUNK, (i + 1) * SIGNUP_CHUNK) });
+  await db.collection(SIGNUP_CACHE).doc("meta").set({ fetchedAt: at, chunks, sources: value.sources });
+  if (previous?.fetchedAt && previous.fetchedAt !== at) for (let i = 0; i < (previous.chunks || 0); i++) await db.collection(SIGNUP_CACHE).doc(`rows_${previous.fetchedAt}_${i}`).delete().catch(() => undefined);
+}
+
+async function fetchSignupsFromSheets(): Promise<Signups> {
   const configs = sourceConfigs();
   const results = await Promise.all(configs.map(async (src) => {
     try {
@@ -100,10 +127,33 @@ async function webSignups(): Promise<{ rows: SignupRow[]; sources: SourceStatus[
       return { rows: [] as SignupRow[], status: { id: src.id, ok: false, rows: 0, message: error instanceof Error ? error.message : String(error) } };
     }
   }));
-  const value = { rows: results.flatMap((r) => r.rows), sources: results.map((r) => r.status) };
-  // เก็บ cache เฉพาะรอบที่ทุกชีตตอบ — สคริปต์หลับตัวเดียวต้องไม่ทำให้ตัวเลขหายไป 5 นาที
-  if (value.sources.length && value.sources.every((s) => s.ok)) webCache = { at: Date.now(), ...value };
+  return { rows: results.flatMap((r) => r.rows), sources: results.map((r) => r.status) };
+}
+
+let webCache: { at: number; rows: SignupRow[]; sources: SourceStatus[] } | undefined;
+/** ถามชีตทุกแหล่งแล้วเก็บสำเนา — เก็บเฉพาะรอบที่ทุกชีตตอบ สคริปต์หลับตัวเดียวต้องไม่ทำให้ตัวเลขหายไป */
+export async function refreshEventSignups(): Promise<Signups> {
+  const value = await fetchSignupsFromSheets();
+  if (value.sources.length && value.sources.every((s) => s.ok)) {
+    const at = Date.now();
+    webCache = { at, ...value };
+    await storeSignups(value, at).catch(() => undefined);
+  }
   return value;
+}
+
+async function webSignups(): Promise<Signups> {
+  if (webCache && Date.now() - webCache.at < 5 * 60000) return webCache;
+  const stored = await readStoredSignups().catch(() => undefined);
+  if (stored && Date.now() - stored.at < SIGNUP_FRESH_MS) {
+    // จำไว้ในเครื่อง 5 นาทีนับจากตอนอ่าน ไม่ใช่ตอนที่ชีตตอบ ไม่งั้นจะอ่าน Firestore ซ้ำทุกคำขอ
+    webCache = { at: Date.now(), rows: stored.rows, sources: stored.sources };
+    return webCache;
+  }
+  const live = await refreshEventSignups();
+  // ชีตตอบไม่ครบ แต่มีสำเนาครบชุดอยู่ = ใช้สำเนา ดีกว่าตัวเลขหาย
+  if (stored && !(live.sources.length && live.sources.every((s) => s.ok))) return { rows: stored.rows, sources: stored.sources };
+  return live;
 }
 
 // ---------- โต๊ะ pairing + เงินรับหน้าโต๊ะ (Firestore โปรเจกต์เดียวกัน) ----------
@@ -203,4 +253,6 @@ export async function markSignupPaid(ref: string, by: string): Promise<void> {
   try { data = JSON.parse(text); } catch { throw new Error("ชีตตอบกลับไม่ใช่ข้อมูล ลองอีกครั้ง"); }
   if (!data.ok) throw new Error(data.error || "บันทึกไม่สำเร็จ");
   webCache = undefined;
+  // สำเนาใน Firestore เก่าแล้วเช่นกัน — ให้คำขอถัดไปถามชีตใหม่
+  await adminDb().collection(SIGNUP_CACHE).doc("meta").set({ invalid: true }, { merge: true }).catch(() => undefined);
 }
