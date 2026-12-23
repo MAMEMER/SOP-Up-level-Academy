@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import { fetchAttempts, fetchPassRules, fetchSets } from "../lib/exam-run-store.ts";
 import { ATTEMPT_STATE_LABEL } from "../lib/exam-run.ts";
 import { listPlanAnswersFor } from "../lib/plan-exam-store.ts";
@@ -12,6 +12,7 @@ import { personSales, shiftRoster } from "../lib/sales-breakdown.ts";
 import { listStaff } from "../lib/staff-store.ts";
 import { SalesMethod, SalesPersonBlock } from "./SalesBreakdown.tsx";
 import { calculateKpiV2, groupLabels, missingLabels, positionLabels } from "../lib/kpi-v2-score.ts";
+import { storeKpiNumbers } from "../lib/kpi-v2-data.ts";
 import { fetchAllWorkProjects } from "../lib/work-projects-server-store.ts";
 import { OUTCOME_LABEL } from "../lib/project-review.ts";
 import { loadAutoSystem } from "../lib/staff-eval-auto-server.ts";
@@ -52,30 +53,47 @@ function Source({ href, children }: { href: string | null; children: React.React
 }
 
 async function KpiSection({ person, period, mistakes, self }: { person: Person; period: string; mistakes: MistakeRecord[] | null; self: boolean }) {
-  const [numbers, reviews] = await Promise.all([
+  const [numbers, reviews, store] = await Promise.all([
     loadPersonNumbers(person.code, period, person.position).catch(() => undefined),
-    fetchPeerReviews(period).catch(() => null)
+    fetchPeerReviews(period).catch(() => null),
+    storeKpiNumbers(period)
   ]);
   if (!mistakes || !reviews) return <Unavailable />;
-  const row = calculateKpiV2(period, [{ code: person.code, branch: person.branch, position: person.position, numbers }], mistakes, reviews)[0];
+  const row = calculateKpiV2(period, [{ code: person.code, branch: person.branch, position: person.position, numbers }], mistakes, reviews, store)[0];
+  const waiting = 100 - row.counted;
   const raw: [string, string][] = [];
   if (numbers?.advanced != null) raw.push(["งานขั้นสูง (งานที่มอบหมาย + สอนเกม + สกิล)", num(numbers.advanced)]);
-  if (numbers?.sales != null) raw.push(["ยอดขายสินค้าเทียบเป้า", num(numbers.sales)]);
-  if (numbers?.members != null) raw.push(["สมาชิกที่ชวนเทียบเป้า", num(numbers.members)]);
-  if (numbers?.events != null) raw.push(["คนมาอีเวนต์ที่ชวนเทียบเป้า", num(numbers.events)]);
   if (numbers?.skill) raw.push(["สกิลถึงระดับตามตำแหน่ง", `${numbers.skill.met} จาก ${numbers.skill.required}`]);
+  const partsWithData = row.revenueParts.filter((part) => part.score !== null).length;
   return (
     <>
       <p className="sr-total">
         <b>{row.total === null ? "ยังไม่มีข้อมูล" : row.total.toFixed(1)}</b>
         <span>คะแนนรวม {monthLabel(period)} · {positionLabels[row.position]}{row.trial ? " · รอบทดลอง ยังไม่นับเตือน" : row.band ? ` · ${row.band}` : ""}</span>
       </p>
+      {row.earned !== null ? (
+        <p className="sr-note">
+          เก็บได้ {num(row.earned)} จาก {row.counted} คะแนน
+          {waiting > 0 ? ` · อีก ${waiting} คะแนนยังไม่มีข้อมูล จึงยังไม่นำมาคิด คะแนนรวมด้านบนเทียบจาก ${row.counted} คะแนนที่มีข้อมูลแล้ว` : " · ข้อมูลครบทุกหมวด"}
+        </p>
+      ) : null}
       <ul className="sr-rows">
-        {row.groups.map((g) => (
-          <li key={g.group}>
-            <div><strong>{groupLabels[g.group]}</strong><small>น้ำหนัก {g.weight}%</small></div>
-            <span className="sr-score">{g.score === null ? <em>ไม่มีข้อมูล</em> : g.score.toFixed(1)}</span>
-          </li>
+        {row.groups.filter((g) => g.weight > 0).map((g) => (
+          <Fragment key={g.group}>
+            <li>
+              <div>
+                <strong>{groupLabels[g.group]}</strong>
+                <small>สัดส่วน {g.weight} คะแนน{g.score === null ? "" : ` · คะแนนหมวด ${num(g.score)} จาก 100`}{g.group === "revenue" && partsWithData ? ` · เฉลี่ยจาก ${partsWithData} ใน 4 ส่วนด้านล่าง` : ""}</small>
+              </div>
+              <span className="sr-score">{g.points === null ? <em>ยังไม่มีข้อมูล</em> : `${num(g.points)} จาก ${g.weight}`}</span>
+            </li>
+            {g.group === "revenue" ? row.revenueParts.map((part) => (
+              <li key={part.key} className="is-sub">
+                <div><strong>{missingLabels[part.key]}</strong></div>
+                <span className="sr-score">{part.score === null ? <em>ยังไม่มีข้อมูล</em> : `${num(part.score)} จาก 100`}</span>
+              </li>
+            )) : null}
+          </Fragment>
         ))}
         {raw.map(([label, value]) => (
           <li key={label} className="is-sub"><div><strong>{label}</strong></div><span className="sr-score">{value}</span></li>

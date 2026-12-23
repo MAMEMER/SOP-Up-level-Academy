@@ -2,6 +2,7 @@ import "server-only";
 import { shopOrders } from "./order-reads.ts";
 import { adminDb } from "./firebase-admin.ts";
 import { hasStoreHubCreds, storeHubGet, fetchEmployeeNames } from "./storehub-api.ts";
+import { storeHubSales } from "./storehub-sales-store.ts";
 import { calculateActuals, salesProgress, heroProductActuals, monthWeeks, passedWeeks, group4Score, type OnlinePayment, type Product, type TeamTargets, type Transaction, type StoreNumbers } from "./team-targets.ts";
 
 const COLLECTION = "sop_team_targets";
@@ -55,14 +56,16 @@ async function fetchTeamTargets(month: string) {
   const [year, m] = month.split("-").map(Number);
   const end = Date.UTC(year, m, 1) - 7 * 3600000;
   const db = adminDb();
-  const [targetDoc, paymentsSnap, ordersSnap, catalog, tx] = await Promise.all([
+  const [targetDoc, paymentsSnap, ordersSnap, sold] = await Promise.all([
     db.collection(COLLECTION).doc(month).get(),
     // Any of three timestamps can determine the month, including late approvals.
     db.collection("public_payments").where("status", "==", "verified")
       .select("status", "manualPaidAt", "verifiedAt", "createdAt", "amount", "eventType", "source").get(),
     shopOrders(),
-    products(), transactions(start, end)
+    // Bills come from the per-day store (lib/storehub-sales-store.ts), not a live StoreHub pull.
+    storeHubSales(start, end)
   ]);
+  const catalog: Product[] = sold.products, tx: Transaction[] = sold.transactions;
   const known = new Set(catalog.map(p => p.id));
   const missing = [...new Set(tx.flatMap(t => (t.items || []).map(i => i.productId).filter((id): id is string => Boolean(id) && !known.has(id))))];
   const resolved = [...catalog];
