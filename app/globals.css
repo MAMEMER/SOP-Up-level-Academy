@@ -10764,3 +10764,27 @@ a.peer-review__tr:hover,
   .scores-open { display: none; }
   .scores .owner-ops__date input { font-size: 16px; }
 }
+
+/* KPI score bar: one bar = 100 points, segment width = group weight, solid = earned */
+.kpi-bar { margin: 14px 0 0; --kb-basic: #D9742B; --kb-advanced: #6A5FD6; --kb-revenue: #2B9A68; --kb-team: #D2557A; }
+.kpi-bar .is-basic { --kb: var(--kb-basic); }
+.kpi-bar .is-advanced { --kb: var(--kb-advanced); }
+.kpi-bar .is-revenue { --kb: var(--kb-revenue); }
+.kpi-bar .is-team { --kb: var(--kb-team); }
+.kpi-bar__track { display: flex; gap: 3px; height: 30px; }
+.kpi-bar__seg { flex: 1 0 0; min-width: 0; overflow: hidden; border-radius: 6px; background: color-mix(in srgb, var(--kb) 24%, transparent); }
+.kpi-bar__seg > i { display: block; height: 100%; background: var(--kb); }
+.kpi-bar__seg.is-wait, .kpi-bar__key.is-wait { background: repeating-linear-gradient(135deg, rgba(45, 49, 66, 0.2) 0 3px, transparent 3px 7px); box-shadow: inset 0 0 0 1px rgba(45, 49, 66, 0.2); }
+.kpi-bar__legend { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0 20px; }
+.kpi-bar__legend > li > * { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; column-gap: 8px; min-height: 44px; padding: 6px 0; color: var(--color-ink); text-decoration: none; }
+.kpi-bar__key { grid-row: span 2; width: 22px; height: 12px; border-radius: 3px; background: linear-gradient(90deg, var(--kb) 0 60%, color-mix(in srgb, var(--kb) 24%, transparent) 60% 100%); }
+.kpi-bar__label { font-size: 13px; line-height: 1.4; color: var(--color-ink-soft); overflow-wrap: anywhere; }
+.kpi-bar__legend b { font-size: 18px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.kpi-bar__legend b small { font-size: 13px; font-weight: 400; color: var(--color-ink-soft); }
+.kpi-bar__legend b em { font-style: normal; font-size: 13.5px; font-weight: 400; color: var(--color-ink-soft); }
+.kpi-bar__legend a:hover .kpi-bar__label, .kpi-bar__legend a:focus-visible .kpi-bar__label { text-decoration: underline; }
+.kpi-bar__help { margin: 10px 0 0; font-size: 13px; line-height: 1.6; color: var(--color-ink-soft); }
+@media (max-width: 520px) {
+  .kpi-bar__legend { grid-template-columns: 1fr 1fr; gap: 0 14px; }
+  .kpi-bar__track { height: 26px; }
+}

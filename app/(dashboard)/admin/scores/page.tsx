@@ -7,7 +7,7 @@ import { isPeriod, MIN_RATERS_TO_SHOW, scorePeerReviews } from "../../../../lib/
 import { formatWorkDate } from "../../../../lib/workflow-records.ts";
 import { listStaff } from "../../../../lib/staff-store.ts";
 import { monthlyKpiV2 } from "../../../../lib/kpi-v2-data.ts";
-import { groupLabels, missingLabels, positionLabels } from "../../../../lib/kpi-v2-score.ts";
+import { missingLabels, positionLabels } from "../../../../lib/kpi-v2-score.ts";
 import { fetchMistakes, fetchPeerReviews } from "../../../../lib/kpi-v2-store.ts";
 import { monthlyGroupScores } from "../../../../lib/mistake-log.ts";
 import { loadSalesOverview } from "../../../../lib/kpi-v2-person-server.ts";
@@ -19,6 +19,7 @@ import { getFlowerMonth } from "../../../../lib/flower-target-server.ts";
 import { loadTeamTargets } from "../../../../lib/team-targets-server.ts";
 import { loadEventAttendance } from "../../../../lib/event-attendance-server.ts";
 import { GAMES, pace, type Game } from "../../../../lib/team-targets.ts";
+import { KpiScoreBar, KpiScoreBarHelp } from "../../../../components/KpiScoreBar.tsx";
 import { StaffRecordView, type RecordPerson } from "../../../../components/StaffRecordView.tsx";
 
 // ภาพรวมคะแนนทั้งทีม — หน้าเดียวที่เริ่มจากทั้งร้าน แล้วกดเจาะลงไปได้ทุกชั้น:
@@ -429,6 +430,8 @@ async function PeopleBoard({ period, today, people, sort, base }: { period: stri
         <Stat href={`/admin/kpi-v2?period=${period}`} label="ยังคิดคะแนนไม่ได้" value={`${noData.length} คน`} note={noData.length ? noData.map((row) => row.p.name).join(" · ") : "ข้อมูลครบทุกคน"} tone={noData.length ? "wait" : "ok"} />
       </div>
 
+      <KpiScoreBarHelp />
+
       {groupsOf.map((group) => (
         <div className="scores-group" key={group.title}>
           <h4>{group.title} <small>{group.list.length} คน</small></h4>
@@ -442,6 +445,7 @@ async function PeopleBoard({ period, today, people, sort, base }: { period: stri
                     <span className="scores-name"><strong>{p.name}</strong><small>{BRANCH_LABEL[p.branch] || p.branch}{p.position ? ` · ${positionLabels[p.position]}` : ""}</small></span>
                     <span className="scores-open">ดูทั้งหมดของคนนี้</span>
                   </Link>
+                  {p.onRoster && k ? <KpiScoreBar groups={k.groups} hrefFor={(g) => `${self}#${g === "basic" ? "mistake" : g === "advanced" ? "task" : g === "revenue" ? "sales" : "peer"}`} /> : null}
                   <div className="sr-stats">
                     <Stat
                       href={`${self}#kpi`}
@@ -450,9 +454,6 @@ async function PeopleBoard({ period, today, people, sort, base }: { period: stri
                       note={!p.onRoster ? "ลงกะช่วยงาน ไม่ได้คิด KPI" : k?.total == null ? (k?.missing.length ? `ขาด: ${k.missing.map((part) => missingLabels[part]).join(", ")}` : "ยังไม่มีข้อมูลเดือนนี้") : `${k.earned === null ? "" : `เก็บได้ ${one(k.earned)} จาก ${k.counted} คะแนน · `}${k.band || ""}${k.trial ? " · รอบทดลอง" : ""}${k.capped ? " · ติดเพดาน" : ""}`}
                       tone={!p.onRoster || k?.total == null ? "wait" : k.band === "เตือน" ? "bad" : k.band === "incentive" ? "ok" : undefined}
                     />
-                    {k ? k.groups.filter((g) => g.weight > 0).map((g) => (
-                      <Stat key={g.group} href={`${self}#${g.group === "basic" ? "mistake" : g.group === "advanced" ? "task" : g.group === "revenue" ? "sales" : "peer"}`} label={groupLabels[g.group]} value={g.points === null ? "ยังไม่มีข้อมูล" : `${one(g.points)} จาก ${g.weight}`} note={g.points === null ? `สัดส่วน ${g.weight} คะแนน` : `คะแนนหมวด ${one(g.score!)} จาก 100`} tone={g.points === null ? "wait" : undefined} />
-                    )) : null}
                     <Stat href={`${self}#sales`} label="ยอดขาย" value={sold === null ? "โหลดไม่ได้" : baht(sold)} note={sold === null ? "ดึงจาก StoreHub ไม่สำเร็จ" : ownTarget ? `เป้า ${baht(ownTarget)} · ${one((sold / ownTarget) * 100)}%` : "ยังไม่มีเป้าของตัวเอง"} tone={sold === null ? "wait" : ownTarget && sold >= ownTarget ? "ok" : undefined} />
                     <Stat href={`${self}#exam`} label="สอบข้อเขียน" value={!exam ? "โหลดไม่ได้" : exam.latest === null ? (exam.taken ? "รอตรวจ" : "ยังไม่เคยสอบ") : `${one(exam.latest)}%`} note={exam && exam.graded ? `ล่าสุด · ผ่าน ${exam.passed} จาก ${exam.graded} ครั้ง` : undefined} tone={!exam || exam.latest === null ? "wait" : undefined} />
                     <Stat href={`${self}#mistake`} label="ความผิด SOP" value={mistakeCount === null ? "โหลดไม่ได้" : `${mistakeCount} ครั้ง`} note={mistakeLost ? `หัก ${one(mistakeLost)} คะแนน` : mistakeCount === 0 ? "ไม่มีบันทึกเดือนนี้" : undefined} tone={mistakeCount === null ? "wait" : mistakeCount ? "bad" : "ok"} />
