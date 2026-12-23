@@ -132,6 +132,8 @@ export async function searchTeamProducts(query: string) {
 export async function loadStoreHubEventData(fromDate: string, toDate: string) {
   const start = Date.parse(`${fromDate}T00:00:00+07:00`);
   const end = Math.min(Date.parse(`${toDate}T00:00:00+07:00`) + 86400000, Date.now());
-  const [catalog, tx] = await Promise.all([products(), end > start ? transactions(start, end) : Promise.resolve([] as Transaction[])]);
-  return { products: catalog, transactions: tx };
+  if (end <= start) return { products: [] as Product[], transactions: [] as Transaction[] };
+  // Stored bills (lib/storehub-sales-store.ts): no live StoreHub pull, no full product list.
+  const sold = await storeHubSales(start, end);
+  return { products: sold.products as Product[], transactions: sold.transactions as Transaction[] };
 }
