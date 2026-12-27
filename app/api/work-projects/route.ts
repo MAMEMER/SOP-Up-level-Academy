@@ -584,7 +584,12 @@ export async function POST(request: Request) {
         // งานที่ไม่เคยส่งต่อ → ได้รายการเดียวเหมือนเดิม
         // เจ้าของปรับคะแนนเอง (points) → รายการเดียวของคนที่ตรวจ ตามเลขที่เจ้าของใส่
         const override = reviewPointsOverride(body.points);
-        const auto = splitReviewByOwner(project, { assignee, dueDate, submittedDate, hadRevision });
+        // กดยืนยันซ้ำ (ดับเบิลคลิก/กดใหม่ตอนหน้ายังไม่รีเฟรช) ไม่ต้องหักคะแนนซ้ำ — งานเดียวกัน คนเดียวกัน วันส่งเดียวกัน = ผลตรวจเดิม
+        // (เคย 26 ส.ค. 69: UP-003 โดน −15 ซ้ำ 8 รายการ) · เจ้าของปรับคะแนนเอง (points) ยังเพิ่มได้ตามเดิม
+        if (override === null && (project.reviews || []).some((r) => r.assignee === assignee && !r.manual && r.submittedDate === submittedDate)) {
+          return NextResponse.json({ ok: true, duplicate: true, entries: 0 });
+        }
+        const auto =splitReviewByOwner(project, { assignee, dueDate, submittedDate, hadRevision });
         const splits = override === null ? auto : [{ ...auto[0], assignee, points: override }];
         const note = str(body.note).trim();
         const reviewImages = safeUrls(body.images);
