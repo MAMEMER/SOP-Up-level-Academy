@@ -28,6 +28,7 @@ import { TodaySummary } from "../../components/TodaySummary.tsx";
 import { formatWorkDate } from "../../lib/workflow-records.ts";
 import { resolveEmployeeByEmail } from "../../lib/employee-directory.ts";
 import { teamRecordName } from "../../lib/store-config.ts";
+import { GymOnlineTestBanner } from "../../components/GymOnlineTestBanner.tsx";
 
 // หน้าแรก = "งานที่มอบหมายให้ฉัน" เป็นหลัก แยกเป็น 3 ประเภทให้ชัด (รายวัน · งานประจำ/เป็นรอบ ·
 // งานโปรเจกต์) แล้วต่อด้วยออเดอร์ที่ต้องส่ง. รายการรวมยาวๆ ของทั้งร้านย้ายไปอยู่หน้าของมันเอง
@@ -75,6 +76,7 @@ export default async function HomePage() {
 
   return (
     <main className="page">
+      <GymOnlineTestBanner />
       <section className="board-hero apple-store-hero">
         <div>
           <p className="eyebrow">หน้าหลัก</p>

@@ -10788,3 +10788,110 @@ a.peer-review__tr:hover,
   .kpi-bar__legend { grid-template-columns: 1fr 1fr; gap: 0 14px; }
   .kpi-bar__track { height: 26px; }
 }
+
+/* ======================================================================
+   Gym Online trial guide (/gym-online-test) + home card
+   editorial: eyebrow → heading → text, thin lines between steps, no nested boxes.
+   touch targets ≥44px · inputs 16px · screenshots never wider than the column
+   ====================================================================== */
+.gym-guide { max-width: 920px; }
+.gym-guide .primary-action, .gym-banner-cta {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; padding: 0 18px; border-radius: 999px; border: 0; cursor: pointer;
+  font: inherit; font-size: 15px; font-weight: 600; text-decoration: none; white-space: nowrap;
+  background: linear-gradient(135deg, var(--color-cta-1), var(--color-cta-2)); color: #fff;
+  box-shadow: 0 6px 16px rgba(255, 140, 66, 0.3);
+}
+.gym-guide .primary-action:focus-visible, .gym-guide .gym-reset:focus-visible, .gym-tick input:focus-visible, .gym-banner:focus-visible {
+  outline: 3px solid var(--color-orange); outline-offset: 2px;
+}
+.gym-guide .gym-reset {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px;
+  border-radius: 999px; border: 1px solid rgba(255, 140, 66, 0.45); background: #fff;
+  color: var(--color-ink); font: inherit; font-size: 15px; cursor: pointer;
+}
+.gym-guide .gym-reset:hover { border-color: var(--color-orange); color: var(--color-orange-deep); }
+.gym-open-line { margin-top: 10px !important; color: var(--color-orange-deep) !important; font-weight: 600; }
+.gym-muted { color: var(--color-ink-soft); font-size: 15px; margin: 8px 0 0; }
+.gym-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px 24px; margin: 12px 0 0; padding: 8px 0 0; border-top: 1px solid rgba(45, 49, 66, 0.1); }
+.gym-facts > div { padding: 8px 0; }
+.gym-facts dt { font-size: 20px; font-weight: 600; color: var(--color-ink); }
+.gym-facts dd { margin: 0; font-size: 14px; color: var(--color-ink-soft); }
+.gym-section { margin-top: 40px; padding-top: 18px; border-top: 1px solid rgba(45, 49, 66, 0.1); }
+.gym-section > h3 { margin: 2px 0 0; font-size: clamp(20px, 2.4vw, 26px); line-height: 1.3; }
+.gym-list { margin: 10px 0 0; padding-left: 22px; display: grid; gap: 6px; font-size: 16px; line-height: 1.7; }
+.gym-roles { display: grid; gap: 10px; margin-top: 12px; }
+.gym-roles > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; align-items: start; }
+.gym-roles p { margin: 0; line-height: 1.7; }
+.gym-role {
+  display: inline-flex; align-items: center; justify-content: center; padding: 2px 12px; border-radius: 999px;
+  font-size: 13px; font-weight: 600; line-height: 1.6; white-space: nowrap; color: #fff;
+}
+.gym-role.is-admin { background: #B4441A; }
+.gym-role.is-judge { background: #6D3FD0; }
+.gym-role.is-all { background: #0F766E; }
+.gym-steps { list-style: none; margin: 8px 0 0; padding: 0; }
+.gym-step { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 250px); gap: 28px; align-items: start; padding: 26px 0; border-top: 1px solid rgba(45, 49, 66, 0.1); }
+.gym-step:first-child { border-top: 0; padding-top: 12px; }
+.gym-step.is-textonly { grid-template-columns: minmax(0, 1fr); }
+.gym-step-who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
+.gym-step h4 { margin: 0; font-size: 20px; line-height: 1.35; }
+.gym-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.gym-btnname { font-weight: 600; background: var(--color-cream-2); border: 1px solid rgba(255, 140, 66, 0.35); border-radius: 8px; padding: 0 8px; white-space: nowrap; }
+.gym-note { margin: 12px 0 0; padding-left: 12px; border-left: 3px solid var(--color-orange); font-size: 15px; line-height: 1.6; color: var(--color-ink); }
+.gym-see { margin: 12px 0 0; font-size: 15px; line-height: 1.65; color: var(--color-ink-soft); }
+.gym-see b { color: var(--color-ink); }
+.gym-shots { display: grid; gap: 12px; }
+.gym-shots.is-multi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.gym-shot { margin: 0; min-width: 0; }
+.gym-shot img { display: block; width: 100%; max-width: 100%; height: auto; border-radius: 16px; border: 1px solid rgba(45, 49, 66, 0.12); box-shadow: 0 12px 26px -16px rgba(90, 60, 30, 0.45); }
+.gym-shot figcaption { margin-top: 6px; font-size: 13px; color: var(--color-ink-soft); text-align: center; }
+.gym-tick { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; align-items: start; min-height: 44px; padding: 10px 8px; margin: 0 -8px; border-radius: 12px; cursor: pointer; font-size: 16px; line-height: 1.6; }
+.gym-tick:hover { background: var(--color-cream-2); }
+.gym-tick input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--color-cta-1); }
+.gym-tick.is-done > span { color: var(--color-ink-soft); text-decoration: line-through; }
+.gym-step .gym-tick { margin-top: 10px; font-weight: 600; }
+.gym-checks { display: grid; gap: 2px; margin-top: 8px; }
+.gym-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.gym-bar-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.gym-count { font-variant-numeric: tabular-nums; color: var(--color-ink-soft); font-size: 15px; }
+.gym-bot { margin: 12px 0 0; }
+.gym-bot > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 4px 16px; padding: 10px 0; border-bottom: 1px solid rgba(45, 49, 66, 0.1); }
+.gym-bot dt { font-weight: 600; }
+.gym-bot dd { margin: 0; line-height: 1.65; }
+.gym-foot { margin: 48px 0 0; padding-top: 16px; border-top: 1px solid rgba(45, 49, 66, 0.1); font-size: 14px; color: var(--color-ink-soft); }
+.gym-bug-modal .gym-bug-x { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 999px; border: 1px solid rgba(45, 49, 66, 0.12); background: #fff; color: var(--color-ink); cursor: pointer; }
+.gym-bug-label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; color: var(--color-ink); }
+.gym-bug-label textarea { font: inherit; font-size: 16px; font-weight: 400; line-height: 1.5; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(45, 49, 66, 0.18); background: #fff; resize: vertical; }
+.gym-bug-modal .fab-shot-x { width: 28px; height: 28px; }
+@media (max-width: 640px) {
+  .gym-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+  .gym-facts dt { font-size: 18px; }
+  .gym-step { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .gym-shots { max-width: 280px; margin: 0 auto; width: 100%; }
+  .gym-shots.is-multi { max-width: none; }
+  .gym-bot > div { grid-template-columns: minmax(0, 1fr); }
+  .gym-links .primary-action { flex: 1 1 auto; }
+  .gym-bar-actions, .gym-bar-actions > * { width: 100%; }
+}
+
+/* home card → /gym-online-test (same shape as the other home banners, Guild orange) */
+.gym-banner {
+  display: flex; align-items: center; gap: 12px;
+  margin-top: 16px; padding: 14px 16px; min-height: 44px;
+  border-radius: 18px; text-decoration: none; color: var(--color-ink);
+  border: 1.5px solid rgba(255, 140, 66, 0.45);
+  background: linear-gradient(135deg, rgba(255, 248, 231, 0.98), rgba(255, 237, 213, 0.96));
+}
+.gym-banner:hover { border-color: rgba(184, 86, 20, 0.7); }
+.gym-banner-icon { flex: 0 0 auto; width: 28px; height: 28px; color: var(--color-orange-deep); }
+.gym-banner-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.gym-banner-eyebrow { font-size: 12px; font-weight: 700; letter-spacing: 0.05em; color: var(--color-orange-deep); }
+.gym-banner-title { font-size: 16px; font-weight: 700; line-height: 1.35; color: var(--color-ink); }
+.gym-banner-detail { font-size: 14px; line-height: 1.45; color: var(--color-ink-soft); }
+@media (max-width: 480px) {
+  .gym-banner { flex-wrap: wrap; }
+  .gym-banner-icon { display: none; }
+  .gym-banner-cta { width: 100%; }
+}
+.gym-bug-modal .fab-sub { font-size: 14px; font-weight: 400; margin: 6px 0 16px; }

@@ -16,11 +16,11 @@ type Shot = { id: string; dataUrl: string };
 // compress to a JPEG data URL and ride it along inside the Firestore ticket doc
 // (no Storage upload, no extra rules, no login). 3 × ~300KB keeps the doc safely
 // under Firestore's 1MB document limit.
-const MAX_FILES = 3;
+export const MAX_FILES = 3;
 const IMG_BUDGET = 300 * 1024; // per data-URL length (chars ≈ bytes)
 const IMG_MAX_DIM = 1280;
 
-function compressImage(file: File): Promise<string | null> {
+export function compressImage(file: File): Promise<string | null> {
   return new Promise((resolve) => {
     if (!file || !file.type.startsWith("image/")) { resolve(null); return; }
     const url = URL.createObjectURL(file);
