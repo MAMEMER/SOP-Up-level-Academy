@@ -152,6 +152,7 @@ export const staffPagesSection: SiteSection = {
     { href: "/work-guide", label: "คู่มืองานของฉัน", detail: "งานพื้นฐานและเกณฑ์สกิล" },
     { href: "/leave-request", label: "ขอวันหยุด", detail: "พนักงานขอวันหยุดประจำปี ล่วงหน้า 1 เดือน" },
     { href: "/meeting-notes", label: "บันทึกการประชุม", detail: "อ่านเรื่องที่ประชุมกันไว้ · กดรับทราบ", keywords: "ประชุม meeting" },
+    { href: "/gym-online-test", label: "คู่มือลอง Gym Online", detail: "ทีมงานลอง Gym Online ใน Duel ทีละขั้น ติ๊กสิ่งที่ลองแล้ว · ปุ่มแจ้งบัค", keywords: "gym online duel ทดลอง ทดสอบ คู่มือ discord แจ้งบัค" },
     { href: "/townhall", label: "สไลด์ Townhall", detail: "สไลด์ประชุมทีม เลื่อนดูในเว็บได้เลย · ตั้งค่าที่ sop_config/townhall" },
     { href: "/training", label: "คู่มืองาน", detail: "คู่มือที่พนักงานอ่าน" },
     { href: "/my-plan-exam", label: "โจทย์วางแผนสินค้า (พนักงาน)", detail: "หน้าที่พนักงานทำโจทย์วางแผนสินค้าที่แอดมินมอบให้ · ไม่เห็นเฉลย กดส่งเอง", keywords: "วางแผนสินค้า สั่งของ นับของ โจทย์ สอบ" },
