@@ -13,7 +13,7 @@ import { deleteProjectReview, reviewApproveWork, reviewRequestFix } from "../lib
 import { sortProgressNewestFirst, type WorkProject } from "../lib/work-projects.ts";
 
 // ตรวจงานที่มอบหมาย + คิดคะแนน KPI รายคน. แต่ละคนที่มีชื่อในงานได้ผลคะแนนแยกกัน:
-//   ยืนยันผ่าน → เร็ว +1 / ตรงเวลา 0 / แก้ทัน +1 คืน / ช้า −3 ต่อวัน
+//   ยืนยันผ่าน → เร็ว +1 / ตรงเวลา 0 / แก้ทัน +1 คืน / ช้า −1 ต่อวัน
 //   ให้แก้ไข   → −1 ทันที + ตั้งกำหนดส่งใหม่
 // คะแนนถูกบันทึกก็ต่อเมื่อกดยืนยันผลตรวจเท่านั้น แล้วไหลเข้าหน้าคะแนนพนักงานอัตโนมัติ.
 export function ProjectReviewPanel({

@@ -67,18 +67,18 @@ describe("computeReviewPoints — กติกาคะแนนงานที�
     assert.equal(r.points, 1);
   });
 
-  it("ช้ากว่ากำหนด 2 วัน → −6", () => {
+  it("ช้ากว่ากำหนด 2 วัน → −2", () => {
     const r = computeReviewPoints({ verdict: "approve", dueDate: "2026-08-17", submittedDate: "2026-08-19", hadRevision: false });
     assert.equal(r.outcome, "late");
     assert.equal(r.daysLate, 2);
-    assert.equal(r.points, -6);
+    assert.equal(r.points, -2);
   });
 
   it("ช้าแม้เคยสั่งแก้ (แก้ไม่ทันกำหนดใหม่) → คิดช้าจากกำหนดใหม่", () => {
     const r = computeReviewPoints({ verdict: "approve", dueDate: "2026-08-20", submittedDate: "2026-08-21", hadRevision: true });
     assert.equal(r.outcome, "late");
     assert.equal(r.daysLate, 1);
-    assert.equal(r.points, -3);
+    assert.equal(r.points, -1);
   });
 });
 
