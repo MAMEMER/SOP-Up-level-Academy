@@ -9,7 +9,7 @@ import { STOREHUB_STORES, storeHubEmployees, storeHubSales } from "./storehub-sa
 import { isPeriod } from "./peer-review.ts";
 import { fetchAllWorkProjects } from "./work-projects-server-store.ts";
 import { getGrowthPct, getPersonTargets, getTeachLogs } from "./kpi-v2-person-store.ts";
-import { personNumbers, type PersonNumbers } from "./kpi-v2-person-numbers.ts";
+import { personNumbers, TEACH_BRANCH, type PersonNumbers } from "./kpi-v2-person-numbers.ts";
 import { saleRows, salesTargets, bucketKey, type SaleProduct, type SaleTransaction, type Shift } from "./kpi-v2-sales.ts";
 import { isWorkingAssignment, type ShiftAssignment } from "./shift-schedule.ts";
 const stores = STOREHUB_STORES;
@@ -56,11 +56,34 @@ async function referralCounts(collection: string, period: string, staffCode: str
   }
   return count;
 }
+/** กะทำงานจริง (s1/s2) ของเดือน รายคน: ทั้งหมด และเฉพาะเสนาเฟสท์ — ใช้ปรับเป้าสอนเกม */
+const shiftCountCache = new Map<string, { at: number; value: Promise<Record<string, { total: number; senafest: number }>> }>();
+export function loadShiftCounts(period: string): Promise<Record<string, { total: number; senafest: number }>> {
+  const cached = shiftCountCache.get(period);
+  if (cached && Date.now() - cached.at < 60000) return cached.value;
+  const value = (async () => {
+    if (!isPeriod(period) || !hasAdminCredentials()) throw new Error("schedule_unavailable");
+    const snapshot = await adminDb().collection("schedule_shifts").where("workDate", ">=", `${period}-01`).where("workDate", "<=", `${period}-31`).get();
+    const counts: Record<string, { total: number; senafest: number }> = {};
+    for (const doc of snapshot.docs) {
+      const d = doc.data();
+      if (!d.staffCode || !d.assignment || !isWorkingAssignment(d.assignment as ShiftAssignment)) continue;
+      const row = counts[String(d.staffCode)] ||= { total: 0, senafest: 0 };
+      row.total++;
+      if (d.branch === TEACH_BRANCH) row.senafest++;
+    }
+    return counts;
+  })();
+  const entry = { at: Date.now(), value };
+  shiftCountCache.set(period, entry);
+  value.catch(() => { if (shiftCountCache.get(period) === entry) shiftCountCache.delete(period); });
+  return value;
+}
 export async function loadPersonNumbers(staffCode: string, period: string, position?: import("./kpi-v2-score.ts").Position): Promise<PersonNumbers> {
   if (!isPeriod(period) || !hasAdminCredentials()) throw new Error("person_numbers_unavailable");
-  const [targets, projects, logs, overview, members, eventCustomers, skillDoc] = await Promise.all([getPersonTargets(period), fetchAllWorkProjects(), getTeachLogs(period), loadSalesOverview(period).catch(() => undefined), referralCounts("users", period, staffCode, true).catch(() => undefined), referralCounts("event_signup_branches", period, staffCode, false).catch(() => undefined), adminDb().collection("sop_skill_levels").doc(staffCode).get().catch(() => undefined)]);
+  const [targets, projects, logs, overview, members, eventCustomers, skillDoc, shiftCounts] = await Promise.all([getPersonTargets(period), fetchAllWorkProjects(), getTeachLogs(period), loadSalesOverview(period).catch(() => undefined), referralCounts("users", period, staffCode, true).catch(() => undefined), referralCounts("event_signup_branches", period, staffCode, false).catch(() => undefined), adminDb().collection("sop_skill_levels").doc(staffCode).get().catch(() => undefined), loadShiftCounts(period).catch(() => undefined)]);
   const target = targets[staffCode] || {};
-  return personNumbers(staffCode, period, { position, skillLevels: skillDoc?.exists ? (skillDoc.data()?.levels || {}) : undefined, teachCount: logs.filter(log => log.staffCode === staffCode).length, productSales: overview ? overview.sales[staffCode] || 0 : undefined, productTarget: overview?.people[staffCode]?.target, members, eventCustomers, targets: target, projects });
+  return personNumbers(staffCode, period, { position, skillLevels: skillDoc?.exists ? (skillDoc.data()?.levels || {}) : undefined, teachCount: logs.filter(log => log.staffCode === staffCode).length, ...(shiftCounts ? { senafestShifts: shiftCounts[staffCode]?.senafest || 0, totalShifts: shiftCounts[staffCode]?.total || 0 } : {}), productSales: overview ? overview.sales[staffCode] || 0 : undefined, productTarget: overview?.people[staffCode]?.target, members, eventCustomers, targets: target, projects });
 }
 async function fetchSales(period: string) {
   const [year, month] = period.split("-").map(Number);

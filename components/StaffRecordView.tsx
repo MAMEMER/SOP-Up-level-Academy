@@ -87,6 +87,15 @@ async function KpiSection({ person, period, mistakes, self }: { person: Person; 
               </div>
               <span className="sr-score">{g.points === null ? <em>ยังไม่มีข้อมูล</em> : `${num(g.points)} จาก ${g.weight}`}</span>
             </li>
+            {g.group === "advanced" && numbers?.teach ? (
+              <li className="is-sub">
+                <div>
+                  <strong>สอนเกมลูกค้า</strong>
+                  <small>{numbers.teach.senafestShifts === undefined ? `เป้า ${numbers.teach.base} ครั้ง` : numbers.teach.target === 0 ? `เดือนนี้เข้าเสนาเฟสท์ ${numbers.teach.senafestShifts} จาก ${numbers.teach.totalShifts} กะ ไม่นับส่วนนี้` : `เข้าเสนาเฟสท์ ${numbers.teach.senafestShifts} จาก ${numbers.teach.totalShifts} กะ · เป้าเต็ม ${numbers.teach.base} ครั้ง ปรับตามกะเหลือ ${numbers.teach.target}`}</small>
+                </div>
+                <span className="sr-score">{numbers.teach.target === 0 ? <em>ไม่นับ</em> : `${numbers.teach.count} จาก ${numbers.teach.target} ครั้ง`}</span>
+              </li>
+            ) : null}
             {g.group === "advanced" && numbers?.skill ? (
               <li className="is-sub"><div><strong>สกิลถึงระดับตามตำแหน่ง</strong></div><span className="sr-score">{numbers.skill.met} จาก {numbers.skill.required}</span></li>
             ) : null}

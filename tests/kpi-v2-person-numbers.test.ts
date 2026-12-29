@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { personNumbers, SKILL_PART_ENABLED } from "../lib/kpi-v2-person-numbers.ts";
+import { personNumbers, SKILL_PART_ENABLED, teachTargetForShifts } from "../lib/kpi-v2-person-numbers.ts";
 import type { WorkProject } from "../lib/work-projects.ts";
 
 const base = { targets: {}, projects: [] };
 test("excludes missing targets and caps each available achievement", () => {
   assert.deepEqual(personNumbers("A", "2026-12", base), {});
-  assert.deepEqual(personNumbers("A", "2026-12", { ...base, teachCount: 15, productSales: 50, productTarget: 100, targets: { teachTarget: 10 } }), { advanced: 100, sales: 50 });
-  assert.deepEqual(personNumbers("A", "2026-12", { ...base, teachCount: 0, targets: { teachTarget: 10 } }), { advanced: 0 });
+  assert.deepEqual(personNumbers("A", "2026-12", { ...base, teachCount: 15, productSales: 50, productTarget: 100, targets: { teachTarget: 10 } }), { teach: { count: 15, target: 10, base: 10 }, advanced: 100, sales: 50 });
+  assert.deepEqual(personNumbers("A", "2026-12", { ...base, teachCount: 0, targets: { teachTarget: 10 } }), { teach: { count: 0, target: 10, base: 10 }, advanced: 0 });
 });
 test("assigned work counts passed and on-time submissions against the target", () => {
   const project = { id: "a", branch: "bangkae", title: "Task", startDate: "2026-12-01", endDate: "2026-12-05", assignees: ["A"], status: "done", createdBy: "owner", createdAt: "", updatedAt: "", progress: [], reviews: [{ id: "r", assignee: "A", outcome: "ontime_pass", dueDate: "2026-12-05", submittedDate: "2026-12-05", daysLate: 0, points: 0, confirmedBy: "owner", confirmedAt: "2026-12-06" }] } satisfies WorkProject;
@@ -38,4 +38,18 @@ test("hard skills use position requirements and omit missing documents", () => {
 test("zero referrals count when targets exist but missing inputs or targets do not", () => {
   assert.deepEqual(personNumbers("A", "2026-12", { ...base, members: 0, eventCustomers: 0, targets: { memberTarget: 1, eventTarget: 1 } }), { members: 0, events: 0 });
   assert.deepEqual(personNumbers("A", "2026-12", { ...base, members: 0, eventCustomers: 0 }), {});
+});
+
+test("teach target follows the share of shifts worked at Senafest", () => {
+  assert.equal(teachTargetForShifts(8, 23, 24), 8);
+  assert.equal(teachTargetForShifts(4, 16, 23), 3);
+  assert.equal(teachTargetForShifts(8, 9, 25), 3);
+  assert.equal(teachTargetForShifts(4, 1, 21), 0);
+  assert.equal(teachTargetForShifts(4, 0, 20), 0);
+  assert.equal(teachTargetForShifts(4, 5, 0), 0);
+  assert.equal(teachTargetForShifts(4), 4);
+  assert.equal(teachTargetForShifts(undefined, 5, 5), undefined);
+  // no Senafest shifts = no chance to teach: the part drops out instead of scoring 0
+  assert.deepEqual(personNumbers("A", "2026-12", { ...base, teachCount: 0, senafestShifts: 0, totalShifts: 20, targets: { teachTarget: 4 } }), { teach: { count: 0, target: 0, base: 4, senafestShifts: 0, totalShifts: 20 } });
+  assert.equal(personNumbers("A", "2026-12", { ...base, teachCount: 2, senafestShifts: 16, totalShifts: 23, targets: { teachTarget: 4 } }).advanced, 2 / 3 * 100);
 });

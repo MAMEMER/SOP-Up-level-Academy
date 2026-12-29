@@ -8,6 +8,8 @@ import { isPeriod } from "../../../../lib/peer-review.ts";
 import { listStaff } from "../../../../lib/staff-store.ts";
 import { workBranchFor } from "../../../../lib/delivery-tasks-server.ts";
 import { formatWorkDate } from "../../../../lib/workflow-records.ts";
+import { teachTargetForShifts } from "../../../../lib/kpi-v2-person-numbers.ts";
+import { loadShiftCounts } from "../../../../lib/kpi-v2-person-server.ts";
 import { deleteTeachLog, getPersonTargets, getTeachLogs, saveTeachLogs, TEACH_GAMES, type TeachLog } from "../../../../lib/kpi-v2-person-store.ts";
 
 export const dynamic = "force-dynamic";
@@ -58,7 +60,7 @@ export default async function AdminTeachLog({ searchParams }: { searchParams: Pr
   const params = await searchParams;
   const today = formatWorkDate();
   const period = isPeriod(params.period) ? params.period : today.slice(0, 7);
-  const [staff, logs, targets] = await Promise.all([listStaff(), getTeachLogs(period).catch(() => null), getPersonTargets(period).catch(() => ({} as Awaited<ReturnType<typeof getPersonTargets>>))]);
+  const [staff, logs, targets, shifts] = await Promise.all([listStaff(), getTeachLogs(period).catch(() => null), getPersonTargets(period).catch(() => ({} as Awaited<ReturnType<typeof getPersonTargets>>)), loadShiftCounts(period).catch(() => undefined)]);
   const people = staff.filter((person) => person.code && person.onRoster && person.active !== false);
   const codes = [...new Set([...people.map((person) => person.code), ...(logs || []).map((log) => log.staffCode)])];
   const nameOf = (code: string) => staff.find((person) => person.code === code)?.name || code;
@@ -68,7 +70,7 @@ export default async function AdminTeachLog({ searchParams }: { searchParams: Pr
     <main className="page skill-review kpi-person-page">
       <Link href="/admin" className="back-link">← กลับหน้าแอดมิน</Link>
       <section className="board-hero">
-        <div><h2>สรุปการสอนเกม</h2><p>นับจำนวนครั้งที่สอนลูกค้าเทียบเป้าของแต่ละคน เจ้าของใส่แทนพนักงานได้</p></div>
+        <div><h2>สรุปการสอนเกม</h2><p>เป้าปรับตามสัดส่วนกะที่เข้าเสนาเฟสท์ คนที่ไม่ได้เข้าไม่นับคะแนนส่วนนี้ เจ้าของใส่แทนพนักงานได้</p></div>
         <form className="owner-ops__date"><label>เดือน <input type="month" name="period" defaultValue={period} /></label><button>ดู</button></form>
       </section>
       {params.status && messages[params.status] ? <p className="input-status">{messages[params.status]}</p> : null}
@@ -90,13 +92,15 @@ export default async function AdminTeachLog({ searchParams }: { searchParams: Pr
         <h3>รายคน เดือน {period}</h3>
         {logs === null ? <p>ไม่สามารถโหลดรายการได้</p> : codes.length === 0 ? <p>ยังไม่มีรายการ</p> : codes.map((code) => {
           const own = logs.filter((log) => log.staffCode === code);
-          const target = targets[code]?.teachTarget;
+          const base = targets[code]?.teachTarget;
+          const shift = shifts ? shifts[code] || { total: 0, senafest: 0 } : undefined;
+          const target = teachTargetForShifts(base, shift?.senafest, shift?.total);
           const customers = own.reduce((sum, log) => sum + log.customers, 0);
           return (
             <details className="teach-admin__person" key={code}>
               <summary>
                 <strong>{nameOf(code)}</strong>
-                <span>{own.length} ครั้ง{target ? ` จากเป้า ${target}` : " · ยังไม่ตั้งเป้า"}{own.length ? ` · ลูกค้า ${customers} คน` : ""}</span>
+                <span>{own.length} ครั้ง{target === undefined ? " · ยังไม่ตั้งเป้า" : target === 0 ? " · ไม่นับคะแนน" : ` จากเป้า ${target}`}{shift ? ` · เสนาเฟสท์ ${shift.senafest} จาก ${shift.total} กะ` : ""}{own.length ? ` · ลูกค้า ${customers} คน` : ""}</span>
               </summary>
               {own.length === 0 ? <p>ยังไม่มีรายการเดือนนี้</p> : own.map((log) => (
                 <div className="teach-admin__log" key={log.id}>
