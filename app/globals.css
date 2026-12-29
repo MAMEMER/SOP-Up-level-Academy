@@ -10895,3 +10895,17 @@ a.peer-review__tr:hover,
   .gym-banner-cta { width: 100%; }
 }
 .gym-bug-modal .fab-sub { font-size: 14px; font-weight: 400; margin: 6px 0 16px; }
+
+/* /admin/teach-log — owner entry on behalf of staff */
+.teach-admin__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.teach-admin__person { border-bottom: 1px solid rgba(45, 49, 66, 0.1); }
+.teach-admin__person > summary { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px; min-height: 48px; padding: 10px 0; cursor: pointer; }
+.teach-admin__person > summary strong { font-weight: 500; }
+.teach-admin__person > summary span { color: var(--color-ink-soft); font-size: 14.5px; }
+.teach-admin__person > p { margin: 0 0 12px; color: var(--color-ink-soft); font-size: 14.5px; }
+.teach-admin__log { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0 8px 12px; }
+.teach-admin__log p { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.teach-admin__log strong { font-weight: 500; }
+.teach-admin__log small { color: var(--color-ink-soft); font-size: 13.5px; overflow-wrap: anywhere; }
+.teach-admin__log button { min-height: 44px; min-width: 56px; padding: 0 14px; border: 1px solid rgba(45, 49, 66, 0.25); border-radius: 12px; background: transparent; color: var(--color-ink); font: inherit; cursor: pointer; }
+.teach-admin__links { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 16px 0 0; }
