@@ -70,7 +70,7 @@ export default async function AdminTeachLog({ searchParams }: { searchParams: Pr
     <main className="page skill-review kpi-person-page">
       <Link href="/admin" className="back-link">← กลับหน้าแอดมิน</Link>
       <section className="board-hero">
-        <div><h2>สรุปการสอนเกม</h2><p>เป้าปรับตามสัดส่วนกะที่เข้าเสนาเฟสท์ คนที่ไม่ได้เข้าไม่นับคะแนนส่วนนี้ เจ้าของใส่แทนพนักงานได้</p></div>
+        <div><h2>สรุปการสอนเกม</h2><p>เป้าปรับตามสัดส่วนกะที่เข้าเสนาเฟสท์ เจ้าของใส่แทนพนักงานได้ · ตอนนี้เก็บสถิติอย่างเดียว ยังไม่นับเข้าคะแนนงานขั้นสูง</p></div>
         <form className="owner-ops__date"><label>เดือน <input type="month" name="period" defaultValue={period} /></label><button>ดู</button></form>
       </section>
       {params.status && messages[params.status] ? <p className="input-status">{messages[params.status]}</p> : null}
@@ -100,7 +100,7 @@ export default async function AdminTeachLog({ searchParams }: { searchParams: Pr
             <details className="teach-admin__person" key={code}>
               <summary>
                 <strong>{nameOf(code)}</strong>
-                <span>{own.length} ครั้ง{target === undefined ? " · ยังไม่ตั้งเป้า" : target === 0 ? " · ไม่นับคะแนน" : ` จากเป้า ${target}`}{shift ? ` · เสนาเฟสท์ ${shift.senafest} จาก ${shift.total} กะ` : ""}{own.length ? ` · ลูกค้า ${customers} คน` : ""}</span>
+                <span>{own.length} ครั้ง{target === undefined ? " · ยังไม่ตั้งเป้า" : target === 0 ? " · ไม่มีเป้า" : ` จากเป้า ${target}`}{shift ? ` · เสนาเฟสท์ ${shift.senafest} จาก ${shift.total} กะ` : ""}{own.length ? ` · ลูกค้า ${customers} คน` : ""}</span>
               </summary>
               {own.length === 0 ? <p>ยังไม่มีรายการเดือนนี้</p> : own.map((log) => (
                 <div className="teach-admin__log" key={log.id}>

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { TEACH_PART_ENABLED } from "../lib/kpi-v2-person-numbers.ts";
 import { Fragment, Suspense } from "react";
 import { fetchAttempts, fetchPassRules, fetchSets } from "../lib/exam-run-store.ts";
 import { ATTEMPT_STATE_LABEL } from "../lib/exam-run.ts";
@@ -41,6 +42,7 @@ function day(value: string | null | undefined) {
   return Number.isNaN(d.getTime()) ? value : dayFmt.format(d);
 }
 const monthLabel = (period: string) => monthFmt.format(new Date(`${period}-01T00:00:00+07:00`));
+const examGroupShort: Record<string, string> = { sell: "ขาย", game: "เกม", event: "อีเวนต์", grade: "ตั้งราคา", art: "Art", plan: "วางแผน" };
 const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 const signed = (n: number) => (n > 0 ? `+${num(n)}` : num(n));
 
@@ -83,17 +85,26 @@ async function KpiSection({ person, period, mistakes, self }: { person: Person; 
             <li>
               <div>
                 <strong>{groupLabels[g.group]}</strong>
-                <small>สัดส่วน {g.weight} คะแนน{g.score === null ? "" : ` · คะแนนหมวด ${num(g.score)} จาก 100`}{g.group === "advanced" ? " · งานที่มอบหมาย + สอนเกม" : ""}{g.group === "revenue" && partsWithData ? ` · เฉลี่ยจาก ${partsWithData} ใน 4 ส่วนด้านล่าง` : ""}</small>
+                <small>สัดส่วน {g.weight} คะแนน{g.score === null ? "" : ` · คะแนนหมวด ${num(g.score)} จาก 100`}{g.group === "advanced" ? " · สอบปฏิบัติ + งานที่มอบหมาย" : ""}{g.group === "revenue" && partsWithData ? ` · เฉลี่ยจาก ${partsWithData} ใน 4 ส่วนด้านล่าง` : ""}</small>
               </div>
               <span className="sr-score">{g.points === null ? <em>ยังไม่มีข้อมูล</em> : `${num(g.points)} จาก ${g.weight}`}</span>
             </li>
+            {g.group === "advanced" && numbers?.exam ? (
+              <li className="is-sub">
+                <div>
+                  <strong>สอบปฏิบัติ (สกิลติดตัว)</strong>
+                  <small>เฉลี่ยจาก {numbers.exam.groups.length} ใน {numbers.exam.of} สกิลที่สอบแล้ว · {numbers.exam.groups.map((x) => `${examGroupShort[x.group]} ${num(x.score)}`).join(" · ")}</small>
+                </div>
+                <span className="sr-score">{num(numbers.exam.score)} จาก 100</span>
+              </li>
+            ) : null}
             {g.group === "advanced" && numbers?.teach ? (
               <li className="is-sub">
                 <div>
                   <strong>สอนเกมลูกค้า</strong>
                   <small>{numbers.teach.senafestShifts === undefined ? `เป้า ${numbers.teach.base} ครั้ง` : numbers.teach.target === 0 ? `เดือนนี้เข้าเสนาเฟสท์ ${numbers.teach.senafestShifts} จาก ${numbers.teach.totalShifts} กะ ไม่นับส่วนนี้` : `เข้าเสนาเฟสท์ ${numbers.teach.senafestShifts} จาก ${numbers.teach.totalShifts} กะ · เป้าเต็ม ${numbers.teach.base} ครั้ง ปรับตามกะเหลือ ${numbers.teach.target}`}</small>
                 </div>
-                <span className="sr-score">{numbers.teach.target === 0 ? <em>ไม่นับ</em> : `${numbers.teach.count} จาก ${numbers.teach.target} ครั้ง`}</span>
+                <span className="sr-score">{numbers.teach.target === 0 ? <em>ไม่นับ</em> : <>{numbers.teach.count} จาก {numbers.teach.target} ครั้ง{TEACH_PART_ENABLED ? null : <i>ยังไม่นับคะแนน</i>}</>}</span>
               </li>
             ) : null}
             {g.group === "advanced" && numbers?.skill ? (
