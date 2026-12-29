@@ -8,7 +8,7 @@
 //   3. ส่งในกำหนด แต่ต้องแก้ไข (owner กดให้แก้)           → −1 ทันที + ตั้งกำหนดใหม่
 //        - แก้ทันกำหนดใหม่ แล้ว owner กดผ่าน               → +1 คืน (สุทธิ = 0)
 //        - แก้ไม่ทัน                                       → เข้ากติกาช้ากว่ากำหนด (ข้อ 4)
-//   4. ช้ากว่ากำหนด (เดิม หรือกำหนดใหม่)                   → −3 / วัน / คน
+//   4. ช้ากว่ากำหนด (เดิม หรือกำหนดใหม่)                   → −1 / วัน / คน (แชมป์สั่ง 29 ธ.ค. 69 เดิม −3 แรงไป)
 //        นับตั้งแต่วันถัดจากกำหนดส่ง จนกว่าจะส่งงานและ owner กดผ่าน
 //
 // ไฟล์นี้เป็น pure logic ล้วน (คิดเลข + สถานะ) — ไม่แตะ network ให้ unit-test ได้ตรงๆ.
@@ -25,8 +25,8 @@ export const PROJECT_SCORE = {
   earlyBonus: 1,
   /** −1 ต้องแก้ไข (คืน +1 ถ้าแก้ทันกำหนดใหม่) */
   revisionPenalty: 1,
-  /** −3 ต่อวันที่ล่าช้า */
-  latePerDay: 3
+  /** −1 ต่อวันที่ล่าช้า (เดิม −3 · แชมป์ลดเมื่อ 29 ธ.ค. 69) */
+  latePerDay: 1
 } as const;
 
 export type ProjectScoreRates = { earlyBonus: number; revisionPenalty: number; latePerDay: number };
@@ -48,7 +48,7 @@ export type ReviewComputation = { outcome: ProjectReviewOutcome; points: number;
 
 /**
  * คิดคะแนนของผลตรวจ 1 ครั้ง — ใช้ทั้งฝั่ง server (ตัวจริง) และ UI (พรีวิวก่อนกด).
- * daysLate เริ่มนับวันถัดจากกำหนดส่ง (ส่งเลยมา 1 วัน = daysLate 1 = −3).
+ * daysLate เริ่มนับวันถัดจากกำหนดส่ง (ส่งเลยมา 1 วัน = daysLate 1 = −1).
  */
 export function computeReviewPoints(input: ReviewVerdictInput, rates: ProjectScoreRates = PROJECT_SCORE): ReviewComputation {
   if (input.verdict === "request_fix") {

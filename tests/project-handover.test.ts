@@ -154,8 +154,8 @@ describe("KPI ตามช่วงที่ถือครองงาน", () 
     assert.deepEqual(
       splits.map((split) => [split.assignee, split.daysLate, split.points]),
       [
-        ["ICE", 2, -6],
-        ["Boom", 2, -6]
+        ["ICE", 2, -2],
+        ["Boom", 2, -2]
       ]
     );
   });
@@ -167,7 +167,7 @@ describe("KPI ตามช่วงที่ถือครองงาน", () 
     const late = splitReviewByOwner(project, { assignee: "ICE", dueDate: "2026-08-14", submittedDate: "2026-08-16", hadRevision: false });
     assert.equal(late.length, 1);
     assert.equal(late[0].assignee, "ICE");
-    assert.equal(late[0].points, -6);
+    assert.equal(late[0].points, -2);
   });
 
 });
