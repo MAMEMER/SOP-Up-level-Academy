@@ -9,6 +9,8 @@ import { STOREHUB_STORES, storeHubEmployees, storeHubSales } from "./storehub-sa
 import { isPeriod } from "./peer-review.ts";
 import { fetchAllWorkProjects } from "./work-projects-server-store.ts";
 import { getGrowthPct, getPersonTargets, getTeachLogs } from "./kpi-v2-person-store.ts";
+import { fetchSkillSessions } from "./skill-session-store.ts";
+import { profileFromSessions, roundEndIso } from "./skill-sessions.ts";
 import { personNumbers, TEACH_BRANCH, type PersonNumbers } from "./kpi-v2-person-numbers.ts";
 import { saleRows, salesTargets, bucketKey, type SaleProduct, type SaleTransaction, type Shift } from "./kpi-v2-sales.ts";
 import { isWorkingAssignment, type ShiftAssignment } from "./shift-schedule.ts";
@@ -81,9 +83,9 @@ export function loadShiftCounts(period: string): Promise<Record<string, { total:
 }
 export async function loadPersonNumbers(staffCode: string, period: string, position?: import("./kpi-v2-score.ts").Position): Promise<PersonNumbers> {
   if (!isPeriod(period) || !hasAdminCredentials()) throw new Error("person_numbers_unavailable");
-  const [targets, projects, logs, overview, members, eventCustomers, skillDoc, shiftCounts] = await Promise.all([getPersonTargets(period), fetchAllWorkProjects(), getTeachLogs(period), loadSalesOverview(period).catch(() => undefined), referralCounts("users", period, staffCode, true).catch(() => undefined), referralCounts("event_signup_branches", period, staffCode, false).catch(() => undefined), adminDb().collection("sop_skill_levels").doc(staffCode).get().catch(() => undefined), loadShiftCounts(period).catch(() => undefined)]);
+  const [targets, projects, logs, overview, members, eventCustomers, skillDoc, shiftCounts, sessions] = await Promise.all([getPersonTargets(period), fetchAllWorkProjects(), getTeachLogs(period), loadSalesOverview(period).catch(() => undefined), referralCounts("users", period, staffCode, true).catch(() => undefined), referralCounts("event_signup_branches", period, staffCode, false).catch(() => undefined), adminDb().collection("sop_skill_levels").doc(staffCode).get().catch(() => undefined), loadShiftCounts(period).catch(() => undefined), fetchSkillSessions(staffCode).catch(() => undefined)]);
   const target = targets[staffCode] || {};
-  return personNumbers(staffCode, period, { position, skillLevels: skillDoc?.exists ? (skillDoc.data()?.levels || {}) : undefined, teachCount: logs.filter(log => log.staffCode === staffCode).length, ...(shiftCounts ? { senafestShifts: shiftCounts[staffCode]?.senafest || 0, totalShifts: shiftCounts[staffCode]?.total || 0 } : {}), productSales: overview ? overview.sales[staffCode] || 0 : undefined, productTarget: overview?.people[staffCode]?.target, members, eventCustomers, targets: target, projects });
+  return personNumbers(staffCode, period, { position, ...(sessions ? { examScores: profileFromSessions(sessions, {}, roundEndIso(period)) } : {}), skillLevels: skillDoc?.exists ? (skillDoc.data()?.levels || {}) : undefined, teachCount: logs.filter(log => log.staffCode === staffCode).length, ...(shiftCounts ? { senafestShifts: shiftCounts[staffCode]?.senafest || 0, totalShifts: shiftCounts[staffCode]?.total || 0 } : {}), productSales: overview ? overview.sales[staffCode] || 0 : undefined, productTarget: overview?.people[staffCode]?.target, members, eventCustomers, targets: target, projects });
 }
 async function fetchSales(period: string) {
   const [year, month] = period.split("-").map(Number);
