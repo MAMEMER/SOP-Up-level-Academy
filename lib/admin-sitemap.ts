@@ -91,7 +91,7 @@ export const adminSections: SiteSection[] = [
       { href: "/admin/performance-score", label: "คะแนนพนักงาน", detail: "KPI 5 หมวด · incentive · เหตุผลที่หักรายวัน", keywords: "kpi เงินเดือน" },
       { href: "/admin/stock-check", label: "ลงผลนับ Stock", detail: "ผลนับของวันนั้น ตรง / ไม่ตรง / ไม่ได้นับ (มีผลกับคะแนน)", keywords: "สต็อก" },
       { href: "/admin/mistakes", label: "บันทึกความผิด SOP (KPI ใหม่)", detail: "ค1 · รหัสงาน ระดับ สาขา · นับ 3 เดือน · พนักงานโต้แย้งได้ 3 วัน (ยังไม่ผูกเงินเดือน)", keywords: "ค1 ความผิด หักคะแนน โต้แย้ง kpi ใหม่ mistake" },
-      { href: "/admin/teach-log", label: "สรุปการสอนเกม", detail: "สรุปการสอนเกมรายเดือน", ownerOnly: true, keywords: "สอนเกม teach" },
+      { href: "/admin/teach-log", label: "สรุปการสอนเกม", detail: "สรุปรายเดือน + ใส่คะแนนสอนเกมแทนพนักงาน", ownerOnly: true, keywords: "สอนเกม teach ใส่คะแนน ใส่แทน" },
       { href: "/admin/kpi-v2-targets", label: "เป้าหมาย KPI รายคน", detail: "ตั้งเป้ารายเดือน", ownerOnly: true, keywords: "kpi เป้าหมาย" },
       { href: "/admin/scores", label: "ภาพรวมคะแนนทั้งทีม (กดเจาะได้ทุกชั้น)", detail: "เป้าส่วนรวมของร้าน + คะแนนทุกหมวดของทุกคนในหน้าเดียว กดที่คนหรือตัวเลขเพื่อดูลึกลงไปถึงรายการต้นทาง", ownerOnly: true, keywords: "ภาพรวม คะแนน ทีม dashboard เป้ารวม ยอดขาย คนเข้ากิจกรรม kpi รายคน เจาะ overview scores" },
       { href: "/admin/staff-record", label: "ผลงานรายคน (ทุกคะแนน + ที่มา)", detail: "เลือกพนักงาน 1 คน เห็นคะแนนสอบทุกครั้ง สกิล KPI ความผิด งานที่มอบหมาย ว่าได้จากไหนเท่าไร", ownerOnly: true, keywords: "ผลงาน คะแนนสอบ ประวัติ รายคน ตรวจสอบ ที่มา บูม exam score record" },

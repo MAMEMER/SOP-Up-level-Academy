@@ -3,7 +3,7 @@ import { adminDb, hasAdminCredentials } from "./firebase-admin.ts";
 import type { PersonTargets } from "./kpi-v2-person-numbers.ts";
 
 export const TEACH_GAMES = ["Pokémon", "Lorcana", "Riftbound", "Monsnatch", "บอร์ดเกม", "อื่นๆ"] as const;
-export type TeachLog = { id: string; staffCode: string; branch: string; game: string; customers: number; note: string; createdAt: string };
+export type TeachLog = { id: string; staffCode: string; branch: string; game: string; customers: number; note: string; createdAt: string; /** set when an owner entered the log on the staff member's behalf */ enteredBy?: string };
 const logs = () => adminDb().collection("sop_teach_log");
 const targets = () => adminDb().collection("sop_kpi_person_targets");
 function requireStorage() { if (!hasAdminCredentials()) throw new Error("storage_unavailable"); }
@@ -16,6 +16,15 @@ export async function getTeachLogs(period: string): Promise<TeachLog[]> {
   return result.docs.map((doc) => doc.data() as TeachLog).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 export async function saveTeachLog(record: TeachLog) { requireStorage(); await logs().doc(record.id).create(record); }
+/** Owner entry on behalf of staff: several sessions in one go, all or nothing. */
+export async function saveTeachLogs(records: TeachLog[]) {
+  requireStorage();
+  const batch = adminDb().batch();
+  for (const record of records) batch.create(logs().doc(record.id), record);
+  await batch.commit();
+}
+/** Owner-only delete (any person, any day). Staff use deleteOwnTeachLog. */
+export async function deleteTeachLog(id: string) { requireStorage(); await logs().doc(id).delete(); }
 export async function deleteOwnTeachLog(id: string, code: string, today: string) {
   requireStorage();
   const ref = logs().doc(id);
