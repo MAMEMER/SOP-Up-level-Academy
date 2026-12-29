@@ -5,9 +5,23 @@ import { reviewEntriesFor } from "./project-review.ts";
 import type { WorkProject } from "./work-projects.ts";
 /** Skill levels count toward ด้าน 2 only after the owner approves the advanced skill set (5 skills from the Townhall deck). Until then the part is computed and shown to admins but excluded from the score. */
 export const SKILL_PART_ENABLED = false;
-export type PersonNumbers = { advanced?: number; sales?: number; members?: number; events?: number; skill?: { met: number; required: number } };
+/** teach.target = เป้าสอนเกมหลังปรับตามกะเสนาเฟสท์ (0 = ไม่มีโอกาสสอน ไม่นับส่วนนี้); base = เป้าที่เจ้าของตั้ง */
+export type TeachNumbers = { count: number; target: number; base: number; senafestShifts?: number; totalShifts?: number };
+export type PersonNumbers = { advanced?: number; sales?: number; members?: number; events?: number; skill?: { met: number; required: number }; teach?: TeachNumbers };
+export const TEACH_BRANCH = "senafest";
+/**
+ * สอนเกมเกิดที่เสนาเฟสท์เป็นหลัก คนที่ไม่ได้เข้าสาขานั้นไม่มีโอกาสสอน (แชมป์สั่ง 29 ธ.ค. 69)
+ * เป้าที่ตั้ง = เป้าของคนที่เข้าเสนาเฟสท์ทุกกะ เข้าน้อยกว่านั้นลดตามสัดส่วนกะ ปัดเป็นจำนวนเต็ม
+ * ไม่มีข้อมูลกะ = ใช้เป้าที่ตั้งตามเดิม
+ */
+export function teachTargetForShifts(base?: number, senafestShifts?: number, totalShifts?: number): number | undefined {
+  if (base === undefined || !Number.isFinite(base) || base <= 0) return undefined;
+  if (senafestShifts === undefined || totalShifts === undefined) return base;
+  if (totalShifts <= 0 || senafestShifts <= 0) return 0;
+  return Math.round(base * Math.min(1, senafestShifts / totalShifts));
+}
 export type PersonTargets = { teachTarget?: number; assignedOnTimeTarget?: number; memberTarget?: number; eventTarget?: number };
-export type PersonNumberInput = { teachCount?: number; productSales?: number; productTarget?: number; members?: number; eventCustomers?: number; targets: PersonTargets; projects: WorkProject[]; position?: Position; skillLevels?: Record<string, { level?: number }> };
+export type PersonNumberInput = { teachCount?: number; senafestShifts?: number; totalShifts?: number; productSales?: number; productTarget?: number; members?: number; eventCustomers?: number; targets: PersonTargets; projects: WorkProject[]; position?: Position; skillLevels?: Record<string, { level?: number }> };
 function achievement(value?: number, target?: number): number | undefined { if (value === undefined || !Number.isFinite(value) || target === undefined || !Number.isFinite(target) || target <= 0) return undefined; return Math.min(100, Math.max(0, value / target * 100)); }
 export function personNumbers(staffCode: string, period: string, input: PersonNumberInput): PersonNumbers {
   const projects = input.projects.filter(p => p.assignees.includes(staffCode) && p.status !== "cancelled" && taskMonth(p) === period);
@@ -15,9 +29,11 @@ export function personNumbers(staffCode: string, period: string, input: PersonNu
   const stage: CareerStage = input.position === "temporary" ? "parttime" : input.position === "branch_manager" ? "manager" : "regular";
   const required = skillIndicators.filter(indicator => indicator.group === "hard" && indicator.required[stage] > 0);
   const skill = input.skillLevels === undefined ? undefined : { met: required.filter(indicator => (input.skillLevels?.[indicator.id]?.level || 0) >= indicator.required[stage]).length, required: required.length };
-  const advanced = [SKILL_PART_ENABLED && skill && skill.required ? skill.met / skill.required * 100 : undefined, achievement(input.teachCount, input.targets.teachTarget), projects.length ? achievement(onTime / projects.length * 100, input.targets.assignedOnTimeTarget) : undefined].filter((n): n is number => n !== undefined);
+  const teachTarget = teachTargetForShifts(input.targets.teachTarget, input.senafestShifts, input.totalShifts);
+  const teach: TeachNumbers | undefined = teachTarget === undefined || input.teachCount === undefined ? undefined : { count: input.teachCount, target: teachTarget, base: input.targets.teachTarget!, ...(input.senafestShifts === undefined || input.totalShifts === undefined ? {} : { senafestShifts: input.senafestShifts, totalShifts: input.totalShifts }) };
+  const advanced = [SKILL_PART_ENABLED && skill && skill.required ? skill.met / skill.required * 100 : undefined, achievement(input.teachCount, teachTarget), projects.length ? achievement(onTime / projects.length * 100, input.targets.assignedOnTimeTarget) : undefined].filter((n): n is number => n !== undefined);
   const sales = achievement(input.productSales, input.productTarget);
   const members = achievement(input.members, input.targets.memberTarget);
   const events = achievement(input.eventCustomers, input.targets.eventTarget);
-  return { ...(skill ? { skill } : {}), ...(advanced.length ? { advanced: advanced.reduce((a, b) => a + b, 0) / advanced.length } : {}), ...(sales !== undefined ? { sales } : {}), ...(members !== undefined ? { members } : {}), ...(events !== undefined ? { events } : {}) };
+  return { ...(skill ? { skill } : {}), ...(teach ? { teach } : {}), ...(advanced.length ? { advanced: advanced.reduce((a, b) => a + b, 0) / advanced.length } : {}), ...(sales !== undefined ? { sales } : {}), ...(members !== undefined ? { members } : {}), ...(events !== undefined ? { events } : {}) };
 }
