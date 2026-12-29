@@ -10899,7 +10899,7 @@ a.peer-review__tr:hover,
 /* /admin/teach-log — owner entry on behalf of staff */
 .teach-admin__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 .teach-admin__person { border-bottom: 1px solid rgba(45, 49, 66, 0.1); }
-.teach-admin__person > summary { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px; min-height: 48px; padding: 10px 0; cursor: pointer; }
+.teach-admin__person > summary { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-height: 48px; padding: 10px 0; cursor: pointer; }
 .teach-admin__person > summary strong { font-weight: 500; }
 .teach-admin__person > summary span { color: var(--color-ink-soft); font-size: 14.5px; }
 .teach-admin__person > p { margin: 0 0 12px; color: var(--color-ink-soft); font-size: 14.5px; }
