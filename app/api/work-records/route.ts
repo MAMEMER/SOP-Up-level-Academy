@@ -54,6 +54,24 @@ export async function GET(request: Request) {
   if (!isValidScope(scope)) return NextResponse.json({ error: "bad_scope" }, { status: 400 });
 
   try {
+    // Yesterday's shop-closing cash total. Daily records are one per person, so the opener
+    // never sees what a different closer typed — look across the branch's records instead.
+    const closingCashFor = params.get("closingCash");
+    if (closingCashFor && /^\d{4}-\d{2}-\d{2}$/.test(closingCashFor)) {
+      const branch = await branchForEmail(user.email, closingCashFor);
+      const docs = await listRecordsForScopeKey(`d-${closingCashFor}`);
+      const detailKey = `${closingCashFor}:closing-cash-total`;
+      const latest = docs
+        .filter((doc) => doc.branch === branch || !doc.branch)
+        .map((doc) => ({
+          value: String((doc.data as { details?: Record<string, string> } | undefined)?.details?.[detailKey] ?? "").trim(),
+          updatedAt: doc.updatedAt || ""
+        }))
+        .filter((item) => item.value)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+      return NextResponse.json({ closingCash: latest?.value ?? "", storageReady: true });
+    }
+
     if (params.get("everyone") === "1") {
       // Impersonation resolves to the employee's role, so an impersonated view must not
       // keep the admin-wide read.
