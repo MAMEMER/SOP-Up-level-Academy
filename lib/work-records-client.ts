@@ -17,6 +17,18 @@ async function readRecords(
   return (await res.json()) as { records: WorkRecordDoc[]; storageReady: boolean; ownerKey?: string };
 }
 
+/** Yesterday's shop-closing cash total typed by anyone on the same branch ("" if none). */
+export async function fetchClosingCash(workDate: string): Promise<string> {
+  try {
+    const res = await fetch(`/api/work-records?${new URLSearchParams({ scope: "daily", closingCash: workDate })}`, { cache: "no-store" });
+    if (!res.ok) return "";
+    const body = (await res.json()) as { closingCash?: string };
+    return body.closingCash || "";
+  } catch {
+    return "";
+  }
+}
+
 export async function fetchWorkRecordRange(
   scope: WorkRecordScope,
   from: string,

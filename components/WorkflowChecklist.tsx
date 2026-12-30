@@ -25,7 +25,7 @@ import {
 import { evidenceForItem, guideForItem, type ChecklistEvidence, type ChecklistGuides, type PhaseWindows } from "../lib/daily-checklist.ts";
 import { ChecklistItemGuide } from "./ChecklistItemGuide.tsx";
 import { ChecklistCompleteOverlay, useChecklistCompleteRedirect } from "./ChecklistCompleteRedirect.tsx";
-import { useWorkRecordWindow } from "../lib/work-records-client.ts";
+import { fetchClosingCash, useWorkRecordWindow } from "../lib/work-records-client.ts";
 import { SaveIndicator } from "./SaveIndicator.tsx";
 import { logSubmitPress } from "../lib/submit-log-client.ts";
 import { SubmitStatus, type SubmitState } from "./SubmitStatus.tsx";
@@ -174,6 +174,18 @@ function OpenStoreTaskDetails({
   details: Record<string, string>;
   updateDetail: (key: string, value: string) => void;
 }) {
+  const [branchClosingCash, setBranchClosingCash] = useState("");
+  useEffect(() => {
+    if (index !== 3) return;
+    let cancelled = false;
+    fetchClosingCash(previousWorkDateKey(workDate)).then((value) => {
+      if (!cancelled) setBranchClosingCash(value);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [index, workDate]);
+
   if (index === 0) {
     return (
       <div className="detail-panel">
@@ -238,7 +250,8 @@ function OpenStoreTaskDetails({
 
   if (index === 3) {
     const previousCloseDate = previousWorkDateKey(workDate);
-    const previousClosingCash = details[detailKey(previousCloseDate, "closing-cash-total")];
+    // own record first, else what whoever closed yesterday typed (records are per person)
+    const previousClosingCash = details[detailKey(previousCloseDate, "closing-cash-total")] || branchClosingCash;
 
     return (
       <div className="detail-panel">
