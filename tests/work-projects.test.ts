@@ -262,3 +262,24 @@ describe("work projects — ใครเห็นอะไร", () => {
     assert.deepEqual(sortProjects(rows).map((p) => p.id), ["soon", "late", "done"]);
   });
 });
+
+describe("งานประจำ (recurrence)", async () => {
+  const { nextRecurrenceStart, stackedCycles, streakIdOf } = await import("../lib/work-projects.ts");
+  it("รอบถัดไป: สัปดาห์ +7 วัน · เดือนเลื่อนวันท้ายเดือนสั้น", () => {
+    assert.equal(nextRecurrenceStart("2027-01-02", "weekly"), "2027-01-09");
+    assert.equal(nextRecurrenceStart("2027-01-31", "monthly"), "2027-02-28");
+    assert.equal(nextRecurrenceStart("2027-12-15", "monthly"), "2028-01-15");
+  });
+  it("นับรอบค้างเฉพาะ streak เดียวกันที่ยังไม่ปิด", () => {
+    const base = { id: "a", streakId: undefined as string | undefined, status: "active" };
+    const rows = [
+      { ...base },
+      { ...base, id: "b", streakId: "a" },
+      { ...base, id: "c", streakId: "a", status: "done" },
+      { ...base, id: "x" }
+    ] as never[];
+    assert.equal(streakIdOf({ id: "b", streakId: "a" }), "a");
+    assert.equal(stackedCycles(rows, { id: "b", streakId: "a" }), 2);
+    assert.equal(stackedCycles(rows, { id: "x" }), 1);
+  });
+});

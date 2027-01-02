@@ -35,12 +35,14 @@ import {
 import {
   MODE_LABEL,
   PROJECT_STATUS_LABEL,
+  RECURRENCE_LABEL,
   addDays,
   isSingleDay,
   projectMode,
   progressAuthorsOn,
   progressCount,
   sortProjects,
+  stackedCycles,
   teamNeedsProgressToday,
   totalDays,
   type WorkProject
@@ -190,6 +192,7 @@ export function ProjectBoard({
               <ProjectRow
                 key={project.id}
                 project={project}
+                allProjects={rows}
                 subtasks={childrenOf(rows, project.id)}
                 branch={branch}
                 teams={teams}
@@ -223,6 +226,7 @@ export function ProjectBoard({
 
 function ProjectRow({
   project,
+  allProjects,
   subtasks,
   branch,
   teams,
@@ -233,6 +237,8 @@ function ProjectRow({
   onChanged
 }: {
   project: WorkProject;
+  /** งานทุกชิ้นของสาขานี้ — ใช้นับว่างานประจำตัวนี้ค้างมากี่รอบแล้ว */
+  allProjects: WorkProject[];
   subtasks: WorkProject[];
   branch: string;
   teams: TeamOption[];
@@ -254,6 +260,7 @@ function ProjectRow({
   const needsToday = teamNeedsProgressToday(project, today);
   const todayCount = progressCount(project, today);
   const totalCount = progressCount(project);
+  const stack = project.recurrence && project.status === "active" ? stackedCycles(allProjects, project) : 0;
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -292,6 +299,13 @@ function ProjectRow({
           {isSingleDay(project) ? " · วันเดียว" : ""} · {PROJECT_STATUS_LABEL[project.status]}
         </span>
       </div>
+
+      {project.recurrence ? (
+        <p className={stack > 1 ? "project-card__nudge" : "project-card__detail"}>
+          ทำซ้ำ{RECURRENCE_LABEL[project.recurrence.frequency]}
+          {stack > 1 ? ` · ค้างมา ${stack} รอบแล้ว (ยังไม่ปิดงานรอบก่อนหน้า)` : ""}
+        </p>
+      ) : null}
 
       {project.detail ? <p className="project-card__detail">{project.detail}</p> : null}
       {project.expectedResult ? <p className="project-card__detail">งานเสร็จคือ: {project.expectedResult}</p> : null}

@@ -11,6 +11,7 @@ import { ANSWER_KIND_LABEL, answerNeedsInput } from "../lib/checklist-overrides.
 import {
   MODE_LABEL,
   PROJECT_STATUS_LABEL,
+  RECURRENCE_LABEL,
   currentPercent,
   isSingleDay,
   needsSubmitToday,
@@ -19,6 +20,7 @@ import {
   projectMode,
   submitWindowState,
   sortProjects,
+  stackedCycles,
   teamNeedsProgressToday,
   totalDays,
   validateProgressInput,
@@ -85,6 +87,7 @@ export function MyProjects({
         const needsToday = needsSubmitToday(project, today, staffCode);
         const single = isSingleDay(project);
         const open = openId === project.id;
+        const stack = project.recurrence && project.status === "active" ? stackedCycles(projects, project) : 0;
         return (
           <section key={project.id} className="project-card soft-card">
             <div className="project-card__head">
@@ -100,6 +103,13 @@ export function MyProjects({
                 {single ? " · วันเดียว" : ""} · {PROJECT_STATUS_LABEL[project.status]}
               </span>
             </div>
+
+            {project.recurrence ? (
+              <p className={stack > 1 ? "project-card__nudge" : "project-card__detail"}>
+                ทำซ้ำ{RECURRENCE_LABEL[project.recurrence.frequency]}
+                {stack > 1 ? ` · ค้างมา ${stack} รอบแล้ว (ยังไม่ปิดงานรอบก่อนหน้า)` : ""}
+              </p>
+            ) : null}
 
             {project.detail ? <p className="project-card__detail">{project.detail}</p> : null}
             {project.expectedResult ? <p className="project-card__detail">งานเสร็จคือ: {project.expectedResult}</p> : null}
