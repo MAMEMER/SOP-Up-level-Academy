@@ -5,6 +5,12 @@ import { fetchMeetingNotes } from "../lib/meeting-notes.ts";
 // แถบเตือนบันทึกการประชุมที่ยังไม่รับทราบ — ขึ้นบนหน้าหลักพนักงานจนกว่าจะกดรับทราบ
 // (เนมขอ 9 ธ.ค. 69: มีหัวข้อประชุมใหม่/อัปเดต ต้องมีการแจ้งเตือนให้พนักงานเห็น).
 // อ่านพลาด = ไม่ขึ้นแถบ (ไม่ทำให้หน้าพัง).
+function thaiDay(date: string) {
+  const [y, m, d] = date.slice(0, 10).split("-").map(Number);
+  if (!y || !m || !d) return date;
+  return new Intl.DateTimeFormat("th-TH", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d)));
+}
+
 export async function MeetingNotesBanner({ email }: { email: string | null | undefined }) {
   if (!email) return null;
   try {
@@ -23,7 +29,7 @@ export async function MeetingNotesBanner({ email }: { email: string | null | und
           </span>
           <span className="sdoc-banner-detail">
             {latest.title}
-            {latest.meetingTime ? ` · นัดหมาย ${latest.date} เวลา ${latest.meetingTime} น. (clock-in ตามเวลานี้)` : ""}
+            {latest.meetingTime ? ` · นัดหมาย ${thaiDay(latest.date)} เวลา ${latest.meetingTime} น. (clock-in ตามเวลานี้)` : ""}
           </span>
         </span>
         <span className="sdoc-banner-cta">เปิดอ่าน</span>
