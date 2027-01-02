@@ -81,16 +81,18 @@ export const invalidatePlannerCache = plannerCache.clear;
  * `_branch` คงไว้ให้ผู้เรียกเดิมไม่ต้องแก้ — ไม่ได้ใช้กรองแล้ว.
  */
 // Lazy: meeting-notes/staff-store are server-only; a static import would break unit tests of this file.
-async function loadMeetingInputs(): Promise<{ notes: MeetingNote[]; activeCodes: string[] }> {
+type MeetingInputs = { notes: MeetingNote[]; activeCodes: string[]; codeByEmail?: Record<string, string> };
+
+async function loadMeetingInputs(): Promise<MeetingInputs> {
   try {
     const [{ fetchMeetingNotes }, { listStaff }] = await Promise.all([import("./meeting-notes.ts"), import("./staff-store.ts")]);
     const notes = (await fetchMeetingNotes()).filter((note) => note.meetingTime);
     if (!notes.length) return { notes, activeCodes: [] };
     const staff = await listStaff();
-    const activeCodes = staff
-      .filter((person) => person.active && person.onRoster && person.code && !isReserveStaff(person.code))
-      .map((person) => person.code as string);
-    return { notes, activeCodes };
+    const activeStaff = staff.filter((person) => person.active && person.onRoster && person.code && !isReserveStaff(person.code));
+    const activeCodes = activeStaff.map((person) => person.code as string);
+    const codeByEmail = Object.fromEntries(activeStaff.map((person) => [person.email.toLowerCase(), person.code as string]));
+    return { notes, activeCodes, codeByEmail };
   } catch {
     return { notes: [], activeCodes: [] };
   }
@@ -99,7 +101,7 @@ async function loadMeetingInputs(): Promise<{ notes: MeetingNote[]; activeCodes:
 export async function fetchAttendanceSource(
   _branch?: string,
   rows = fetchPlannerRows(),
-  meetingInputs: Promise<{ notes: MeetingNote[]; activeCodes: string[] }> = loadMeetingInputs()
+  meetingInputs: Promise<MeetingInputs> = loadMeetingInputs()
 ): Promise<AttendanceSource> {
   const [allShifts, allActuals] = await rows;
   const shifts = onePerStaffDay(allShifts);
@@ -193,7 +195,7 @@ export async function fetchAttendanceSource(
   // กะจริงวันนั้น (มีกะจริงอยู่แล้ว = คะแนนกะจริงคุมอยู่ ไม่ต้องซ้อนหัก) แล้วปล่อยให้
   // calculateAttendanceScore หักคะแนนมาสาย/ขาด clock-in ด้วยอัตราเดียวกับกะปกติ
   // (เนมขอ 2 ม.ค. 70 — ตัดคะแนนเหมือนมาสาย ไม่ใช่กฎใหม่).
-  const { notes: meetingNotes, activeCodes } = await meetingInputs;
+  const { notes: meetingNotes, activeCodes, codeByEmail = {} } = await meetingInputs;
   const mandatoryMeetings = meetingNotes.filter(
     (note) => note.meetingTime && /^\d{2}:\d{2}$/.test(note.meetingTime) && /^\d{4}-\d{2}-\d{2}$/.test(note.date)
   );
@@ -203,7 +205,11 @@ export async function fetchAttendanceSource(
     const shiftByKey = new Map(schedules.map((s) => [`${s.workDate}__${s.employeeName}`, s]));
     for (const note of mandatoryMeetings) {
       const meetingStart = `${note.date}T${note.meetingTime}:00+07:00`;
-      for (const code of activeCodes) {
+      // เลือกพนักงานเฉพาะรายไว้ = หักเฉพาะคนที่ถูกเลือก (ไม่เลือก = active ทุกคนเหมือนเดิม) — เนมขอ 2 ม.ค. 70
+      const picked = note.requiredStaffEmails?.length
+        ? new Set(note.requiredStaffEmails.map((email) => codeByEmail[email.trim().toLowerCase()]).filter(Boolean))
+        : null;
+      for (const code of picked ? activeCodes.filter((c) => picked.has(c)) : activeCodes) {
         const key = `${note.date}__${code}`;
         if (offSite.has(key)) continue;
         const real = shiftByKey.get(key);

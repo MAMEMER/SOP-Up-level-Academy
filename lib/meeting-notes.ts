@@ -21,6 +21,11 @@ export type MeetingNote = {
    * ไม่งั้นโดนหักคะแนนเหมือนมาสาย/ขาด clock-in — ดู lib/planner-kpi.ts (เนมขอ 2 ม.ค. 70).
    */
   meetingTime?: string;
+  /**
+   * emails ของพนักงานที่ถูกเลือกให้เข้านัดหมายนี้โดยเฉพาะ — ไม่ใส่ (undefined/ว่าง) = ทุกคน
+   * active เหมือนเดิม. ใช้กรองแถบแจ้งเตือน/รายชื่อรับทราบ และคนที่ถูกตัดคะแนน clock-in (lib/planner-kpi.ts).
+   */
+  requiredStaffEmails?: string[];
   detail: string;
   createdBy: string;
   createdAt: string;

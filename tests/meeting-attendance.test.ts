@@ -29,3 +29,13 @@ it("notes without a meeting time change nothing", async () => {
   const src = await fetchAttendanceSource(undefined, Promise.resolve([[], []]), Promise.resolve({ notes: [{ ...note, meetingTime: undefined }], activeCodes: ["ICE"] }));
   assert.equal(src.schedules.length, 0);
 });
+
+it("picked staff only: unpicked staff are not expected to clock in", async () => {
+  const picked = { ...note, requiredStaffEmails: ["leo@x.com"] };
+  const src = await fetchAttendanceSource(
+    undefined,
+    Promise.resolve([[], []]),
+    Promise.resolve({ notes: [picked], activeCodes: ["ICE", "Leo"], codeByEmail: { "ice@x.com": "ICE", "leo@x.com": "Leo" } })
+  );
+  assert.deepEqual(src.schedules.map((s) => s.employeeName), ["Leo"]);
+});

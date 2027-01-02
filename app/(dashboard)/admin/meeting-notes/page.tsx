@@ -28,12 +28,21 @@ async function createAction(formData: FormData) {
   const meetingTimeRaw = String(formData.get("meetingTime") || "").slice(0, 5);
   const meetingTime = /^\d{2}:\d{2}$/.test(meetingTimeRaw) ? meetingTimeRaw : undefined;
   const detail = String(formData.get("detail") || "").trim().slice(0, 4000);
+  const requiredStaffEmails = Array.from(
+    new Set(
+      formData
+        .getAll("requiredStaffEmails")
+        .map((value) => String(value).trim().toLowerCase())
+        .filter(Boolean)
+    )
+  );
   if (!title || !date || !detail) redirect("/admin/meeting-notes?status=empty");
   await saveMeetingNote({
     id: newMeetingNoteId(),
     title,
     date,
     ...(meetingTime ? { meetingTime } : {}),
+    ...(requiredStaffEmails.length ? { requiredStaffEmails } : {}),
     detail,
     createdBy: user.email,
     createdAt: new Date().toISOString(),
@@ -69,7 +78,7 @@ export default async function AdminMeetingNotesPage({ searchParams }: { searchPa
   const status = params.status ? statusMessages[params.status] : undefined;
 
   const [notes, staff] = await Promise.all([fetchMeetingNotes().catch(() => []), listStaff().catch(() => [])]);
-  const required = staff.filter((person) => person.active && (person.onRoster || person.onSchedule));
+  const activeStaff = staff.filter((person) => person.active && (person.onRoster || person.onSchedule));
 
   return (
     <main className="page">
@@ -106,8 +115,19 @@ export default async function AdminMeetingNotesPage({ searchParams }: { searchPa
             รายละเอียด / สรุปผลประชุม
             <textarea name="detail" required maxLength={4000} rows={5} placeholder="สรุปเนื้อหาที่ประชุม / สิ่งที่ต้องรับทราบ / สรุปผลประชุม" />
           </label>
+          <fieldset className="wide meeting-notes__staff">
+            <legend>พนักงานที่ต้องเข้า (ไม่เลือกใคร = ทุกคน)</legend>
+            <div className="assign-work__chips">
+              {activeStaff.map((person) => (
+                <label key={person.email} className="assign-work__chip">
+                  <input type="checkbox" name="requiredStaffEmails" value={person.email} />
+                  {person.name}
+                </label>
+              ))}
+            </div>
+          </fieldset>
           <p className="skill-review__meta" style={{ gridColumn: "1 / -1" }}>
-            ใส่เวลานัดหมาย = พนักงานทุกคนต้อง clock-in ภายในเวลานี้ แม้วันนั้นไม่มีกะ ไม่งั้นหักคะแนนเหมือนมาสาย/ขาด clock-in
+            ใส่เวลานัดหมาย = พนักงานที่เลือกไว้ (หรือทุกคนถ้าไม่เลือก) ต้อง clock-in ภายในเวลานี้ แม้วันนั้นไม่มีกะ ไม่งั้นหักคะแนนเหมือนมาสาย/ขาด clock-in
           </p>
           <button type="submit" className="primary-action">บันทึก</button>
         </form>
@@ -119,6 +139,12 @@ export default async function AdminMeetingNotesPage({ searchParams }: { searchPa
           <h3>{notes.length ? `${notes.length} รายการ` : "ยังไม่มีบันทึก"}</h3>
         </div>
         {notes.map((note) => {
+          const requiredEmails = note.requiredStaffEmails?.length
+            ? new Set(note.requiredStaffEmails.map((email) => email.toLowerCase()))
+            : null;
+          const required = requiredEmails
+            ? activeStaff.filter((person) => requiredEmails.has(person.email.toLowerCase()))
+            : activeStaff;
           const acknowledgedSet = new Set(note.acknowledgedBy.map((email) => email.toLowerCase()));
           const missing = required.filter((person) => !acknowledgedSet.has(person.email.toLowerCase()));
           const done = required.length - missing.length;
@@ -132,6 +158,9 @@ export default async function AdminMeetingNotesPage({ searchParams }: { searchPa
                 </span>
               </div>
               <p className="skill-review__criteria">{note.detail}</p>
+              {requiredEmails ? (
+                <small className="skill-review__meta">เฉพาะ: {required.map((person) => person.name).join(", ")}</small>
+              ) : null}
               <small className="skill-review__meta">
                 รับทราบแล้ว {done}/{required.length} คน
               </small>
@@ -149,7 +178,7 @@ export default async function AdminMeetingNotesPage({ searchParams }: { searchPa
                   ))}
                 </div>
               ) : required.length ? (
-                <p className="input-status success">รับทราบครบทุกคนแล้ว</p>
+                <p className="input-status success">{requiredEmails ? "รับทราบครบทุกคนที่เลือกแล้ว" : "รับทราบครบทุกคนแล้ว"}</p>
               ) : null}
             </div>
           );
