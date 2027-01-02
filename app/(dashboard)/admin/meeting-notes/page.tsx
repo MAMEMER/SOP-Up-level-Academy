@@ -106,9 +106,8 @@ export default async function AdminMeetingNotesPage({ searchParams }: { searchPa
             รายละเอียด / สรุปผลประชุม
             <textarea name="detail" required maxLength={4000} rows={5} placeholder="สรุปเนื้อหาที่ประชุม / สิ่งที่ต้องรับทราบ / สรุปผลประชุม" />
           </label>
-          <p className="skill-review__meta">
-            ใส่เวลานัดหมาย = ถือเป็นการนัดหมายที่ผูกกับคะแนน clock-in พนักงาน active ทุกคนต้อง clock-in ภายในเวลานี้
-            ต่อให้วันนั้นไม่มีตารางกะ ไม่งั้นหักคะแนนเหมือนมาสาย/ขาด clock-in
+          <p className="skill-review__meta" style={{ gridColumn: "1 / -1" }}>
+            ใส่เวลานัดหมาย = พนักงานทุกคนต้อง clock-in ภายในเวลานี้ แม้วันนั้นไม่มีกะ ไม่งั้นหักคะแนนเหมือนมาสาย/ขาด clock-in
           </p>
           <button type="submit" className="primary-action">บันทึก</button>
         </form>
