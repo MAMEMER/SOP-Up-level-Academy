@@ -150,51 +150,70 @@ async function generateDueCycles(projects: WorkProject[]): Promise<WorkProject[]
   const today = todayBangkok();
   const latestByStreak = new Map<string, WorkProject>();
   for (const project of projects) {
-    if (!project.recurrence?.active) continue;
+    if (!project.recurrence) continue;
     const streakId = streakIdOf(project);
     const current = latestByStreak.get(streakId);
     if (!current || project.startDate > current.startDate) latestByStreak.set(streakId, project);
   }
 
   const created: WorkProject[] = [];
-  for (const latest of latestByStreak.values()) {
-    const frequency = latest.recurrence!.frequency;
-    const nextStart = nextRecurrenceStart(latest.startDate, frequency);
-    if (nextStart > today) continue;
-    const streakId = streakIdOf(latest);
-    // อาจมีรอบนี้อยู่แล้ว (เปิดหน้าซ้ำ) — ไม่ออกรอบซ้ำ
-    if (projects.some((p) => streakIdOf(p) === streakId && p.startDate === nextStart)) continue;
-    const span = totalDays(latest.startDate, latest.endDate) - 1;
-    const nowIso = new Date().toISOString();
-    const id = newId(nowIso, `${latest.title}-${latest.assignees.join("-")}-${nextStart}`);
-    // คัดลอกเฉพาะสเปกของงาน (ชื่อ/คนรับผิดชอบ/วิธีส่ง/ความถี่) — ไม่คัดลอกประวัติ/ความคืบหน้า/
-    // ผลตรวจของรอบเก่า เพราะรอบใหม่ต้องเริ่มจากศูนย์เสมอ
-    const {
-      progress: _progress,
-      history: _history,
-      reviews: _reviews,
-      submissions: _submissions,
-      handovers: _handovers,
-      workDayDates: _workDayDates,
-      targets: _targets,
-      ...spec
-    } = latest;
-    const next: WorkProject = {
-      ...spec,
-      id,
-      startDate: nextStart,
-      endDate: addDays(nextStart, span),
-      status: "active",
-      streakId,
-      cycleNumber: (latest.cycleNumber || 1) + 1,
-      currentOwner: latest.originalOwner || latest.assignees[0],
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      progress: [],
-      history: [{ at: nowIso, by: "system", action: "created", detail: `เปิดรอบถัดไปอัตโนมัติ (${nextStart} → ${addDays(nextStart, span)})` }]
-    };
-    await db().collection(WORK_PROJECTS_COLLECTION).doc(id).set(next);
-    created.push(next);
+  for (const first of latestByStreak.values()) {
+    let latest = first;
+    // ไม่ได้เปิดหน้านี้หลายรอบ → ตามเปิดให้ครบทุกรอบที่ถึงกำหนด (ค้างกี่รอบก็เห็นครบ) · กันลูปเกินด้วยเพดาน
+    for (let guard = 0; guard < 24; guard += 1) {
+      // ปิดการทำซ้ำ หรือยกเลิกรอบล่าสุด = หยุดออกรอบใหม่ (รอบที่ค้างอยู่ยังอยู่เหมือนเดิม)
+      if (!latest.recurrence?.active || latest.status === "cancelled") break;
+      const frequency = latest.recurrence.frequency;
+      const nextStart = nextRecurrenceStart(latest.startDate, frequency);
+      if (nextStart > today) break;
+      const streakId = streakIdOf(latest);
+      // อาจมีรอบนี้อยู่แล้ว (เปิดหน้าซ้ำ) — ไม่ออกรอบซ้ำ
+      const existing = [...projects, ...created].find((p) => streakIdOf(p) === streakId && p.startDate === nextStart);
+      if (existing) {
+        latest = existing;
+        continue;
+      }
+      const span = totalDays(latest.startDate, latest.endDate) - 1;
+      const nowIso = new Date().toISOString();
+      // id ผูกกับ streak + วันเริ่ม → เปิดหน้าพร้อมกันสองเครื่องก็ไม่ได้งานซ้ำ
+      const id = `wp__cycle__${streakId}__${nextStart}`.replace(/[^a-zA-Z0-9_:\-.]/g, "-").slice(0, 200);
+      // คัดลอกเฉพาะสเปกของงาน (ชื่อ/คนรับผิดชอบ/วิธีส่ง/ความถี่) — ไม่คัดลอกประวัติ/ความคืบหน้า/
+      // ผลตรวจของรอบเก่า เพราะรอบใหม่ต้องเริ่มจากศูนย์เสมอ
+      const {
+        progress: _progress,
+        history: _history,
+        reviews: _reviews,
+        submissions: _submissions,
+        handovers: _handovers,
+        workDayDates: _workDayDates,
+        targets: _targets,
+        ...spec
+      } = latest;
+      const owner = latest.currentOwner && latest.assignees.includes(latest.currentOwner) ? latest.currentOwner : latest.assignees[0];
+      const next: WorkProject = {
+        ...spec,
+        id,
+        startDate: nextStart,
+        endDate: addDays(nextStart, span),
+        status: "active",
+        streakId,
+        cycleNumber: (latest.cycleNumber || 1) + 1,
+        originalOwner: owner,
+        currentOwner: owner,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        progress: [],
+        history: [{ at: nowIso, by: "system", action: "created", detail: `เปิดรอบถัดไปอัตโนมัติ (${nextStart} → ${addDays(nextStart, span)})` }]
+      };
+      try {
+        await db().collection(WORK_PROJECTS_COLLECTION).doc(id).create(next);
+        created.push(next);
+      } catch {
+        // มีคนเปิดรอบนี้ไปพร้อมกันแล้ว — ข้ามไป ไม่เขียนทับ
+        break;
+      }
+      latest = next;
+    }
   }
   if (created.length) invalidateWorkProjectsCache();
   return created;

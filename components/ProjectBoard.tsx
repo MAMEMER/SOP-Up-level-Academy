@@ -260,7 +260,7 @@ function ProjectRow({
   const needsToday = teamNeedsProgressToday(project, today);
   const todayCount = progressCount(project, today);
   const totalCount = progressCount(project);
-  const stack = project.recurrence ? stackedCycles(allProjects, project) : 0;
+  const stack = project.recurrence && project.status === "active" ? stackedCycles(allProjects, project) : 0;
 
   async function run(action: () => Promise<void>) {
     setBusy(true);

@@ -87,7 +87,7 @@ export function MyProjects({
         const needsToday = needsSubmitToday(project, today, staffCode);
         const single = isSingleDay(project);
         const open = openId === project.id;
-        const stack = project.recurrence ? stackedCycles(projects, project) : 0;
+        const stack = project.recurrence && project.status === "active" ? stackedCycles(projects, project) : 0;
         return (
           <section key={project.id} className="project-card soft-card">
             <div className="project-card__head">
