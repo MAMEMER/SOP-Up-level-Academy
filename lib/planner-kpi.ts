@@ -4,6 +4,7 @@ import type { ClockEvent, LeaveRecord, ShiftSchedule } from "./performance-score
 import type { AttendanceSource } from "./performance-score-data.ts";
 import { restListCollection } from "./firestore-rest.ts";
 import { defaultShiftStart } from "./shift-schedule.ts";
+import type { MeetingNote } from "./meeting-notes.ts";
 
 // Builds the KPI attendance source from the LIVE Firestore planner: the shift plan
 // (schedule_shifts) supplies scheduled shifts + planned leave, and schedule_actual
@@ -79,7 +80,27 @@ export const invalidatePlannerCache = plannerCache.clear;
  * เชื่อช่องที่แก้ล่าสุด) และตอกบัตรเอาเวลาเข้าที่เช้าสุดของวันนั้น.
  * `_branch` คงไว้ให้ผู้เรียกเดิมไม่ต้องแก้ — ไม่ได้ใช้กรองแล้ว.
  */
-export async function fetchAttendanceSource(_branch?: string, rows = fetchPlannerRows()): Promise<AttendanceSource> {
+// Lazy: meeting-notes/staff-store are server-only; a static import would break unit tests of this file.
+async function loadMeetingInputs(): Promise<{ notes: MeetingNote[]; activeCodes: string[] }> {
+  try {
+    const [{ fetchMeetingNotes }, { listStaff }] = await Promise.all([import("./meeting-notes.ts"), import("./staff-store.ts")]);
+    const notes = (await fetchMeetingNotes()).filter((note) => note.meetingTime);
+    if (!notes.length) return { notes, activeCodes: [] };
+    const staff = await listStaff();
+    const activeCodes = staff
+      .filter((person) => person.active && person.onRoster && person.code && !isReserveStaff(person.code))
+      .map((person) => person.code as string);
+    return { notes, activeCodes };
+  } catch {
+    return { notes: [], activeCodes: [] };
+  }
+}
+
+export async function fetchAttendanceSource(
+  _branch?: string,
+  rows = fetchPlannerRows(),
+  meetingInputs: Promise<{ notes: MeetingNote[]; activeCodes: string[] }> = loadMeetingInputs()
+): Promise<AttendanceSource> {
   const [allShifts, allActuals] = await rows;
   const shifts = onePerStaffDay(allShifts);
   const actuals = mergeActuals(allActuals);
@@ -165,6 +186,47 @@ export async function fetchAttendanceSource(_branch?: string, rows = fetchPlanne
       shiftLabel: "leave (allowance-eligibility only)",
       source: "live"
     });
+  }
+
+  // การนัดหมาย (บันทึกการประชุมที่ใส่เวลานัดหมาย): พนักงาน active ทุกคนต้อง clock-in ภายใน
+  // เวลานี้ ต่อให้วันนั้นไม่มีตารางกะ — ใส่เป็น "กะเสมือน" (source: manual) เฉพาะคนที่ยังไม่มี
+  // กะจริงวันนั้น (มีกะจริงอยู่แล้ว = คะแนนกะจริงคุมอยู่ ไม่ต้องซ้อนหัก) แล้วปล่อยให้
+  // calculateAttendanceScore หักคะแนนมาสาย/ขาด clock-in ด้วยอัตราเดียวกับกะปกติ
+  // (เนมขอ 2 ม.ค. 70 — ตัดคะแนนเหมือนมาสาย ไม่ใช่กฎใหม่).
+  const { notes: meetingNotes, activeCodes } = await meetingInputs;
+  const mandatoryMeetings = meetingNotes.filter(
+    (note) => note.meetingTime && /^\d{2}:\d{2}$/.test(note.meetingTime) && /^\d{4}-\d{2}-\d{2}$/.test(note.date)
+  );
+  if (mandatoryMeetings.length && activeCodes.length) {
+    // ออกอีเวนต์นอกร้านวันนั้น = ไม่ต้องเข้าประชุม (ทำงานอยู่ข้างนอก)
+    const offSite = new Set(actuals.filter((a) => a.leaveType === "event").map((a) => `${a.workDate}__${a.staffCode}`));
+    const shiftByKey = new Map(schedules.map((s) => [`${s.workDate}__${s.employeeName}`, s]));
+    for (const note of mandatoryMeetings) {
+      const meetingStart = `${note.date}T${note.meetingTime}:00+07:00`;
+      for (const code of activeCodes) {
+        const key = `${note.date}__${code}`;
+        if (offSite.has(key)) continue;
+        const real = shiftByKey.get(key);
+        if (real) {
+          // มีกะจริงอยู่แล้ว: ถ้านัดประชุมเช้ากว่าเวลาเข้ากะ ต้อง clock-in ตามเวลานัดแทน (หักครั้งเดียว ไม่ซ้อน)
+          if (Date.parse(meetingStart) < Date.parse(real.scheduledStart)) {
+            real.scheduledStart = meetingStart;
+            real.shiftLabel = `${real.shiftLabel} · นัดหมายประชุม ${note.meetingTime}`;
+          }
+          continue;
+        }
+        const virtual: ShiftSchedule = {
+          employeeName: code,
+          workDate: note.date,
+          scheduledStart: meetingStart,
+          scheduledEnd: addHoursIso(meetingStart, 1),
+          shiftLabel: `นัดหมายประชุม: ${note.title}`,
+          source: "manual"
+        };
+        schedules.push(virtual);
+        shiftByKey.set(key, virtual);
+      }
+    }
   }
 
   return { schedules, clockEvents, leaves, annualSchedules, offDays };

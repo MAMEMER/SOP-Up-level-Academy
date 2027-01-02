@@ -51,7 +51,7 @@ export default async function MeetingNotesPage() {
           return (
             <section className="owner-ops__panel" key={note.id}>
               <div className="section-heading">
-                <p className="eyebrow">{thaiDate(note.date)}</p>
+                <p className="eyebrow">{thaiDate(note.date)}{note.meetingTime ? ` · นัดหมาย ${note.meetingTime} น. (clock-in ภายในเวลานี้)` : ""}</p>
                 <h3>{note.title}</h3>
               </div>
               <p className="skill-review__criteria">{note.detail}</p>
