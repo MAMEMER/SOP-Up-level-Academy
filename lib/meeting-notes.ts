@@ -15,6 +15,12 @@ export type MeetingNote = {
   title: string;
   /** YYYY-MM-DD */
   date: string;
+  /**
+   * HH:mm เวลานัดหมายประชุม — ถ้ามีค่า ถือเป็น "การนัดหมาย" ที่ผูกกับคะแนน clock-in ด้วย
+   * (ไม่ใช่แค่แจ้งเตือน): พนักงาน active ทุกคนต้อง clock-in ภายในเวลานี้ ต่อให้วันนั้นไม่มีตารางกะ
+   * ไม่งั้นโดนหักคะแนนเหมือนมาสาย/ขาด clock-in — ดู lib/planner-kpi.ts (เนมขอ 2 ม.ค. 70).
+   */
+  meetingTime?: string;
   detail: string;
   createdBy: string;
   createdAt: string;

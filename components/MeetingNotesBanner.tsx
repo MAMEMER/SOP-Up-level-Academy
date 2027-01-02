@@ -21,7 +21,10 @@ export async function MeetingNotesBanner({ email }: { email: string | null | und
           <span className="sdoc-banner-title">
             {unread.length > 1 ? `มีบันทึกการประชุมใหม่ ${unread.length} เรื่อง` : "มีบันทึกการประชุมใหม่"}
           </span>
-          <span className="sdoc-banner-detail">{latest.title}</span>
+          <span className="sdoc-banner-detail">
+            {latest.title}
+            {latest.meetingTime ? ` · นัดหมาย ${latest.date} เวลา ${latest.meetingTime} น. (clock-in ตามเวลานี้)` : ""}
+          </span>
         </span>
         <span className="sdoc-banner-cta">เปิดอ่าน</span>
       </Link>

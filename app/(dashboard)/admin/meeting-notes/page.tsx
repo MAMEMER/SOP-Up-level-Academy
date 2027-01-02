@@ -25,12 +25,15 @@ async function createAction(formData: FormData) {
   if (user.role !== "admin" || user.isImpersonating) redirect("/");
   const title = String(formData.get("title") || "").trim().slice(0, 200);
   const date = String(formData.get("date") || "").slice(0, 10);
+  const meetingTimeRaw = String(formData.get("meetingTime") || "").slice(0, 5);
+  const meetingTime = /^\d{2}:\d{2}$/.test(meetingTimeRaw) ? meetingTimeRaw : undefined;
   const detail = String(formData.get("detail") || "").trim().slice(0, 4000);
   if (!title || !date || !detail) redirect("/admin/meeting-notes?status=empty");
   await saveMeetingNote({
     id: newMeetingNoteId(),
     title,
     date,
+    ...(meetingTime ? { meetingTime } : {}),
     detail,
     createdBy: user.email,
     createdAt: new Date().toISOString(),
@@ -95,10 +98,18 @@ export default async function AdminMeetingNotesPage({ searchParams }: { searchPa
             วันที่
             <input type="date" name="date" required defaultValue={formatWorkDate()} />
           </label>
-          <label className="wide">
-            รายละเอียด
-            <textarea name="detail" required maxLength={4000} rows={5} placeholder="สรุปเนื้อหาที่ประชุม / สิ่งที่ต้องรับทราบ" />
+          <label>
+            เวลานัดหมาย (ถ้ามี)
+            <input type="time" name="meetingTime" />
           </label>
+          <label className="wide">
+            รายละเอียด / สรุปผลประชุม
+            <textarea name="detail" required maxLength={4000} rows={5} placeholder="สรุปเนื้อหาที่ประชุม / สิ่งที่ต้องรับทราบ / สรุปผลประชุม" />
+          </label>
+          <p className="skill-review__meta">
+            ใส่เวลานัดหมาย = ถือเป็นการนัดหมายที่ผูกกับคะแนน clock-in พนักงาน active ทุกคนต้อง clock-in ภายในเวลานี้
+            ต่อให้วันนั้นไม่มีตารางกะ ไม่งั้นหักคะแนนเหมือนมาสาย/ขาด clock-in
+          </p>
           <button type="submit" className="primary-action">บันทึก</button>
         </form>
       </section>
@@ -116,7 +127,10 @@ export default async function AdminMeetingNotesPage({ searchParams }: { searchPa
             <div className="skill-review__row" key={note.id}>
               <div className="skill-review__head">
                 <strong>{note.title}</strong>
-                <span className="skill-review__level">{thaiDate(note.date)}</span>
+                <span className="skill-review__level">
+                  {thaiDate(note.date)}
+                  {note.meetingTime ? ` เวลา ${note.meetingTime} น. (นัดหมาย)` : ""}
+                </span>
               </div>
               <p className="skill-review__criteria">{note.detail}</p>
               <small className="skill-review__meta">

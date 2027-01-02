@@ -4,6 +4,8 @@ import type { ClockEvent, LeaveRecord, ShiftSchedule } from "./performance-score
 import type { AttendanceSource } from "./performance-score-data.ts";
 import { restListCollection } from "./firestore-rest.ts";
 import { defaultShiftStart } from "./shift-schedule.ts";
+import { fetchMeetingNotes } from "./meeting-notes.ts";
+import { listStaff } from "./staff-store.ts";
 
 // Builds the KPI attendance source from the LIVE Firestore planner: the shift plan
 // (schedule_shifts) supplies scheduled shifts + planned leave, and schedule_actual
@@ -165,6 +167,34 @@ export async function fetchAttendanceSource(_branch?: string, rows = fetchPlanne
       shiftLabel: "leave (allowance-eligibility only)",
       source: "live"
     });
+  }
+
+  // การนัดหมาย (บันทึกการประชุมที่ใส่เวลานัดหมาย): พนักงาน active ทุกคนต้อง clock-in ภายใน
+  // เวลานี้ ต่อให้วันนั้นไม่มีตารางกะ — ใส่เป็น "กะเสมือน" (source: manual) เฉพาะคนที่ยังไม่มี
+  // กะจริงวันนั้น (มีกะจริงอยู่แล้ว = คะแนนกะจริงคุมอยู่ ไม่ต้องซ้อนหัก) แล้วปล่อยให้
+  // calculateAttendanceScore หักคะแนนมาสาย/ขาด clock-in ด้วยอัตราเดียวกับกะปกติ
+  // (เนมขอ 2 ม.ค. 70 — ตัดคะแนนเหมือนมาสาย ไม่ใช่กฎใหม่).
+  const mandatoryMeetings = (await fetchMeetingNotes().catch(() => [])).filter((note) => note.meetingTime);
+  if (mandatoryMeetings.length) {
+    const staff = await listStaff().catch(() => []);
+    const activeCodes = staff.filter((person) => person.active && person.code).map((person) => person.code as string);
+    const realShiftKeys = new Set(schedules.map((s) => `${s.workDate}__${s.employeeName}`));
+    for (const note of mandatoryMeetings) {
+      for (const code of activeCodes) {
+        const key = `${note.date}__${code}`;
+        if (realShiftKeys.has(key)) continue;
+        const scheduledStart = `${note.date}T${note.meetingTime}:00+07:00`;
+        schedules.push({
+          employeeName: code,
+          workDate: note.date,
+          scheduledStart,
+          scheduledEnd: addHoursIso(scheduledStart, 1),
+          shiftLabel: `นัดหมายประชุม: ${note.title}`,
+          source: "manual"
+        });
+        realShiftKeys.add(key);
+      }
+    }
   }
 
   return { schedules, clockEvents, leaves, annualSchedules, offDays };
