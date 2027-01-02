@@ -10909,3 +10909,10 @@ a.peer-review__tr:hover,
 .teach-admin__log small { color: var(--color-ink-soft); font-size: 13.5px; overflow-wrap: anywhere; }
 .teach-admin__log button { min-height: 44px; min-width: 56px; padding: 0 14px; border: 1px solid rgba(45, 49, 66, 0.25); border-radius: 12px; background: transparent; color: var(--color-ink); font: inherit; cursor: pointer; }
 .teach-admin__links { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 16px 0 0; }
+
+/* บันทึกการประชุม: เลือกพนักงานที่ต้องเข้านัดหมาย (เนมขอ 2 ม.ค. 70) */
+.performance-input-form fieldset.meeting-notes__staff { grid-column: 1 / -1; min-width: 0; margin: 0; padding: 0; border: 0; display: grid; gap: 6px; }
+.meeting-notes__staff legend { padding: 0; margin-bottom: 6px; color: #475569; font-size: 12px; font-weight: 700; }
+.performance-input-form .meeting-notes__staff label.assign-work__chip { display: inline-flex; min-height: 44px; padding: 0 14px; font-size: 14px; font-weight: 400; color: var(--color-ink, #2d3142); }
+.performance-input-form .meeting-notes__staff input[type="checkbox"] { min-height: 0; width: 18px; height: 18px; padding: 0; margin: 0; }
+.meeting-notes__staff .assign-work__chip:has(input:checked) { background: linear-gradient(135deg, var(--color-cta-1), var(--color-cta-2)); color: #fff; border-color: transparent; }

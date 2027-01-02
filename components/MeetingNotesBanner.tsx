@@ -16,7 +16,11 @@ export async function MeetingNotesBanner({ email }: { email: string | null | und
   try {
     const clean = email.trim().toLowerCase();
     const notes = await fetchMeetingNotes();
-    const unread = notes.filter((note) => !(note.acknowledgedBy || []).includes(clean));
+    const unread = notes.filter(
+      (note) =>
+        !(note.acknowledgedBy || []).includes(clean) &&
+        (!note.requiredStaffEmails?.length || note.requiredStaffEmails.some((required) => required.toLowerCase() === clean))
+    );
     if (unread.length === 0) return null;
     const latest = unread[0];
     return (

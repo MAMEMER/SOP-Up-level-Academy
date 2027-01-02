@@ -54,6 +54,11 @@ export default async function MeetingNotesPage() {
                 <p className="eyebrow">{thaiDate(note.date)}{note.meetingTime ? ` · นัดหมาย ${note.meetingTime} น. (clock-in ภายในเวลานี้)` : ""}</p>
                 <h3>{note.title}</h3>
               </div>
+              {note.requiredStaffEmails?.length ? (
+                <small className="skill-review__meta">
+                  เฉพาะ: {note.requiredStaffEmails.map((email) => nameByEmail.get(email.toLowerCase()) || email).join(", ")}
+                </small>
+              ) : null}
               <p className="skill-review__criteria">{note.detail}</p>
               <small className="skill-review__meta">
                 รับทราบแล้ว {note.acknowledgedBy.length} คน
