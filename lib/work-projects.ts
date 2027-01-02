@@ -106,6 +106,20 @@ import type { WorkTarget } from "./work-targets.ts";
 
 export type ProjectMode = "single" | "group";
 
+/** ทำซ้ำกี่รอบ — ว่าง/ไม่มี = งานครั้งเดียว (เหมือนเดิมทุกประการ) */
+export type RecurrenceFrequency = "weekly" | "monthly";
+
+export type ProjectRecurrence = {
+  frequency: RecurrenceFrequency;
+  /** ปิดไว้ชั่วคราว = ไม่ออกรอบใหม่อีก แต่รอบที่ค้างอยู่ยังอยู่เหมือนเดิม */
+  active: boolean;
+};
+
+export const RECURRENCE_LABEL: Record<RecurrenceFrequency, string> = {
+  weekly: "ทุกสัปดาห์",
+  monthly: "ทุกเดือน"
+};
+
 export type WorkProject = {
   id: string;
   branch: string;
@@ -156,6 +170,12 @@ export type WorkProject = {
   submissions?: TaskSubmission[];
   /** รายชื่อเป้าหมายที่ทีมช่วยกันไล่ทำ (เช่นลูกค้าที่ต้องทัก) — สถานะรายคนอยู่ใน lib/work-targets.ts */
   targets?: WorkTarget[];
+  /** ไม่มี = งานครั้งเดียว · มี = เปิดงานรอบถัดไปให้เองตามความถี่นี้เมื่อถึงกำหนด */
+  recurrence?: ProjectRecurrence;
+  /** งานทุกรอบที่มาจากเทมเพลตเดียวกันถือ streakId เดียวกัน (= id ของรอบแรก) เอาไว้นับว่าค้างมากี่รอบ */
+  streakId?: string;
+  /** รอบที่เท่าไหร่ของ streak นี้ (1 = รอบแรก) */
+  cycleNumber?: number;
 };
 
 export const PROJECT_STATUS_LABEL: Record<ProjectStatus, string> = {
@@ -186,6 +206,29 @@ export function addDays(date: string, days: number): string {
   const at = new Date(`${date}T12:00:00+07:00`);
   at.setUTCDate(at.getUTCDate() + days);
   return at.toISOString().slice(0, 10);
+}
+
+/** วันเริ่มของรอบถัดไป — สัปดาห์ = +7 วัน, เดือน = เดือนถัดไปวันที่เดียวกัน (เกินเดือนสั้นเลื่อนมาวันสุดท้าย) */
+export function nextRecurrenceStart(startDate: string, frequency: RecurrenceFrequency): string {
+  if (frequency === "weekly") return addDays(startDate, 7);
+  const at = new Date(`${startDate}T12:00:00+07:00`);
+  const day = at.getUTCDate();
+  const year = at.getUTCFullYear();
+  const nextMonth = at.getUTCMonth() + 1; // 0-based เดือนถัดไป
+  const lastDayNextMonth = new Date(Date.UTC(year, nextMonth + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(day, lastDayNextMonth);
+  return new Date(Date.UTC(year, nextMonth, clampedDay, 12)).toISOString().slice(0, 10);
+}
+
+/** รอบแรกของ streak นี้ (root) ใช้ id ของรอบแรกเป็น streakId เสมอ */
+export function streakIdOf(project: Pick<WorkProject, "id" | "streakId">): string {
+  return project.streakId || project.id;
+}
+
+/** ค้างอยู่กี่รอบแล้ว (รอบที่ถึงกำหนดแล้วแต่ยังไม่ปิดงาน) — นับรวมรอบนี้ด้วย */
+export function stackedCycles(allProjects: WorkProject[], project: Pick<WorkProject, "id" | "streakId">): number {
+  const streakId = streakIdOf(project);
+  return allProjects.filter((p) => streakIdOf(p) === streakId && p.status !== "done" && p.status !== "cancelled").length;
 }
 
 /** รวมกี่วัน — นับรวมวันเริ่มและวันสิ้นสุด (7–13 = 7 วัน) */

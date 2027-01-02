@@ -8,12 +8,17 @@ import {
   addDays,
   clampPercent,
   isIsoDate,
+  nextRecurrenceStart,
   projectMode,
+  streakIdOf,
+  totalDays,
   validateProgressInput,
   validateProjectDraft,
   type ProjectHistoryEntry,
   type ProjectProgress,
+  type ProjectRecurrence,
   type ProjectStatus,
+  type RecurrenceFrequency,
   type WorkProject
 } from "../../../lib/work-projects.ts";
 import { isValidLinkUrl } from "../../../lib/checklist-links.ts";
@@ -84,6 +89,15 @@ function reviewPointsOverride(v: unknown): number | null {
   return Math.max(-50, Math.min(20, n));
 }
 
+const RECURRENCE_FREQUENCIES: RecurrenceFrequency[] = ["weekly", "monthly"];
+
+/** ทำซ้ำกี่รอบที่เจ้าของเลือกตอนสั่งงาน — ไม่ส่งมา/ค่าเพี้ยน = งานครั้งเดียวเหมือนเดิม */
+function recurrenceFromBody(body: Record<string, unknown>): ProjectRecurrence | undefined {
+  const frequency = body.recurrence as RecurrenceFrequency;
+  if (!RECURRENCE_FREQUENCIES.includes(frequency)) return undefined;
+  return { frequency, active: true };
+}
+
 /** วิธีนับความคืบหน้าที่เจ้าของเลือก — ค่าเพี้ยนไม่รับ (คืน {} = งานแบบเดิม) */
 function trackFromBody(body: Record<string, unknown>): { trackMode?: TrackMode; workDays?: number; targetAmount?: number; unit?: string } {
   const mode = TRACK_MODES.includes(body.trackMode as TrackMode) ? (body.trackMode as TrackMode) : undefined;
@@ -121,6 +135,71 @@ async function refreshWorkdays(projects: WorkProject[]): Promise<WorkProject[]> 
   );
 }
 
+/** เวลาไทยวันนี้ YYYY-MM-DD — ใช้ตัดสินว่าถึงรอบใหม่หรือยัง */
+function todayBangkok(): string {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
+}
+
+/**
+ * งานประจำ (recurrence.active): เช็คว่ารอบล่าสุดของแต่ละ streak ถึงกำหนดเปิดรอบถัดไปหรือยัง —
+ * ถึงแล้วก็เปิดงานใหม่ 1 ชิ้นทันที (document ใหม่) โดย "ไม่แตะ" รอบเก่าที่ยังไม่เสร็จเลย — ปล่อยให้
+ * ค้างอยู่ตามสถานะเดิม (ดู lib/work-projects.ts stackedCycles สำหรับนับว่าค้างมากี่รอบแล้ว).
+ * รันตอนมีคนเปิดหน้า admin/projects ของสาขานั้น (ไม่มี cron) — เช็คถี่พอเพราะแอดมินเปิดหน้านี้ทุกวัน.
+ */
+async function generateDueCycles(projects: WorkProject[]): Promise<WorkProject[]> {
+  const today = todayBangkok();
+  const latestByStreak = new Map<string, WorkProject>();
+  for (const project of projects) {
+    if (!project.recurrence?.active) continue;
+    const streakId = streakIdOf(project);
+    const current = latestByStreak.get(streakId);
+    if (!current || project.startDate > current.startDate) latestByStreak.set(streakId, project);
+  }
+
+  const created: WorkProject[] = [];
+  for (const latest of latestByStreak.values()) {
+    const frequency = latest.recurrence!.frequency;
+    const nextStart = nextRecurrenceStart(latest.startDate, frequency);
+    if (nextStart > today) continue;
+    const streakId = streakIdOf(latest);
+    // อาจมีรอบนี้อยู่แล้ว (เปิดหน้าซ้ำ) — ไม่ออกรอบซ้ำ
+    if (projects.some((p) => streakIdOf(p) === streakId && p.startDate === nextStart)) continue;
+    const span = totalDays(latest.startDate, latest.endDate) - 1;
+    const nowIso = new Date().toISOString();
+    const id = newId(nowIso, `${latest.title}-${latest.assignees.join("-")}-${nextStart}`);
+    // คัดลอกเฉพาะสเปกของงาน (ชื่อ/คนรับผิดชอบ/วิธีส่ง/ความถี่) — ไม่คัดลอกประวัติ/ความคืบหน้า/
+    // ผลตรวจของรอบเก่า เพราะรอบใหม่ต้องเริ่มจากศูนย์เสมอ
+    const {
+      progress: _progress,
+      history: _history,
+      reviews: _reviews,
+      submissions: _submissions,
+      handovers: _handovers,
+      workDayDates: _workDayDates,
+      targets: _targets,
+      ...spec
+    } = latest;
+    const next: WorkProject = {
+      ...spec,
+      id,
+      startDate: nextStart,
+      endDate: addDays(nextStart, span),
+      status: "active",
+      streakId,
+      cycleNumber: (latest.cycleNumber || 1) + 1,
+      currentOwner: latest.originalOwner || latest.assignees[0],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      progress: [],
+      history: [{ at: nowIso, by: "system", action: "created", detail: `เปิดรอบถัดไปอัตโนมัติ (${nextStart} → ${addDays(nextStart, span)})` }]
+    };
+    await db().collection(WORK_PROJECTS_COLLECTION).doc(id).set(next);
+    created.push(next);
+  }
+  if (created.length) invalidateWorkProjectsCache();
+  return created;
+}
+
 export async function GET(request: Request) {
   await actor();
   const p = new URL(request.url).searchParams;
@@ -137,7 +216,9 @@ export async function GET(request: Request) {
       case "projectsForBranch": {
         if (!branch) return badRequest("missing_branch");
         const snap = await db().collection(WORK_PROJECTS_COLLECTION).where("branch", "==", branch).get();
-        return NextResponse.json({ projects: await refreshWorkdays(snap.docs.map((d) => d.data() as WorkProject)) });
+        const projects = snap.docs.map((d) => d.data() as WorkProject);
+        const created = await generateDueCycles(projects);
+        return NextResponse.json({ projects: await refreshWorkdays([...projects, ...created]) });
       }
       case "projectsForStaff": {
         const staffCode = p.get("staffCode") || "";
@@ -249,6 +330,7 @@ export async function POST(request: Request) {
           ...track,
           ...(workDayDates ? { workDayDates } : {}),
           ...(parentId ? { parentId, parentTitle } : {}),
+          ...(recurrenceFromBody(body) ? { recurrence: recurrenceFromBody(body), streakId: id, cycleNumber: 1 } : {}),
           // ผู้รับผิดชอบคนแรก = คนแรกในรายชื่อ (งานกลุ่มก็ยังต้องมีคนถือ ไว้ใช้ตอนส่งต่อ/คิด KPI)
           originalOwner: draft.assignees[0],
           currentOwner: draft.assignees[0],

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { isTeamSelected, toggleTeamSelection, type TeamOption } from "../lib/team-options.ts";
 import { ANSWER_KINDS, ANSWER_KIND_LABEL, type AnswerKind } from "../lib/checklist-overrides.ts";
 import { createProject } from "../lib/work-projects-store.ts";
-import { MODE_LABEL, addDays, totalDays, validateProjectDraft, type TrackMode } from "../lib/work-projects.ts";
+import { MODE_LABEL, RECURRENCE_LABEL, addDays, totalDays, validateProjectDraft, type RecurrenceFrequency, type TrackMode } from "../lib/work-projects.ts";
 import { TRACK_MODES, TRACK_MODE_HINT, TRACK_MODE_LABEL, validateTrack } from "../lib/task-inbox.ts";
 
 export type StaffOption = { code: string; displayName: string; employmentType: "full_time" | "part_time" };
@@ -49,6 +49,8 @@ export function ProjectAssignForm({
   const [unit, setUnit] = useState("");
   // หลายคน + งานเดี่ยว → แยกเป็นงานของแต่ละคน (ส่ง/ตรวจ/ให้คะแนนแยกกัน)
   const [perPerson, setPerPerson] = useState(true);
+  // ไม่ซ้ำ = งานครั้งเดียวเหมือนเดิม · เลือกไว้ = ถึงกำหนดแล้วเปิดรอบถัดไปให้เอง (รอบเก่าที่ยังไม่เสร็จจะค้างไว้ ไม่หายไป)
+  const [recurrence, setRecurrence] = useState<RecurrenceFrequency | "none">("none");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -83,7 +85,8 @@ export function ProjectAssignForm({
         trackMode,
         ...(trackMode === "workdays" ? { workDays } : {}),
         ...(trackMode === "amount" ? { targetAmount: Number(targetAmount), unit: unit.trim() || undefined } : {}),
-        ...(parentId ? { parentId } : {})
+        ...(parentId ? { parentId } : {}),
+        ...(recurrence === "none" ? {} : { recurrence })
       };
       const split = mode === "single" && perPerson && selectedCodes.length > 1;
       if (split) {
@@ -95,6 +98,7 @@ export function ProjectAssignForm({
       setDetail("");
       setExpectedResult("");
       setSelectedCodes([]);
+      setRecurrence("none");
       await onCreated?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "มอบหมายงานไม่สำเร็จ");
@@ -241,6 +245,35 @@ export function ProjectAssignForm({
         </div>
       </div>
       )}
+
+      <div className="assign-work__field">
+        <span className="assign-work__field-label">ทำซ้ำไหม — ไม่เลือก = ครั้งเดียว</span>
+        <div className="assign-work__chips">
+          <button
+            type="button"
+            className={recurrence === "none" ? "assign-work__chip is-on" : "assign-work__chip"}
+            onClick={() => setRecurrence("none")}
+          >
+            ครั้งเดียว
+          </button>
+          {(["weekly", "monthly"] as const).map((value) => (
+            <button
+              type="button"
+              key={value}
+              className={recurrence === value ? "assign-work__chip is-on" : "assign-work__chip"}
+              onClick={() => setRecurrence(value)}
+            >
+              {RECURRENCE_LABEL[value]}
+            </button>
+          ))}
+        </div>
+        {recurrence !== "none" ? (
+          <p className="assign-work__hint-lead">
+            ถึงกำหนด{RECURRENCE_LABEL[recurrence]}แล้ว ระบบจะเปิดงานรอบถัดไปให้เองอัตโนมัติ — รอบเก่าที่ยังไม่เสร็จจะค้างอยู่ให้เห็น
+            พร้อมเตือนว่าค้างมากี่รอบแล้ว ไม่ได้หายไปไหน
+          </p>
+        ) : null}
+      </div>
 
       <div className="assign-work__field">
         <span className="assign-work__field-label">{trackMode === "workdays" ? 5 : 6}. เดี่ยวหรือกลุ่ม · เวลา · วิธีส่งงาน</span>

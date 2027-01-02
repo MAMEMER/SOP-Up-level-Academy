@@ -69,6 +69,8 @@ export async function createProject(input: {
   unit?: string;
   /** งานย่อยของงานใหญ่ */
   parentId?: string;
+  /** ไม่ส่ง = งานครั้งเดียว · "weekly"/"monthly" = เปิดรอบถัดไปให้เองเมื่อถึงกำหนด */
+  recurrence?: "weekly" | "monthly";
 }): Promise<void> {
   await post({ action: "createProject", ...input });
 }
